@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>QRIS Sandbox · DRACK Pay</title>
+<link rel="stylesheet" href="/style.css">
+<link rel="stylesheet" href="/qris.css">
+<script src="/qris-ui.js" defer></script>
+</head>
+<body>
+<main class="qris">
+<section class="card">
+  <a href="/dashboard">Kembali ke dasbor</a>
+  <h1>QRIS Sandbox</h1>
+  <p>Buat tagihan rupiah untuk diuji di simulator Midtrans. Gunakan data uji. Tagihan ini tidak menerima dana sungguhan.</p>
+  <form id="create-qris">
+    <label>Nominal (Rp) <input name="amount" type="number" min="1500" max="10000000" step="1" required></label>
+    <button type="submit">Buat QRIS uji</button>
+  </form>
+  <p id="result" role="status"></p>
+  <p><a id="checkout-link" hidden>Buka checkout uji</a></p>
+</section>
+</main>
+</body>
+</html>

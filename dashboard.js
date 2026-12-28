@@ -708,6 +708,7 @@ function showAddress(){
 let updateWallet
 async function profile(){
   methods=await call("/api/methods")
+  $("qris-sandbox").hidden=!methods.qrisSandbox
   if(!methods.shop)return
   document.querySelector(".brand span").textContent=methods.shop
   if(!$('wallet').childElementCount)updateWallet=walletForm($('wallet'),false,methods.emailAccount,methods.bsc)

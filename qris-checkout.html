@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Checkout QRIS Sandbox · DRACK Pay</title>
+<link rel="stylesheet" href="/style.css">
+<link rel="stylesheet" href="/qris.css">
+<script src="/qris-ui.js" defer></script>
+</head>
+<body>
+<main class="qris">
+<section class="card">
+  <h1>Checkout QRIS Sandbox</h1>
+  <p>Hanya untuk simulasi. Gunakan simulator pembayaran Midtrans.</p>
+  <p id="amount"></p>
+  <p id="result" role="status">Memuat tagihan…</p>
+  <img id="qr-image" width="256" height="256" alt="Kode QRIS Sandbox" hidden>
+  <p><button type="button" id="refresh">Perbarui status</button></p>
+  <a href="https://simulator.sandbox.midtrans.com/qris/index" target="_blank" rel="noopener noreferrer">Buka simulator Midtrans</a>
+</section>
+</main>
+</body>
+</html>

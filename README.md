@@ -161,3 +161,14 @@ SQLite menyimpan tagihan KAS lama dalam kas_invoices, pesanan KAS baru dalam kas
 Buka `https://merchant.drackpay.online/admin` dan masuk dengan OTP admin. Sesi admin berdurasi 12 jam, terpisah dari sesi merchant. Pemilik mengelola akun melalui Pengaturan. Bagikan URL panel secara terpisah. Penambahan akun tidak mengirim email otomatis. Tim admin mempunyai akses baca lintas merchant, staf toko hanya ke satu merchant. Pencabutan mengakhiri semua sesi admin dan membatalkan OTP admin akun tersebut. Perubahan disimpan di admin_events.
 
 Untuk mengganti pemilik, atur `ADMIN_OWNER_EMAIL` sebagai secret di Worker. Nilai ini menggantikan sidik email pemilik bawaan di edge/admin.js. Pada deployment independen, tetapkan pemilik sendiri sebelum membuka akses. OTP selalu diperlukan. Riwayat menampilkan pembayaran KAS yang terdeteksi serta USDT yang sudah terkonfirmasi, dalam satuan aset masing-masing.
+
+### QRIS Sandbox Midtrans
+
+Uji QRIS pada Cloudflare Worker memakai akun Midtrans Sandbox dengan Core API QRIS aktif. Pasang `MIDTRANS_SANDBOX_SERVER_KEY` dan `QRIS_SANDBOX_MERCHANT_EMAIL` sebagai secrets Worker. Email harus sama dengan merchant DrackPay yang diizinkan menguji. Tanpa kedua binding, pembuatan tagihan dan API checkout uji tidak tersedia.
+
+Masuk ke dasbor merchant yang diizinkan dan buka **QRIS Sandbox**. Masukkan nominal rupiah, buka tautan uji, gunakan simulator Midtrans, lalu lihat status. API merchant `POST /api/qris` memerlukan autentikasi dan header `Idempotency-Key` berisi UUID. Body `{"amount":27500}` menggunakan rupiah bulat. Gunakan kunci yang sama saat mencoba ulang permintaan yang sama.
+
+Checkout `https://pay.drackpay.online/qris#<id>` menampilkan QR dan membaca status melalui server. Server membaca status dari Midtrans melalui Core API Sandbox dan mencocokkan nomor pesanan, nominal, mata uang, metode serta ID transaksi. Tagihan uji terpisah dari laporan pembayaran KAS dan USDT. Endpoint penyedia dikunci ke sandbox dan tidak menerima dana nyata. Akun produksi, persetujuan merchant, dan alur rekonsiliasi produksi diperlukan sebelum menyediakan pembayaran QRIS sungguhan.
+
+- [Core API QRIS Midtrans](https://docs.midtrans.com/reference/qris)
+- [Get Transaction Status Midtrans](https://docs.midtrans.com/reference/get-transaction-status)

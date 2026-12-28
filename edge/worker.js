@@ -1,3 +1,4 @@
+import {qrisRoute,qrisSandbox} from './qris.js'
 import {administration} from './admin.js'
 import {emailAuth} from './email.js'
 import {DurableObject} from 'cloudflare:workers'
@@ -10,7 +11,7 @@ import {merchantReport} from '../report.js'
 import files from './files.js'
 
 const shop='merchant.drackpay.online',pay='pay.drackpay.online'
-const shared=['/style.css','/assets/logo.png','/assets/Onest-var.woff2']
+const shared=['/qris-ui.js','/qris.css','/style.css','/assets/logo.png','/assets/Onest-var.woff2']
 const headers={'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer',
   'Strict-Transport-Security':'max-age=31536000','X-Robots-Tag':'noindex, nofollow',
   'Content-Security-Policy':"default-src 'self'; frame-ancestors 'none'; base-uri 'none'; object-src 'none'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data:; form-action 'self'"}
@@ -33,6 +34,7 @@ export default {
     if(req.method==='GET'||req.method==='HEAD'){
       if(shared.includes(path)||(customer?['/gateway.js']:['/admin.js','/admin.css','/dashboard.css','/dashboard.js','/login.js','/wallet.js']).includes(path))return asset(path.slice(1))
       if(customer&&(path==='/'||path==='/checkout'))return asset('gateway.html')
+      if(customer&&path==='/qris')return asset('qris-checkout.html')
       if(!customer&&path==='/admin')return asset('admin.html')
       if(!customer&&path==='/login'){
         if(req.headers.get('Cookie')?.includes('__Host-drack='))return env.GATEWAY.getByName('kaspa-mainnet').fetch(req)
@@ -40,8 +42,8 @@ export default {
       }
       if(!customer&&path==='/api/registration')return json({enabled:!!env.RESEND_API_KEY,method:'email'})
     }
-    if(customer&&!invoice.test(path))return json({error:'Not found'},404)
-    if(!customer&&!['/','/dashboard'].includes(path)&&!path.startsWith('/api/'))return json({error:'Not found'},404)
+    if(customer&&!invoice.test(path)&&!qrisRoute.test(path))return json({error:'Not found'},404)
+    if(!customer&&!['/','/dashboard','/qris'].includes(path)&&!path.startsWith('/api/'))return json({error:'Not found'},404)
     return env.GATEWAY.getByName('kaspa-mainnet').fetch(req)
   }
 }
@@ -69,6 +71,7 @@ export class Gateway extends DurableObject{
     this.mail=emailAuth(db,secret,env)
     this.admin=administration(db,env,this.mail,check,json)
     this.bsc=bscStore(db)
+    this.qris=qrisSandbox(db,env,check,json,this.limit.bind(this))
     this.kas=kaspaStore(db,[],this.accounts.owner)
   }
   limit(id,max,ttl=60000){
@@ -104,6 +107,11 @@ export class Gateway extends DurableObject{
       check(!post||req.headers.get('Origin')===origin,403,'Invalid origin')
       return this.admin(req,data,this.limit.bind(this),peer)
     }
+    const sandboxCheckout=customer&&path.match(qrisRoute)
+    if(sandboxCheckout){
+      check(!post,405,'Method not allowed')
+      return this.qris.checkout(sandboxCheckout,peer,req)
+    }
     const sid=hash(req.headers.get('Cookie')?.match(/(?:^|;\s*)__Host-drack=([a-f0-9]{64})(?:;|$)/)?.[1]||'')
     let id
     if(!customer){
@@ -137,8 +145,14 @@ export class Gateway extends DurableObject{
       if(path==='/login')return id?redirect('/dashboard'):asset('login.html')
       if(path==='/')return redirect(id?'/dashboard':'/login')
       if(path==='/dashboard')return id?asset('dashboard.html'):redirect('/login')
+      if(path==='/qris'&&!id)return redirect('/login')
       check(id,401,'Unauthorized')
-      const emailAccount=!!this.mail.emailFor(id)
+      const merchantEmail=this.mail.emailFor(id),emailAccount=!!merchantEmail
+      if(path==='/qris'&&!post){
+        check(this.qris.allowed(merchantEmail),404,'QRIS Sandbox is not enabled for this account')
+        return asset('qris-merchant.html')
+      }
+      if(post&&path==='/api/qris')return this.qris.create(id,merchantEmail,req.headers.get('Idempotency-Key'),data)
       if(emailAccount&&post&&path==='/api/wallets/message')return sendCode(id)
       if(emailAccount&&post&&path==='/api/wallets'){
         this.mail.verify(data,id)
@@ -148,7 +162,7 @@ export class Gateway extends DurableObject{
       if(post&&path==='/api/wallets')return json(accounts.add(id,data))
       const wallets=accounts.addresses(id),pool=wallets.filter(a=>a.startsWith('kaspa:'))
       const bscRows=emailAccount?()=>bsc.list(id).map(publicBsc):null
-      if(!post&&path==='/api/methods')return json({emailAccount,shop:accounts.name(id),kaspa:true,stable:false,checkout:'https://'+pay,
+      if(!post&&path==='/api/methods')return json({emailAccount,qrisSandbox:this.qris?.allowed(merchantEmail)??false,shop:accounts.name(id),kaspa:true,stable:false,checkout:'https://'+pay,
         bsc:emailAccount,bscAddress:emailAccount?wallets.findLast(a=>a.startsWith('0x'))||null:null,
         nextAddress:emailAccount?(pool.at(-1)||null):pool.find(a=>!db.prepare('SELECT 1 FROM kas_invoices WHERE recipient=?').get(a))||null})
       if(!post&&/^\/api\/report(?:\/|$)/.test(path))return json(merchantReport({db,kas,kaspa:pool,merchant:true,bscRows})(path+search))

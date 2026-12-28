@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Sumber daya · DRACK Pay</title>
+<link rel="icon" href="/mark.svg">
+<link rel="stylesheet" href="/main.css">
+<link rel="stylesheet" href="/resources.css">
+<script src="/site.js" defer></script>
+</head>
+<body>
+<header class="resource-header">
+  <a class="brand" href="/"><img src="/mark.svg" width="32" height="32" alt="">DRACK Pay</a>
+  <div><button data-lang="id" lang="id">ID</button> <button data-lang="en" lang="en">EN</button></div>
+</header>
+<main class="resource-main">
+  <h1 data-en="Resources">Sumber daya</h1>
+  <nav class="resource-nav" aria-label="Sumber daya" data-en-label="Resources">
+    <a href="#produk" data-en="Product docs">Dokumentasi produk</a>
+    <a href="#api" data-en="API docs">Dokumentasi API</a>
+    <a href="#blog" data-en="Blog">Blog</a>
+    <a href="#kebijakan" data-en="Acceptable use">Kebijakan penggunaan</a>
+  </nav>
+  <section id="produk">
+    <h2 data-en="Product documentation">Dokumentasi produk</h2>
+    <ol>
+      <li data-en="Sign in with your merchant email and register your store wallet address.">Masuk dengan email merchant dan daftarkan alamat dompet toko.</li>
+      <li data-en="Create a link using KAS on Kaspa or USDT on BNB Smart Chain. Use a unique order reference.">Buat tautan tagihan KAS di Kaspa atau USDT di BNB Smart Chain. Gunakan nomor pesanan unik.</li>
+      <li data-en="Share the link. The buyer checks the recipient, network and amount, then submits the transfer ID.">Bagikan tautannya. Pembeli memeriksa penerima, jaringan dan jumlah, lalu memasukkan ID transfer.</li>
+      <li data-en="Check the payment in dashboard Transactions before fulfilling the order. Use the CSV export to reconcile payments.">Cek pembayaran di menu Transaksi sebelum memenuhi pesanan. Pakai ekspor CSV untuk mencocokkan pembayaran.</li>
+    </ol>
+    <p><a href="https://merchant.drackpay.online/login" data-en="Open merchant dashboard">Buka dasbor merchant</a></p>
+  </section>
+  <section id="api">
+    <h2 data-en="API documentation">Dokumentasi API</h2>
+    <dl class="resource-api">
+      <dt><code>POST /api/invoices</code></dt>
+      <dd data-en="Create an invoice on the merchant host. Authentication and an Idempotency-Key header are required. Amounts are strings in the asset’s smallest unit.">Buat tagihan pada host merchant. Autentikasi dan header Idempotency-Key wajib disertakan. Gunakan string untuk nominal dalam satuan terkecil aset.</dd>
+      <dt><code>GET /api/invoices/{id}</code></dt>
+      <dd data-en="Read details and payment status from pay.drackpay.online using the invoice link.">Baca rincian dan status pembayaran dari pay.drackpay.online menggunakan tautan tagihan.</dd>
+      <dt><code>POST /api/invoices/{id}/verify</code></dt>
+      <dd data-en="Submit the transaction ID and order reference to the checkout host; read the invoice until it shows paid.">Kirim ID transaksi dan nomor pesanan ke host checkout, lalu periksa tagihan sampai statusnya lunas.</dd>
+      <dt><code>GET /api/report/payments</code></dt>
+      <dd data-en="Read confirmed payments by merchant. Authentication is required.">Baca pembayaran terkonfirmasi per merchant. Autentikasi diperlukan.</dd>
+    </dl>
+    <p><a href="https://github.com/kelvinc997z-tech/DPG#api" data-en="Full API reference on GitHub">Referensi API lengkap di GitHub</a></p>
+  </section>
+  <section id="blog">
+    <h2>Blog</h2>
+    <article>
+      <h3 data-en="When can you fulfill an order?">Kapan pesanan bisa diproses?</h3>
+      <p data-en="After a customer sends a transfer, match the order reference, asset, amount and recipient in your merchant dashboard. A transfer ID alone does not establish settlement. Wait for Paid, then verify the transaction independently for high-value orders.">Setelah pembeli mengirim dana, cocokkan nomor pesanan, aset, nominal, dan penerima di dasbor merchant. Tunggu status Lunas sebelum memproses pesanan. Untuk pesanan bernilai tinggi, periksa juga transaksi secara independen.</p>
+    </article>
+    <article>
+      <h3 data-en="Choose the correct network before sending">Pilih jaringan yang benar sebelum mengirim</h3>
+      <p data-en="DRACK Pay uses Kaspa Mainnet for KAS and BNB Smart Chain for its supported USDT. Check the network in your wallet against the checkout. Set aside the native asset for network fees.">DrackPay memakai Kaspa Mainnet untuk KAS dan BNB Smart Chain untuk USDT yang didukung. Cocokkan jaringan di dompet dengan jaringan di checkout. Sisakan aset native untuk biaya jaringan.</p>
+    </article>
+  </section>
+  <section id="kebijakan">
+    <h2 data-en="Prohibited business activities">Kebijakan Aktivitas Bisnis Terlarang</h2>
+    <p data-en="DRACK Pay may not be used for gambling, pornographic content or services, fraud, money laundering, terrorist financing, impersonation, unlawful trade or unauthorized access to customer data. Merchants must comply with the laws applicable to their business and customers.">DrackPay dilarang digunakan untuk perjudian, konten atau layanan pornografi, penipuan, pencucian uang, pendanaan terorisme, penyamaran identitas, perdagangan ilegal, atau akses tanpa izin ke data pelanggan. Merchant wajib mematuhi hukum yang berlaku bagi bisnis dan pelanggannya.</p>
+    <p><a href="/terms" data-en="Terms and Conditions">Syarat dan Ketentuan</a> · <a href="mailto:support@drack.site" data-en="Contact support">Hubungi bantuan</a></p>
+  </section>
+</main>
+</body>
+</html>

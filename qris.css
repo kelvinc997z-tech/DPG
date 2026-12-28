@@ -1,0 +1,6 @@
+.qris{max-width:560px;margin:clamp(24px,8vh,96px) auto;padding-inline:20px}
+.qris h1{margin-block:18px 12px}
+.qris p,.qris form{margin-block:14px}
+.qris label{display:block;margin-bottom:12px}
+.qris input,.qris button{font:inherit}
+.qris img{display:block;width:min(256px,100%);height:auto;background:white}
