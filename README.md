@@ -56,8 +56,16 @@ Gunakan POST /api/invoices dengan `{"token":"KAS","units":"100000000"}` untuk 1 
 
 Ambang 100 blue score dipilih untuk prototipe. Ini bukan jaminan finalitas. Implementasi bergantung pada satu pengindeks eksternal dan belum mendeteksi reorganisasi setelah status paid. Verifikasi independen diperlukan sebelum menyerahkan barang. Belum diaudit atau disediakan untuk pembayaran publik. Landing page hanya simulasi. USDT dan USDC tetap di jaringan uji EVM.
 
-## Cloudflare Pages
+## Cloudflare Workers
 
-Di Workers & Pages, pilih Pages dan hubungkan GitHub `kelvinc997z-tech/DPG`. Batasi izin GitHub ke repo ini. Gunakan nama proyek `drackpay`, branch produksi `main`, direktori root repo, tanpa framework, perintah build `exit 0`, dan direktori output `landing`. Folder tersebut sudah berisi HTML, CSS, JavaScript, dan aset siap terbit. Jangan tambahkan kredensial merchant atau dompet ke Pages.
+Landing page diterbitkan sebagai Worker bernama `drackpay` yang hanya berisi aset statis. Pengaturannya ada di `wrangler.jsonc`: nama Worker dan direktori `landing`. Tidak ada kode server, jadi hanya isi `landing/` yang terbit. Jangan tambahkan kredensial merchant atau dompet ke Worker ini.
 
-Setelah deployment Git berhasil, periksa alamat pages.dev yang diberikan Cloudflare. Bandingkan konten dengan landing/index.html dan uji kedua bahasa. Domain drackpay.online saat ini memakai Sites di Cloudflare. Migrasikan domain melalui Custom domains pada proyek Pages hanya setelah alamat Pages berfungsi. Hindari mengubah DNS sebelum proyek tujuan siap.
+Di Workers & Pages, buka Worker `drackpay`, lalu Settings > Build. Hubungkan GitHub `kelvinc997z-tech/DPG` dan batasi izinnya ke repo ini. Isi pengaturannya:
+
+- Production branch: `main`
+- Build command: kosong
+- Deploy command: `npx wrangler deploy`
+- Root directory: root repo
+- Build variable `SKIP_DEPENDENCY_INSTALL`: `1`, karena halaman ini tidak memakai paket npm
+
+Setiap perubahan di `main` lalu terbit otomatis. Setelah deployment pertama berhasil, periksa alamat workers.dev yang diberikan Cloudflare. Bandingkan konten dengan landing/index.html dan uji kedua bahasa. Domain drackpay.online saat ini memakai ChatGPT Sites. Pindahkan domain melalui Settings > Domains & Routes pada Worker hanya setelah alamat workers.dev berfungsi. Hindari mengubah DNS sebelum Worker siap.
