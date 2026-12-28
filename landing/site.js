@@ -66,7 +66,10 @@ if(topMenus.length){
 const ribbon=document.querySelector('.ribbon')
 if(ribbon){
   const brands=[...ribbon.children]
-  for(let i=0;i<Math.ceil(Math.max(screen.width,innerWidth)/840)+1;i++){
+  const distance=brands.reduce((total,item)=>total+item.offsetWidth,0) || 420*brands.length
+  ribbon.style.setProperty("--distance", -distance+"px")
+  ribbon.style.animationDuration=distance/45+"s"
+  for(let i=0;i<Math.ceil(Math.max(screen.width,innerWidth)/distance)+1;i++){
     for(const brand of brands){
       const copy=brand.cloneNode(true)
       copy.setAttribute('aria-hidden','true')

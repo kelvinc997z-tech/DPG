@@ -162,7 +162,7 @@ h2{font-size:clamp(32px,4vw,54px);font-weight:450;letter-spacing:-.05em}
 .ribbon small{color:#b8cdc6;font-size:11px;letter-spacing:.12em;text-transform:uppercase;font-weight:550;margin-right:9px}
 .ribbon>span:after{content:"";margin-left:36px;width:5px;height:5px;border-radius:100%;background:#8edec7}
 .ribbon.loop{animation:partner 19s linear infinite}
-@keyframes partner{to{transform:translateX(-840px)}}
+@keyframes partner{to{transform:translateX(var(--distance))}}
 .ribbon-window:hover .ribbon,.integration.paused .ribbon{animation-play-state:paused}
 #pause-ribbon{width:36px;height:36px;border:1px solid #ffffff38;border-radius:100%;background:none;display:grid;place-items:center;color:white}
 #pause-ribbon:before{content:"";width:9px;height:12px;border-inline:3px solid}
