@@ -16,6 +16,23 @@ Semua transaksi dan kurs adalah contoh buatan. Jangan masukkan data pelanggan as
 
 Sebelum produksi, tetapkan negara yang dilayani, validasi aturan dan izin setempat, pilih mitra pembayaran berizin, dan bangun backend dengan autentikasi, verifikasi merchant, pencatatan transaksi, verifikasi webhook, rekonsiliasi serta kontrol risiko. Status lunas dalam demo diubah manual dan tidak dapat digunakan sebagai bukti pembayaran.
 
+## Dasbor merchant
+
+/dashboard menampilkan data gateway yang sebenarnya, berbeda dari /demo yang memakai data contoh. Halamannya ada di dashboard.html, dashboard.css dan dashboard.js. Angkanya dihitung di report.js.
+
+- **Ringkasan:** posisi per aset, penerimaan per hari (7, 30 atau 90 hari menurut zona waktu browser), pembayaran KAS yang kurang atau lebih, dan tagihan terbaru.
+- **Tagihan:** saring menurut waktu, status atau aset, cari ID, transaksi atau alamat, lalu ekspor CSV.
+- **Detail:** pembayaran yang masuk, jumlah konfirmasi, tautan checkout, dan pemeriksaan transaksi. Pembayaran uji hanya ada di Anvil, pendaftaran tagihan hanya di Sepolia.
+
+Diterima berarti pembayaran yang sudah terkonfirmasi, termasuk pembayaran sebagian dan kelebihan. KAS asli dan token uji tidak pernah dijumlahkan, dan tidak ada konversi ke rupiah. Tagihan KAS pada alamat yang sudah dihapus dari KASPA_ADDRESSES tidak dihitung, tetapi jumlahnya ditampilkan. Halaman memuat ulang datanya tiap 30 detik. Ini tidak memperpanjang sesi login.
+
+API merchant, keduanya hanya baca dan memerlukan login:
+
+| Rute | Isi |
+|---|---|
+| GET /api/report?days=30&zone=Asia/Jakarta | Posisi per aset, penerimaan per hari, daftar yang perlu ditinjau. days: 7, 30 atau 90 |
+| GET /api/report/invoices?token=&status=&q=&days=&zone=&limit=&before= | Daftar tagihan. status: pending, underpaid, confirming, paid atau overpaid. before: nilai next dari halaman sebelumnya |
+
 ## Gateway USDT dan USDC untuk pengembangan
 
 Node.js 24 di Linux x64. Jalankan dari direktori drack-pay.

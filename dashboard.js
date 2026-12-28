@@ -1,0 +1,529 @@
+const $=id=>document.getElementById(id)
+const all=(selector,root=document)=>[...root.querySelectorAll(selector)]
+const en=localStorage.language==='en',t=(id,english)=>en?english:id,locale=en?'en-GB':'id-ID'
+const zone=Intl.DateTimeFormat().resolvedOptions().timeZone||'UTC'
+const root=document.documentElement
+
+// Everything from the server is inserted as text, never as HTML.
+function el(tag,props={},...children){
+  const node=document.createElement(tag)
+  for(const [key,value] of Object.entries(props)){
+    if(value===undefined||value===null||value===false)continue
+    if(key==='class')node.className=value
+    else if(key.startsWith('on'))node[key]=value
+    else node.setAttribute(key,value===true?'':value)
+  }
+  node.append(...children.flat().filter(child=>child!==null&&child!==undefined&&child!==false))
+  return node
+}
+
+// Redraws only when the data changed, and puts keyboard focus back where it was.
+function draw(box,data,build){
+  const key=JSON.stringify(data)
+  if(box.dataset.key===key)return
+  box.dataset.key=key
+  const focusable=()=>all('button,a,input,summary,[tabindex]',box),at=focusable().indexOf(document.activeElement)
+  box.replaceChildren(...[build()].flat().filter(Boolean))
+  if(at>=0)focusable()[at]?.focus({preventScroll:true})
+}
+
+// ---- language and theme
+
+root.lang=en?'en':'id'
+if(en){
+  document.title='DRACK Pay · Merchant dashboard'
+  for(const node of all('[data-en]'))node.textContent=node.dataset.en
+  for(const node of all('[data-en-label]'))node.setAttribute('aria-label',node.dataset.enLabel)
+  for(const node of all('[data-en-placeholder]'))node.placeholder=node.dataset.enPlaceholder
+  $('language').textContent='ID'
+  $('language').lang='id'
+  $('language').setAttribute('aria-label','Ganti ke bahasa Indonesia')
+}
+$('language').onclick=()=>{localStorage.language=en?'id':'en';location.reload()}
+function theme(name){
+  root.dataset.theme=name
+  $('theme').textContent=name==='dark'?t('Terang','Light'):t('Gelap','Dark')
+  $('theme').setAttribute('aria-label',name==='dark'?t('Ganti ke tampilan terang','Switch to light mode'):t('Ganti ke tampilan gelap','Switch to dark mode'))
+}
+theme(localStorage.theme||(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light'))
+$('theme').onclick=()=>theme(localStorage.theme=root.dataset.theme==='dark'?'light':'dark')
+
+// ---- numbers, dates and names
+
+const decimals=token=>token==='KAS'?8:6
+const isReal=token=>token==='KAS'
+// Amounts are strings in the smallest unit. BigInt keeps them exact.
+function format(units,token){
+  const digits=decimals(token),text=String(units).padStart(digits+1,'0')
+  const fraction=text.slice(-digits).replace(/0+$/,'').padEnd(2,'0')
+  return BigInt(text.slice(0,-digits)).toLocaleString(locale)+(en?'.':',')+fraction
+}
+const plain=(units,token)=>{
+  const digits=decimals(token),text=String(units).padStart(digits+1,'0')
+  return text.slice(0,-digits)+'.'+text.slice(-digits)
+}
+const amount=(units,token)=>format(units,token)+' '+token
+const money=(units,token,name='amount')=>el('span',{class:name},format(units,token),' ',el('span',{class:'unit'},token))
+const count=n=>n.toLocaleString(locale)
+const clock=at=>new Date(at).toLocaleTimeString(locale,{hour:'2-digit',minute:'2-digit'})
+const date=at=>new Date(at).toLocaleDateString(locale,{day:'numeric',month:'short',year:'numeric'})
+const moment=at=>at?date(at)+', '+clock(at):''
+// Calendar days arrive as YYYY-MM-DD in the browser's zone already, so format them without shifting.
+const day=(text,options={day:'numeric',month:'short'})=>new Date(text+'T00:00:00Z').toLocaleDateString(locale,{...options,timeZone:'UTC'})
+const short=id=>id.slice(0,10)+'…'+id.slice(-4)
+const network=chain=>({'kaspa-mainnet':'Kaspa Mainnet','0x7a69':t('Anvil lokal','Local Anvil'),'0xaa36a7':'Ethereum Sepolia'})[chain]||t('Jaringan tidak dikenal','Unknown network')
+const over=row=>/^[1-9]/.test(row.excess||'')
+const tag=real=>el('span',{class:real?'tag real':'tag'},real?t('Dana nyata','Real funds'):t('Token uji','Test token'))
+const statusName=status=>({paid:t('Lunas','Paid'),confirming:t('Dikonfirmasi','Confirming'),underpaid:t('Kurang bayar','Underpaid'),pending:t('Belum dibayar','Awaiting payment')})[status]||status
+const state=row=>el('span',{class:'states'},
+  el('span',{class:'state '+(['paid','confirming','underpaid','pending'].includes(row.status)?row.status:'')},statusName(row.status)),
+  over(row)&&el('span',{class:'state over'},t('Lebih bayar','Overpaid')))
+
+// ---- requests
+
+const translations={
+  'No unused Kaspa addresses':'Semua alamat KAS sudah terpakai. Tambahkan alamat baru di KASPA_ADDRESSES, lalu mulai ulang gateway.',
+  'Kaspa indexer unavailable':'Data Kaspa sedang tidak bisa dibaca. Coba lagi sebentar lagi.',
+  'Service unavailable':'Gateway tidak bisa menghubungi jaringan. Coba lagi sebentar lagi.',
+  'RPC unavailable':'Jaringan Ethereum uji tidak bisa dihubungi. Coba lagi sebentar lagi.',
+  'Wrong RPC network':'Gateway terhubung ke jaringan yang salah. Periksa RPC_URL.',
+  'Already paid':'Tagihan ini sudah lunas dengan transaksi lain.',
+  'Transaction not found':'Transaksi tidak ditemukan di jaringan ini.',
+  'Kaspa transaction not found':'Transaksi tidak ditemukan di Kaspa Mainnet.',
+  'Payment mismatch':'Transaksi ini tidak cocok dengan tagihan.',
+  'Transaction does not pay this invoice address':'Transaksi ini tidak membayar ke alamat tagihan.',
+  'Transaction not accepted yet':'Transaksi belum diterima jaringan. Coba lagi sebentar lagi.',
+  'Payment predates invoice':'Pembayaran ini terjadi sebelum tagihan dibuat.',
+  'Payment not indexed yet, it will be checked again automatically':'Pembayaran belum terindeks. Gateway akan memeriksanya lagi secara otomatis.',
+  'Local payment disabled':'Pembayaran uji tidak tersedia untuk tagihan ini.',
+  'Invoice not found':'Tagihan tidak ditemukan.'
+}
+async function call(path,{body,key}={}){
+  let response
+  try{
+    response=await fetch(path,{method:body?'POST':'GET',body:body&&JSON.stringify(body),
+      headers:{...(body&&{'Content-Type':'application/json'}),...(key&&{'Idempotency-Key':key})}})
+  }catch{throw Error(t('Gateway tidak bisa dihubungi. Pastikan gateway masih berjalan.','The gateway cannot be reached. Check that it is still running.'))}
+  if(response.status===401){
+    location.replace('/login')
+    throw Error(t('Sesi berakhir. Masuk lagi.','Your session has ended. Sign in again.'))
+  }
+  const data=await response.json().catch(()=>({error:'Service unavailable'}))
+  if(!response.ok)throw Error(en?data.error:translations[data.error]||data.error)
+  return data
+}
+// Runs a button's work once at a time and shows its error next to it.
+function run(work,errorBox){
+  return async event=>{
+    event?.preventDefault()
+    const button=event?.submitter||event?.currentTarget
+    if(button)button.disabled=true
+    if(errorBox)errorBox.textContent=''
+    try{await work(event)}
+    catch(error){if(errorBox)errorBox.textContent=error.message;else problem(error)}
+    finally{if(button)button.disabled=false}
+  }
+}
+function problem(error){
+  $('problem').hidden=!error
+  $('problem').firstElementChild.textContent=error?error.message+(loaded?' '+t('Angka di bawah berasal dari pembacaan terakhir yang berhasil.','The figures below are from the last successful read.'):''):''
+}
+$('logout').onclick=run(async()=>{
+  await call('/api/logout',{body:{}})
+  location.replace('/login')
+})
+
+// ---- overview
+
+let loaded=false,methods={},figures
+function empty(title,text,button){
+  return el('div',{class:'empty'},el('strong',{},title),text,button&&el('div',{},el('button',{type:'button',onclick:openCreate},t('Buat tagihan','Create invoice'))))
+}
+// What the table shows of an invoice, so background checks alone do not redraw it.
+const listed=row=>[row.id,row.status,row.missing,row.excess]
+function invoiceTable(rows,note){
+  const cell=(name,label,...content)=>el('td',{class:name,...(label&&{'data-label':label})},...content)
+  return el('table',{class:'list'},
+    el('thead',{},el('tr',{},
+      el('th',{scope:'col'},t('Tagihan','Invoice')),el('th',{scope:'col'},t('Dibuat','Created')),
+      el('th',{scope:'col'},t('Jaringan','Network')),el('th',{scope:'col'},'Status'),
+      el('th',{scope:'col',class:'num'},t('Nominal','Amount')))),
+    el('tbody',{},rows.map(row=>el('tr',{class:'open',onclick:()=>openInvoice(row.id)},
+      cell('c-ref','',el('button',{type:'button',class:'ref','aria-label':t('Buka tagihan ','Open invoice ')+short(row.id)},short(row.id))),
+      cell('c-date','',date(row.created),el('span',{class:'sub'},clock(row.created))),
+      cell('c-asset','',network(row.chain),el('span',{class:'sub'},isReal(row.token)?t('Dana nyata','Real funds'):t('Token uji','Test token'))),
+      cell('c-state','',state(row)),
+      cell('c-amount num','',money(row.units,row.token),note&&el('span',{class:'sub'},note(row)))))))
+}
+const difference=row=>over(row)?t('lebih ','over by ')+amount(row.excess,row.token):t('kurang ','short by ')+amount(row.missing,row.token)
+
+function assetBodies(assets){
+  const bodies=[]
+  const groups=[[true,t('Dana nyata','Real funds'),t('KAS asli di Kaspa Mainnet','Native KAS on Kaspa Mainnet')],
+    [false,t('Token uji','Test tokens'),t('tanpa nilai, hanya untuk pengujian','no value, for testing only')]]
+  for(const [real,title,text] of groups){
+    const rows=assets.filter(asset=>asset.real===real)
+    if(!rows.length)continue
+    const position=(p,token)=>p.count?[money(p.units,token),el('span',{class:'sub'},count(p.count)+t(' tagihan',p.count===1?' invoice':' invoices'))]:[el('span',{class:'nil'},'0')]
+    bodies.push(el('tbody',{},
+      el('tr',{class:'group'},el('th',{colspan:5,scope:'rowgroup'},title,el('span',{},text))),
+      rows.map(asset=>el('tr',{},
+        el('th',{scope:'row'},asset.token,el('span',{class:'sub'},network(asset.chain))),
+        el('td',{class:'num','data-label':t('Diterima','Received')},asset.received==='0'?el('span',{class:'nil'},'0'):money(asset.received,asset.token)),
+        el('td',{class:'num','data-label':t('Pembayaran','Payments')},count(asset.payments)),
+        el('td',{class:'num','data-label':t('Sedang dikonfirmasi','Confirming')},el('span',{},position(asset.confirming,asset.token))),
+        el('td',{class:'num','data-label':t('Belum dibayar','Not yet paid')},el('span',{},position(asset.open,asset.token)))))))
+  }
+  return bodies
+}
+
+// Bar heights are approximate by nature, so Number is fine here. Text always uses exact units.
+function ceiling(value){
+  const power=10**Math.floor(Math.log10(value))
+  return [1,2,2.5,5,10].find(step=>step*power>=value)*power
+}
+function chart(asset,dates){
+  const values=asset.daily.map(units=>Number(units)/10**decimals(asset.token)),max=Math.max(...values)
+  const card=el('div',{class:'chart'},el('header',{},el('h3',{},asset.token+' · '+network(asset.chain)),tag(asset.real)))
+  if(!max){
+    card.append(el('p',{class:'none'},t('Belum ada pembayaran terkonfirmasi dalam periode ini.','No confirmed payments in this period.')))
+    return card
+  }
+  const top=ceiling(max)
+  const tip=el('div',{class:'tip',hidden:true})
+  const bars=el('div',{class:'bars'+(asset.real?'':' test')+(dates.length>31?' dense':''),tabindex:0,role:'group',
+    'aria-label':asset.token+', '+t('penerimaan per hari. Gunakan panah kiri dan kanan.','received per day. Use the left and right arrow keys.')},
+    values.map(value=>{
+      const bar=el('i')
+      bar.style.height=value?Math.max(2,120*value/top)+'px':'0'
+      return el('div',{},bar)
+    }))
+  const spoken=el('span',{role:'status',class:'skip'})
+  let active=-1
+  function select(i){
+    bars.children[active]?.classList.remove('on')
+    active=i
+    tip.hidden=i<0
+    if(i<0)return
+    bars.children[i].classList.add('on')
+    tip.replaceChildren(el('b',{},amount(asset.daily[i],asset.token)),day(dates[i],{weekday:'short',day:'numeric',month:'short'}))
+    const center=(i+.5)/dates.length*bars.clientWidth
+    tip.style.left=Math.max(0,Math.min(bars.clientWidth-tip.offsetWidth,center-tip.offsetWidth/2))+'px'
+  }
+  bars.onpointermove=event=>{
+    const box=bars.getBoundingClientRect()
+    select(Math.max(0,Math.min(dates.length-1,Math.floor((event.clientX-box.left)/box.width*dates.length))))
+  }
+  bars.onpointerleave=bars.onblur=()=>select(-1)
+  bars.onkeydown=event=>{
+    const step={ArrowLeft:-1,ArrowRight:1}[event.key]
+    if(!step)return
+    event.preventDefault()
+    select(active<0?dates.length-1:Math.max(0,Math.min(dates.length-1,active+step)))
+    spoken.textContent=tip.textContent
+  }
+  const filled=dates.map((d,i)=>[d,asset.daily[i]]).filter(([,units])=>units!=='0').reverse()
+  card.append(el('div',{class:'plot'},el('div',{class:'top-line'},top.toLocaleString(locale,{maximumFractionDigits:8})+' '+asset.token),bars,tip),
+    el('div',{class:'axis'},el('span',{},day(dates[0])),el('span',{},day(dates.at(-1)))),spoken,
+    el('details',{},el('summary',{},t('Lihat sebagai tabel','View as table')),el('table',{},
+      el('thead',{},el('tr',{},el('th',{scope:'col'},t('Tanggal','Date')),el('th',{scope:'col',class:'num'},t('Diterima','Received')))),
+      el('tbody',{},filled.map(([d,units])=>el('tr',{},el('th',{scope:'row'},day(d,{weekday:'short',day:'numeric',month:'short',year:'numeric'})),el('td',{class:'num'},amount(units,asset.token))))))))
+  return card
+}
+function renderOverview(data){
+  $('span').textContent=day(data.dates[0],{day:'numeric',month:'short',year:'numeric'})+t(' sampai ',' to ')+day(data.dates.at(-1),{day:'numeric',month:'short',year:'numeric'})
+  draw($('assets'),data.assets,()=>[$('assets').tHead,...assetBodies(data.assets)])
+  draw($('charts'),[data.dates,data.assets.map(asset=>asset.daily)],()=>data.assets.map(asset=>chart(asset,data.dates)))
+  $('review').hidden=!data.review.count
+  draw($('reviewList'),data.review.items.map(listed),()=>invoiceTable(data.review.items,difference))
+  $('reviewMore').hidden=data.review.count<=data.review.items.length
+  $('reviewMore').textContent=t('Menampilkan '+data.review.items.length+' dari '+data.review.count+'. Sisanya ada di Tagihan, saring status Kurang bayar atau Lebih bayar.','Showing '+data.review.items.length+' of '+data.review.count+'. Find the rest under Invoices, status Underpaid or Overpaid.')
+  draw($('latest'),data.latest.map(listed),()=>data.latest.length?invoiceTable(data.latest)
+    :empty(t('Belum ada tagihan','No invoices yet'),t('Tagihan yang kamu buat akan muncul di sini.','Invoices you create will appear here.'),true))
+  const kas=data.kaspa
+  $('addresses').hidden=!kas
+  if(kas)$('addresses').textContent=t(`Setiap tagihan KAS memakai satu alamat baru. Sisa ${count(kas.free)} dari ${count(kas.total)} alamat.`,`Each KAS invoice uses one new address. ${count(kas.free)} of ${count(kas.total)} addresses left.`)
+  $('retired').hidden=!kas?.retired
+  $('retired').firstElementChild.textContent=kas?.retired?t(`${count(kas.retired)} tagihan KAS memakai alamat yang sudah tidak ada di KASPA_ADDRESSES. Tagihan itu tidak dipantau dan tidak masuk hitungan di sini.`,`${count(kas.retired)} KAS invoices use addresses that are no longer in KASPA_ADDRESSES. They are not monitored or counted here.`):''
+}
+function renderNetworks(assets){
+  const chains=[...new Map(assets.map(asset=>[asset.chain,asset])).values()]
+  $('networks').replaceChildren(...chains.map(asset=>el('li',{},tag(asset.real),network(asset.chain))))
+  const token=$('filters').elements.token,chosen=token.value
+  if(token.options.length===assets.length+1)return
+  token.replaceChildren(token.options[0],...assets.map(asset=>el('option',{value:asset.token},asset.token)))
+  token.value=chosen
+  if(token.selectedIndex<0)token.selectedIndex=0
+}
+
+// ---- invoices
+
+let shown=[],next=null
+function query(extra={}){
+  const params=new URLSearchParams()
+  for(const [key,value] of [...new FormData($('filters')),...Object.entries(extra)])if(value)params.set(key,value)
+  params.set('zone',zone)
+  return '/api/report/invoices?'+params
+}
+function renderInvoices(total){
+  const filtered=[...new FormData($('filters')).values()].some(Boolean)
+  $('count').textContent=total?t(`Menampilkan ${count(shown.length)} dari ${count(total)} tagihan`,`Showing ${count(shown.length)} of ${count(total)} invoices`):''
+  draw($('results'),[filtered,shown.map(listed)],()=>shown.length?invoiceTable(shown,row=>over(row)||row.status==='underpaid'?difference(row):null)
+    :filtered?empty(t('Tidak ada tagihan yang cocok','No matching invoices'),t('Ubah saringan atau kata pencarian.','Change the filters or the search.'))
+    :empty(t('Belum ada tagihan','No invoices yet'),t('Tagihan yang kamu buat akan muncul di sini.','Invoices you create will appear here.'),true))
+  $('more').hidden=!next
+  $('export').disabled=!total
+}
+
+// ---- loading. A newer request always wins over an older, slower one.
+
+let turn=0
+const view=()=>location.hash==='#invoices'?'invoices':'overview'
+async function load(){
+  const mine=++turn,name=view(),box=name==='overview'?$('overview'):$('results')
+  box.setAttribute('aria-busy','true')
+  try{
+    const [report,list]=await Promise.all([
+      call('/api/report?'+new URLSearchParams({days:$('period').value,zone})),
+      name==='invoices'&&call(query({limit:String(Math.min(1000,Math.max(50,shown.length)))}))])
+    if(mine!==turn)return
+    figures=report
+    loaded=true
+    renderNetworks(report.assets)
+    renderOverview(report)
+    if(list){shown=list.items;next=list.next;renderInvoices(list.total)}
+    problem()
+    $('updated').textContent=t('Diperbarui ','Updated ')+new Date().toLocaleTimeString(locale)
+  }catch(error){if(mine===turn)problem(error)}
+  finally{if(mine===turn)box.setAttribute('aria-busy','false')}
+}
+function show(){
+  const name=view()
+  $('overview').hidden=name!=='overview'
+  $('invoices').hidden=name!=='invoices'
+  $('title').textContent=name==='overview'?t('Ringkasan','Overview'):t('Tagihan','Invoices')
+  for(const link of all('nav a'))link.dataset.view===name?link.setAttribute('aria-current','page'):link.removeAttribute('aria-current')
+  shown=[]
+  load()
+}
+window.addEventListener('hashchange',()=>{show();window.scrollTo(0,0)})
+$('period').onchange=load
+$('refresh').onclick=$('retry').onclick=run(load)
+let typing
+$('filters').onsubmit=event=>event.preventDefault()
+$('filters').oninput=event=>{
+  shown=[]
+  clearTimeout(typing)
+  typing=setTimeout(load,event.target.name==='q'?250:0)
+}
+$('more').onclick=run(async()=>{
+  const mine=turn,list=await call(query({before:next}))
+  if(mine!==turn)return
+  shown=shown.concat(list.items)
+  next=list.next
+  renderInvoices(list.total)
+})
+$('export').onclick=run(async()=>{
+  const rows=[]
+  let before=''
+  do{
+    const list=await call(query({limit:'1000',before}))
+    rows.push(...list.items)
+    before=list.next
+  }while(before)
+  const received=row=>row.received??(row.status==='paid'?row.units:'0')
+  const lines=[['created_utc','invoice_id','asset','network','funds','status','amount','received','missing','excess','paid_utc','transactions'],
+    ...rows.map(row=>[new Date(row.created).toISOString(),row.id,row.token,row.chain,isReal(row.token)?'real':'test',row.status,
+      plain(row.units,row.token),plain(received(row),row.token),plain(row.missing??(row.status==='pending'?row.units:'0'),row.token),plain(row.excess??'0',row.token),
+      row.paidAt?new Date(row.paidAt).toISOString():'',(row.payments?.map(p=>p.tx)||[row.tx]).filter(Boolean).join(' ')])]
+  const link=el('a',{download:'drack-pay-'+new Date().toLocaleDateString('en-CA')+'.csv',
+    href:URL.createObjectURL(new Blob([lines.map(line=>line.join(',')).join('\r\n')+'\r\n'],{type:'text/csv'}))})
+  link.click()
+  setTimeout(()=>URL.revokeObjectURL(link.href),1000)
+})
+// The session lasts 30 minutes from sign-in. Refreshing does not extend it.
+setInterval(()=>{if(!document.hidden&&!$('overview').contains(document.activeElement?.closest('.bars')))load()},30000)
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)load()})
+window.addEventListener('pageshow',event=>{if(event.persisted)location.reload()})
+
+// ---- dialogs
+
+for(const dialog of all('dialog')){
+  dialog.onclick=event=>{if(event.target===dialog&&dialog.id==='detail'&&event.clientX<dialog.getBoundingClientRect().left)dialog.close()}
+  for(const button of all('.close',dialog))button.onclick=()=>dialog.close()
+}
+
+// ---- new invoice
+
+const form=$('createForm'),createError=form.querySelector('.error')
+let requestId
+function describe(){
+  const token=form.elements.token.value,digits=decimals(token)
+  $('amountHelp').textContent=t(`Paling banyak ${digits} angka desimal, di bawah ${count(10**(12-digits))} ${token}.`,`Up to ${digits} decimal places, below ${count(10**(12-digits))} ${token}.`)
+  $('createNotice').classList.toggle('real',isReal(token))
+  $('createNotice').firstElementChild.textContent=isReal(token)
+    ?t('KAS memakai dana nyata di Kaspa Mainnet. Transfer pelanggan tidak bisa dibatalkan. Tagihan ini memakai satu alamat yang tidak dipakai lagi.','KAS uses real funds on Kaspa Mainnet. Customer transfers cannot be reversed. This invoice takes one address that is not used again.')
+    :t('Token uji di '+network(assetOf(token)?.chain)+'. Tidak bernilai dan bukan pembayaran sungguhan.','Test tokens on '+network(assetOf(token)?.chain)+'. They have no value and are not real payment.')
+}
+const assetOf=token=>figures?.assets.find(asset=>asset.token===token)
+function openCreate(){
+  if(!figures)return
+  form.reset()
+  requestId=null
+  createError.textContent=''
+  form.elements.token.replaceChildren(...figures.assets.map(asset=>el('option',{value:asset.token},asset.token+' · '+(asset.real?t('dana nyata','real funds'):t('token uji','test token')))))
+  describe()
+  $('create').showModal()
+  form.elements.amount.focus()
+}
+$('new').onclick=openCreate
+function units(text,token){
+  const digits=decimals(token),match=text.trim().match(/^(\d+)(?:[.,](\d+))?$/)
+  if(!match)throw Error(t('Tulis angka saja, tanpa pemisah ribuan. Contoh: 1250,75','Use digits only, without thousands separators. Example: 1250.75'))
+  const [,whole,fraction='']=match
+  if(fraction.length>digits)throw Error(t(`${token} hanya mendukung ${digits} angka desimal.`,`${token} supports ${digits} decimal places.`))
+  const value=BigInt(whole+fraction.padEnd(digits,'0'))
+  if(value<=0n)throw Error(t('Nominal harus lebih dari nol.','The amount must be greater than zero.'))
+  if(value>=10n**12n)throw Error(t(`Nominal harus di bawah ${count(10**(12-digits))} ${token}.`,`The amount must be below ${count(10**(12-digits))} ${token}.`))
+  return String(value)
+}
+// The same request id is kept while the form is unchanged, so a retry cannot create a second invoice.
+form.oninput=()=>{requestId=null;describe()}
+form.onsubmit=run(async()=>{
+  const token=form.elements.token.value,body={token,units:units(form.elements.amount.value,token)}
+  requestId??=crypto.randomUUID()
+  const row=await call('/api/invoices',{body,key:requestId})
+  requestId=null
+  $('create').close()
+  load()
+  openInvoice(row.id)
+},createError)
+
+// ---- one invoice
+
+let current,timer
+const detailError=$('detail').querySelector('.error')
+$('detail').addEventListener('close',()=>{current=null;clearTimeout(timer)})
+function openInvoice(id){
+  current=id
+  detailError.textContent=''
+  draw($('invoice'),id,()=>el('p',{class:'lede'},t('Memuat tagihan…','Loading invoice…')))
+  if(!$('detail').open)$('detail').showModal()
+  $('detail').scrollTop=0
+  return readInvoice(id)
+}
+async function readInvoice(id){
+  clearTimeout(timer)
+  try{
+    const [row,list]=await Promise.all([call('/api/invoices/'+id),call('/api/report/invoices?q='+id)])
+    if(current!==id)return
+    // A submitted test-token payment is known to the report before the invoice itself is settled.
+    if(row.status==='pending'&&list.items[0]?.status==='confirming')row.status='confirming'
+    draw($('invoice'),row,()=>invoiceParts(row))
+  }catch(error){if(current===id)detailError.textContent=error.message}
+  if(current===id)timer=setTimeout(()=>readInvoice(id),10000)
+}
+function copy(value){
+  return el('button',{type:'button',onclick:async event=>{
+    const button=event.currentTarget
+    try{await navigator.clipboard.writeText(value);button.textContent=t('Disalin','Copied')}
+    catch{detailError.textContent=t('Browser tidak mengizinkan salin otomatis. Pilih teksnya, lalu salin.','The browser blocked copying. Select the text and copy it.')}
+  }},t('Salin','Copy'))
+}
+function fact(label,value,options={}){
+  return value?el('div',{},el('dt',{},label),el('dd',{class:options.mono&&'mono'},value,options.mono&&copy(value))):null
+}
+function invoiceParts(row){
+  const kas=row.token==='KAS',local=row.chain==='0x7a69',sepolia=row.chain==='0xaa36a7'
+  const waiting=['pending','underpaid'].includes(row.status)
+  const link=(methods.checkout||location.origin)+'/checkout#'+row.id
+  const status=el('p',{class:'help',role:'status'})
+  const buttons=[]
+  if(waiting)buttons.push(el('button',{type:'button',onclick:async event=>{
+      const button=event.currentTarget
+      try{await navigator.clipboard.writeText(link);button.textContent=t('Tautan disalin','Link copied')}
+      catch{detailError.textContent=t('Browser tidak mengizinkan salin otomatis. Buka checkout, lalu salin alamatnya.','The browser blocked copying. Open the checkout and copy its address.')}
+    }},t('Salin tautan checkout','Copy checkout link')),
+    el('a',{href:link,target:'_blank',rel:'noopener'},t('Buka checkout','Open checkout')))
+  if(row.status==='pending'&&local&&row.local)buttons.unshift(el('button',{type:'button',class:'primary',onclick:run(async()=>{
+    await call('/api/invoices/'+row.id+'/local-pay',{body:{}})
+    await readInvoice(row.id)
+    load()
+  },detailError)},t('Bayar dengan token uji','Pay with test tokens')))
+  if(row.status==='pending'&&sepolia&&row.registerData)buttons.unshift(el('button',{type:'button',class:'primary',onclick:run(()=>register(row,status),detailError)},t('Daftarkan di Sepolia','Register on Sepolia')))
+
+  const parts=[el('div',{class:'sum'},el('b',{},format(row.units,row.token),' ',el('span',{class:'unit'},row.token)),el('div',{class:'states'},[...state(row).children],tag(kas)))]
+  if(over(row))parts.push(el('div',{class:'notice'},el('p',{},t('Diterima ','Received ')+amount(row.received,row.token)+', '+difference(row)+'. '+t('Dana sudah di alamat kamu. DRACK Pay tidak bisa mengembalikannya, jadi selesaikan langsung dengan pelanggan.','The funds are at your address. DRACK Pay cannot refund them, so settle this with the customer directly.'))))
+  else if(row.status==='underpaid')parts.push(el('div',{class:'notice'},el('p',{},t('Diterima ','Received ')+amount(row.received,row.token)+', '+difference(row)+'. '+t('Pelanggan bisa mengirim kekurangannya ke alamat yang sama.','The customer can send the remainder to the same address.'))))
+  if(buttons.length)parts.push(el('div',{class:'actions'},buttons))
+  if(waiting&&!methods.checkout)parts.push(el('p',{class:'help'},t('Tautan ini hanya terbuka di komputer yang menjalankan gateway. Atur PUBLIC_URL supaya pelanggan bisa membukanya.','This link opens only on the computer running the gateway. Set PUBLIC_URL so customers can open it.')))
+  if(row.status==='pending'&&sepolia)parts.push(el('p',{class:'help'},t('Daftarkan sekali dari dompet penerima sebelum membagikan tautan.','Register once from the receiving wallet before sharing the link.')))
+  parts.push(status)
+
+  const payments=row.payments||(row.tx?[{tx:row.tx,amount:row.units,seen:row.paidAt,status:row.status==='paid'?'confirmed':'confirming'}]:[])
+  parts.push(el('div',{class:'block'},el('h3',{},t('Pembayaran','Payments')),payments.length
+    ?el('ul',{class:'payments'},payments.map(p=>el('li',{},el('span',{class:'amount'},amount(p.amount,row.token)),
+      el('span',{},p.status==='confirmed'?t('Terkonfirmasi','Confirmed'):p.confirmations===undefined?t('Dikonfirmasi','Confirming')
+        :count(p.confirmations)+' / '+count(row.required)+t(' konfirmasi',' confirmations')),
+      p.seen&&el('span',{class:'sub'},moment(p.seen)),el('span',{class:'mono'},p.tx,copy(p.tx)))))
+    :el('p',{class:'lede'},row.status==='confirming'?t('Transaksi sudah dikirim dan menunggu finalisasi jaringan.','A transaction was submitted and is waiting for network finality.')
+      :t('Belum ada pembayaran yang masuk.','No payment has arrived yet.'))))
+  parts.push(el('div',{class:'block'},el('h3',{},t('Rincian','Details')),el('dl',{},
+    fact(t('Jaringan','Network'),network(row.chain)),
+    fact(t('Dibuat','Created'),moment(row.created)),
+    fact(t('Lunas','Paid'),moment(row.paidAt)),
+    kas&&fact(t('Terakhir diperiksa','Last checked'),moment(row.checkedAt)||t('Belum pernah','Not yet')),
+    fact(t('ID tagihan','Invoice ID'),row.id,{mono:true}),
+    fact(kas?t('Alamat sekali pakai','Single-use address'):t('Alamat penerima','Receiving address'),row.recipient,{mono:true}),
+    !kas&&fact(t('Kontrak pembayaran','Payment contract'),row.contract,{mono:true}),
+    !kas&&fact(t('Kontrak token','Token contract'),row.tokenAddress,{mono:true}),
+    fact(t('Hash blok','Block hash'),row.blockHash,{mono:true}))))
+  if(row.status!=='paid'&&!(kas&&row.status==='confirming')){
+    const input=el('input',{required:true,autocomplete:'off',spellcheck:'false',maxlength:66,pattern:kas?'[a-fA-F0-9]{64}':'0x[a-fA-F0-9]{64}',
+      placeholder:kas?t('64 karakter, tanpa 0x','64 characters, without 0x'):'0x…'})
+    // Keep what is being typed when the panel refreshes itself.
+    const typed=$('invoice').querySelector('.verify input')
+    if(typed&&typed.dataset.id===row.id)input.value=typed.value
+    input.dataset.id=row.id
+    parts.push(el('form',{class:'block verify',onsubmit:run(async()=>{
+      await call('/api/invoices/'+row.id+'/verify',{body:{hash:input.value.toLowerCase()}})
+      await readInvoice(row.id)
+      load()
+    },detailError)},el('h3',{},t('Periksa transaksi','Check a transaction')),
+      el('p',{class:'lede'},kas?t('Gateway memantau alamat ini secara otomatis. Pakai ini hanya jika pembayaran belum muncul setelah beberapa menit.','The gateway monitors this address automatically. Use this only if a payment has not appeared after a few minutes.')
+        :t('Tempel hash transaksi jika pembayaran belum tercatat.','Paste the transaction hash if a payment is not recorded yet.')),
+      el('div',{class:'inline'},el('label',{},t('ID transaksi','Transaction ID'),input),el('button',{},t('Periksa','Check')))))
+  }
+  return parts
+}
+// Registering an invoice on Sepolia is signed in the merchant's own browser wallet.
+async function register(row,status){
+  const wallet=window.ethereum
+  if(!wallet)throw Error(t('Dompet Ethereum tidak ditemukan di browser ini.','No Ethereum wallet was found in this browser.'))
+  const ask=(method,params=[])=>wallet.request({method,params})
+  const ready=async()=>{
+    if(current!==row.id)throw Error(t('Tagihan sudah ditutup.','The invoice was closed.'))
+    if(await ask('eth_chainId')!==row.chain)throw Error(t('Pilih jaringan Ethereum Sepolia di dompet.','Select Ethereum Sepolia in the wallet.'))
+    const [account]=await ask('eth_accounts')
+    if(account?.toLowerCase()!==row.recipient)throw Error(t('Pilih akun penerima tagihan di dompet.','Select the invoice receiving account in the wallet.'))
+    return account
+  }
+  await ask('eth_requestAccounts')
+  const from=await ready()
+  const hash=await ask('eth_sendTransaction',[{from,to:row.contract,data:row.registerData,chainId:row.chain,value:'0x0'}])
+  status.textContent=t('Pendaftaran dikirim, menunggu konfirmasi. ','Registration sent, awaiting confirmation. ')+hash
+  for(let i=0;i<90;i++){
+    await ready()
+    const receipt=await ask('eth_getTransactionReceipt',[hash])
+    if(receipt){
+      if(receipt.status!=='0x1')throw Error(t('Pendaftaran ditolak kontrak. Mungkin tagihan ini sudah terdaftar.','The contract rejected the registration. The invoice may already be registered.'))
+      status.textContent=t('Tagihan terdaftar. Tautan checkout siap dibagikan.','Invoice registered. The checkout link is ready to share.')
+      return
+    }
+    await new Promise(resolve=>setTimeout(resolve,3000))
+  }
+  throw Error(t('Belum terkonfirmasi. Periksa dompet sebelum mencoba lagi.','Not confirmed yet. Check your wallet before trying again.'))
+}
+
+call('/api/methods').then(data=>{methods=data}).catch(()=>{}) // Without it, links stay local and say so.
+show()

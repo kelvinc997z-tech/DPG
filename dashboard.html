@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DRACK Pay · Dasbor merchant</title>
+<link rel="icon" href="/assets/logo.png">
+<link rel="stylesheet" href="/dashboard.css">
+<script src="/dashboard.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#main" data-en="Skip to content">Langsung ke isi</a>
+<header class="top">
+  <div class="wrap bar">
+    <div class="brand"><img src="/assets/logo.png" alt="" width="32" height="32"><strong>DRACK Pay</strong><span data-en="Merchant dashboard">Dasbor merchant</span></div>
+    <nav aria-label="Halaman" data-en-label="Pages">
+      <a href="#overview" data-view="overview" data-en="Overview">Ringkasan</a>
+      <a href="#invoices" data-view="invoices" data-en="Invoices">Tagihan</a>
+    </nav>
+    <div class="controls">
+      <button type="button" id="language" lang="en" aria-label="Switch to English">EN</button>
+      <button type="button" id="theme"></button>
+      <button type="button" id="logout" data-en="Sign out">Keluar</button>
+    </div>
+  </div>
+</header>
+<div class="environment">
+  <div class="wrap bar">
+    <ul id="networks" aria-label="Jaringan aktif" data-en-label="Active networks"></ul>
+    <div class="sync"><span id="updated" role="status"></span><button type="button" id="refresh" class="quiet" data-en="Refresh">Muat ulang</button></div>
+  </div>
+</div>
+
+<main id="main" class="wrap" tabindex="-1">
+  <div id="problem" class="notice bad" role="alert" hidden><p></p><button type="button" id="retry" data-en="Try again">Coba lagi</button></div>
+
+  <div class="head">
+    <h1 id="title"></h1>
+    <button type="button" class="primary" id="new" data-en="New invoice">Buat tagihan</button>
+  </div>
+
+  <div id="overview" aria-busy="true">
+    <div class="filters">
+      <label><span data-en="Period">Periode</span><select id="period">
+        <option value="7" data-en="Last 7 days">7 hari terakhir</option>
+        <option value="30" selected data-en="Last 30 days">30 hari terakhir</option>
+        <option value="90" data-en="Last 90 days">90 hari terakhir</option>
+      </select></label>
+      <p id="span"></p>
+    </div>
+    <div id="retired" class="notice" hidden><p></p></div>
+
+    <section aria-labelledby="h-assets">
+      <h2 id="h-assets" data-en="Position by asset">Posisi per aset</h2>
+      <p class="lede" data-en="Received covers confirmed payments in the selected period. The other columns show the position now. Assets are not added together or converted to rupiah.">Diterima mencakup pembayaran terkonfirmasi dalam periode terpilih. Kolom lain menunjukkan posisi saat ini. Aset tidak dijumlahkan dan tidak dikonversi ke rupiah.</p>
+      <div class="panel"><table class="stack" id="assets">
+        <thead><tr>
+          <th scope="col" data-en="Asset">Aset</th>
+          <th scope="col" class="num" data-en="Received">Diterima</th>
+          <th scope="col" class="num" data-en="Payments">Pembayaran</th>
+          <th scope="col" class="num" data-en="Confirming">Sedang dikonfirmasi</th>
+          <th scope="col" class="num" data-en="Not yet paid">Belum dibayar</th>
+        </tr></thead>
+      </table></div>
+      <p class="foot" id="addresses" hidden></p>
+    </section>
+
+    <section aria-labelledby="h-daily">
+      <h2 id="h-daily" data-en="Received per day">Penerimaan per hari</h2>
+      <div id="charts"></div>
+    </section>
+
+    <section aria-labelledby="h-review" id="review" hidden>
+      <h2 id="h-review" data-en="Needs review">Perlu ditinjau</h2>
+      <p class="lede" data-en="KAS payments that are short or more than the invoice. DRACK Pay does not send refunds, so settle the difference with your customer.">Pembayaran KAS yang kurang atau lebih dari tagihan. DRACK Pay tidak mengirim pengembalian dana, jadi selesaikan selisihnya dengan pelanggan kamu.</p>
+      <div class="panel" id="reviewList"></div>
+      <p class="foot" id="reviewMore" hidden></p>
+    </section>
+
+    <section aria-labelledby="h-latest">
+      <div class="head minor"><h2 id="h-latest" data-en="Latest invoices">Tagihan terbaru</h2><a href="#invoices" data-en="All invoices">Semua tagihan</a></div>
+      <div class="panel" id="latest"></div>
+    </section>
+  </div>
+
+  <div id="invoices" hidden>
+    <form class="filters" id="filters" role="search">
+      <label><span data-en="Created">Dibuat</span><select name="days">
+        <option value="" data-en="Any time">Semua waktu</option>
+        <option value="7" data-en="Last 7 days">7 hari terakhir</option>
+        <option value="30" data-en="Last 30 days">30 hari terakhir</option>
+        <option value="90" data-en="Last 90 days">90 hari terakhir</option>
+      </select></label>
+      <label><span>Status</span><select name="status">
+        <option value="" data-en="All statuses">Semua status</option>
+        <option value="pending" data-en="Awaiting payment">Belum dibayar</option>
+        <option value="confirming" data-en="Confirming">Dikonfirmasi</option>
+        <option value="paid" data-en="Paid">Lunas</option>
+        <option value="underpaid" data-en="Underpaid">Kurang bayar</option>
+        <option value="overpaid" data-en="Overpaid">Lebih bayar</option>
+      </select></label>
+      <label><span data-en="Asset">Aset</span><select name="token"><option value="" data-en="All assets">Semua aset</option></select></label>
+      <label class="grow"><span data-en="Search">Cari</span><input type="search" name="q" maxlength="120" autocomplete="off" spellcheck="false" placeholder="ID tagihan, transaksi, atau alamat" data-en-placeholder="Invoice ID, transaction or address"></label>
+      <button type="button" id="export" data-en="Export CSV">Ekspor CSV</button>
+    </form>
+    <p id="count" class="lede" role="status"></p>
+    <div class="panel" id="results" aria-busy="true"></div>
+    <button type="button" id="more" hidden data-en="Show more">Tampilkan lagi</button>
+  </div>
+</main>
+
+<footer class="wrap"><span>PT Drack Things Indonesia</span><a href="/demo" data-en="Open the simulated demo">Buka demo simulasi</a></footer>
+
+<dialog id="create" aria-labelledby="h-create">
+  <form id="createForm">
+    <div class="head minor"><h2 id="h-create" data-en="New invoice">Buat tagihan</h2><button type="button" class="quiet close" data-en="Close">Tutup</button></div>
+    <label><span data-en="Asset">Aset</span><select name="token" required></select></label>
+    <label><span data-en="Amount">Nominal</span><input name="amount" inputmode="decimal" autocomplete="off" required maxlength="16" aria-describedby="amountHelp" placeholder="12,50" data-en-placeholder="12.50"></label>
+    <p id="amountHelp" class="help"></p>
+    <div id="createNotice" class="notice"><p></p></div>
+    <p class="error" role="alert"></p>
+    <button class="primary" id="submit" data-en="Create invoice">Buat tagihan</button>
+  </form>
+</dialog>
+
+<dialog id="detail" class="sheet" aria-labelledby="h-detail">
+  <div class="head minor"><h2 id="h-detail" data-en="Invoice details">Detail tagihan</h2><button type="button" class="quiet close" data-en="Close">Tutup</button></div>
+  <div id="invoice"></div>
+  <p class="error" role="alert"></p>
+</dialog>
+</body>
+</html>
