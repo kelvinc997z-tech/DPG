@@ -13,12 +13,15 @@
     "kaspa": "node --use-env-proxy --use-system-ca --env-file=.env.kaspa server.js"
   },
   "devDependencies": {
-    "@foundry-rs/anvil-linux-amd64": "^1.7.1",
     "solc": "0.8.30"
   },
   "dependencies": {
     "@openzeppelin/contracts": "5.4.0",
     "ethers": "6.18.0",
     "kaspa-wasm": "0.13.0"
+  },
+  "optionalDependencies": {
+    "@foundry-rs/anvil-linux-amd64": "^1.7.1",
+    "@foundry-rs/anvil-win32-amd64": "^1.7.1"
   }
 }

@@ -1,0 +1,47 @@
+name: Test
+on: pull_request
+permissions:
+  contents: read
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        node: [24, 26]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+      - run: npm ci
+      - run: npm test
+      - name: Local test mode starts and stops
+        run: |
+          npm run dev > dev.log 2>&1 &
+          for i in $(seq 60); do curl -sf http://127.0.0.1:3000/login > /dev/null && break; sleep 1; done
+          cat dev.log
+          curl -sf http://127.0.0.1:3000/login | grep -q "DRACK Pay"
+      # The commands a Windows user types in Command Prompt. The address is a public test vector.
+      - name: Write the KAS settings from Command Prompt
+        if: runner.os == 'Windows'
+        shell: cmd
+        run: |
+          node -e "console.log('MERCHANT_KEY='+require('crypto').randomBytes(32).toString('hex'))" > .env.kaspa
+          echo KASPA_ADDRESSES=kaspa:qpumuen7l8wthtz45p3ftn58pvrs9xlumvkuu2xet8egzkcklqtes4ypce9sf>> .env.kaspa
+      - name: KAS mode starts
+        if: runner.os == 'Windows'
+        env:
+          PORT: 3002
+        run: |
+          npm run kaspa > kaspa.log 2>&1 &
+          for i in $(seq 60); do curl -sf http://127.0.0.1:3002/login > /dev/null && break; sleep 1; done
+          cat kaspa.log
+          curl -sf http://127.0.0.1:3002/login | grep -q "DRACK Pay"
