@@ -1,0 +1,27 @@
+import {spawn} from 'node:child_process'
+import {randomBytes} from 'node:crypto'
+import {gateway,rpc,LOCAL} from './server.js'
+import {setTimeout as wait} from 'node:timers/promises'
+import {pathToFileURL} from 'node:url'
+
+export async function local(port=18545){
+  const url='http://127.0.0.1:'+port
+  const child=spawn('node_modules/@foundry-rs/anvil-linux-amd64/bin/anvil',['--silent','--no-cors','--port',String(port)],{stdio:'inherit'})
+  const stop=()=>child.kill()
+  process.once('exit',stop)
+  for(let i=0;i<50;i++){
+    await wait(100)
+    if(child.exitCode!==null)break
+    try{
+      const [localPayer,address]=await rpc(url,'eth_accounts')
+      return {url,localPayer,address,key:randomBytes(32).toString('hex'),chain:LOCAL,file:':memory:',stop}
+    }catch{}
+  }
+  stop()
+  throw Error('Anvil startup failed')
+}
+if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
+  const config=await local()
+  for(const signal of ["SIGTERM","SIGINT"])process.once(signal,()=>process.exit(0))
+  gateway(config).listen(3000,'127.0.0.1',()=>console.log('Local http://127.0.0.1:3000\nMerchant key:',config.key))
+}

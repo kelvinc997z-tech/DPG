@@ -1,0 +1,19 @@
+<!doctype html><html lang="id"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DRACK Pay · ETH Testnet</title><link rel="stylesheet" href="/style.css">
+<style>
+.wrap{max-width:800px}article{margin:18px 0}a{color:inherit}input{min-width:0;width:100%}
+code{overflow-wrap:anywhere;display:block;margin:8px 0 18px}#msg{color:var(--amber);overflow-wrap:anywhere}
+#items button{width:100%;justify-content:space-between;border:0;border-radius:16px;text-align:left;padding:18px 8px}
+.actions{display:flex;flex-wrap:wrap;gap:10px;margin:16px 0}
+h1{margin:32px 0 6px}h2{overflow-wrap:anywhere}header strong{white-space:nowrap}
+</style>
+<header><div class="wrap flex"><strong class="flex"><img width="38" style="border-radius:12px" src="/assets/logo.png">DRACK Pay</strong><span>ETH · Testnet</span><button id="language">EN</button></div></header>
+<main class="wrap">
+<h1 id="title"></h1><p id="notice"></p>
+<article id="login" hidden><h2>Merchant API</h2><form id="auth"><input type="password" required autocomplete="off" placeholder="Merchant key" aria-label="Merchant key"><button class="primary" id="connect"></button></form></article>
+<article hidden id="merchant"><div class="flex"><h2 id="new"></h2><button id="logout"></button></div>
+<form id="create"><input placeholder="0.001 ETH" aria-label="ETH" inputmode="decimal" required pattern="0[.,][0-9]{1,18}"><button class="primary" id="submit"></button></form>
+<div class="flex tools"><h2 id="history"></h2><button id="refresh">↻</button></div><div id="items"></div></article>
+<article hidden id="detail"></article>
+<p role="status" id="msg"></p><footer><a id="demo" href="/demo"></a></footer>
+</main><script src="/gateway.js"></script></html>

@@ -1,0 +1,26 @@
+<!doctype html><html lang="id"><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>DRACK Pay • Simulasi merchant</title>
+<style>/*styles*/</style>
+<header><div class="wrap flex">
+<strong class="flex"><img src="assets/logo.png" width="38" style="border-radius:12px">DRACK Pay</strong>
+<nav><button data-page="0"><i data-i="squares-four"></i>Beranda</button><button data-page="1"><i data-i="arrows-left-right"></i>Transaksi</button><button data-page="2"><i data-i="receipt"></i>Tagihan</button></nav>
+<div class="flex"><button id="lang">EN</button><button id="info">● &nbsp; Simulasi</button><button class="round" id="theme" aria-label="Ganti tema"><i data-i="moon"></i></button></div>
+</div></header>
+<main class="wrap">
+<div class="flex title"><h1></h1><div class="flex"><select id="market" aria-label="Market"><option value="USD">Global · USD</option><option value="EUR">Global · EUR</option><option value="SGD">Global · SGD</option><option value="IDR">Indonesia · IDR</option></select><button class="primary" id="create"><i data-i="plus"></i>Buat tagihan</button></div></div>
+<section id="dashboard">
+<article class="hero">
+<div class="flex">Pembayaran berhasil <select aria-label="Periode" id="period"><option value="30">30 hari terakhir</option><option value="7">7 hari terakhir</option><option value="14">14 hari terakhir</option></select></div>
+<div class="flex"><b id="volume"></b><button class="round" aria-label="Tampilkan atau sembunyikan nominal" id="hide"><i data-i="eye"></i></button></div>
+<div id="summary"></div>
+<div id="plot"></div><div class="flex" id="dates"></div>
+</article>
+<article><h2>Volume per aset</h2><div id="coins"></div></article>
+</section>
+<div class="flex tools"><h2 id="heading">Transaksi terbaru</h2><button id="all">Lihat semua <i data-i="arrow-right"></i></button>
+<div id="filters"><input placeholder="Cari nama atau ID" aria-label="Cari" id="search"><select id="status" aria-label="Status"><option value="">Semua status</option><option>Berhasil</option><option>Menunggu</option><option>Dibatalkan</option></select><button id="export" aria-label="Ekspor CSV"><i data-i="download-simple"></i>CSV</button></div></div>
+<article id="rows"></article>
+<a id="gatewayLink" href="/" hidden>DRACK Pay · ETH Testnet →</a>
+<footer>Mode simulasi · Data tersimpan di browser ini · Tanpa transfer dana</footer>
+</main>
+<dialog><div class="flex"><h2 id="caption"></h2><button class="round" aria-label="Tutup" onclick="this.closest('dialog').close()"><i data-i="x"></i></button></div><div id="body"></div></dialog>
+<script>/*code*/</script></html>

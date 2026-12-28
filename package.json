@@ -1,0 +1,1 @@
+{"name":"drack-pay","private":true,"type":"module","engines":{"node":">=24"},"scripts":{"start":"node server.js","test":"node --test test.js","dev":"node dev.js","build":"python3 build.py"},"devDependencies":{"@foundry-rs/anvil-linux-amd64":"^1.7.1"}}

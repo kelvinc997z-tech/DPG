@@ -1,0 +1,36 @@
+<!doctype html><html lang="id"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>DRACK Pay — Ethereum Testnet</title>
+<meta name="description" content="Coba alur tagihan ETH dan verifikasi transaksi DRACK Pay tanpa menggunakan dana nyata.">
+<link rel="icon" href="logo.png"><link rel="stylesheet" href="main.css">
+<header><a href="#" class="brand"><img src="logo.png" width="40" alt="">DRACK Pay</a><nav><a href="#how" data-en="How it works">Cara kerja</a><a href="#faq">FAQ</a></nav><div class="controls"><button id="theme" aria-label="Tema / Theme">◐</button><button id="lang">EN</button></div></header>
+<main>
+<section class="hero"><div>
+<small>● &nbsp; Ethereum · Testnet</small>
+<h1 data-en="One invoice. One verified payment.">Satu tagihan.<br>Satu transaksi terverifikasi.</h1>
+<p data-en="Try an ETH checkout and see how DRACK Pay matches a transaction to an invoice, from amount to recipient.">Coba alur pembayaran ETH dan lihat cara DRACK Pay mencocokkan transaksi dengan tagihan, dari nominal hingga alamat penerima.</p>
+<div class="links"><a class="cta" href="#try" id="start" data-en="Try the demo ↗">Coba demo ↗</a><a href="#how" data-en="How it works ↓">Cara kerja ↓</a></div>
+</div>
+<div class="stage" id="try">
+<div class="slip">
+<div class="line"><b>DRACK Pay</b><span data-en="Simulation">Simulasi</span></div>
+<div class="coin"><img src="eth.svg" alt="ETH" width="46"></div>
+<label for="amount" data-en="Invoice amount">Nominal tagihan</label>
+<div class="sum"><input id="amount" inputmode="decimal" value="0.025" maxlength="9" aria-label="ETH"> ETH</div>
+<div class="line"><label data-en="Network">Jaringan</label><b>Sepolia</b></div>
+<div class="line"><label data-en="Reference">Referensi</label><b id="ref">DP-1048</b></div>
+<div class="line"><label>Status</label><b id="state" aria-live="polite"></b></div>
+<button class="cta" id="pay"></button>
+<label id="hint" data-en="No wallet or real funds required.">Tanpa dompet atau dana nyata.</label>
+</div></div></section>
+<section id="how"><h2 data-en="How it works">Cara kerja</h2><div class="steps">
+<article><small>01</small><h3 data-en="Create an invoice">Buat tagihan</h3><p data-en="The merchant sets an ETH amount. Each invoice gets a unique reference.">Merchant menentukan jumlah ETH. Setiap tagihan mendapat referensi unik.</p></article>
+<article><small>02</small><h3 data-en="Review the payment">Periksa pembayaran</h3><p data-en="In the testnet checkout, the payer checks the network, amount and recipient before signing in their wallet.">Di checkout testnet, pembayar memeriksa jaringan, nominal, dan penerima sebelum menyetujui transaksi di dompet.</p></article>
+<article><small>03</small><h3 data-en="Verify on-chain">Verifikasi di blockchain</h3><p data-en="The server checks the transaction reference and receipt and waits for Sepolia finality before marking the invoice paid.">Server mencocokkan referensi dan bukti transaksi, lalu menunggu finalisasi blok Sepolia sebelum menandai tagihan lunas.</p></article>
+</div></section>
+<section id="faq"><h2>FAQ</h2>
+<details><summary data-en="Will the demo send any ETH?">Apakah demo mengirim ETH?</summary><p data-en="No. The demo on this page runs entirely in your browser. The separate developer gateway supports test ETH on Anvil and Sepolia.">Tidak. Demo halaman ini berjalan di browser. Gateway pengembang terpisah mendukung ETH uji di Anvil dan Sepolia.</p></details>
+<details><summary data-en="Can I accept payments in Indonesia?">Apakah bisa menerima pembayaran di Indonesia?</summary><p data-en="Live payments are unavailable. The Indonesian prototype uses rupiah and simulated QRIS only.">Pembayaran nyata belum tersedia. Prototipe Indonesia hanya menggunakan rupiah dan simulasi QRIS.</p></details>
+<details><summary data-en="Does DRACK Pay need my private key?">Apakah DRACK Pay memerlukan kunci privat?</summary><p data-en="No. Keep your private key and recovery phrase secret. The testnet checkout requests approval in your own wallet.">Tidak. Rahasiakan kunci privat dan frasa pemulihan. Checkout testnet meminta persetujuan lewat dompet Anda.</p></details>
+</section></main>
+<footer><div>PT Drack Things Indonesia<br>drackpay.online</div> <a href="#" data-en="Back to top ↑">Kembali ke atas ↑</a></footer>
+<script src="demo.js"></script></html>
