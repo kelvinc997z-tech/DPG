@@ -5,7 +5,7 @@ export async function marketCheck(env){
   async function read(path,body){
     const response=await fetch('https://api.stealthex.io/v4/'+path,{
       method:body?'POST':'GET',headers:{Authorization:'Bearer '+env.STEALTHEX_API_KEY,Accept:'application/json','Content-Type':'application/json'},
-      body:body?JSON.stringify(body):undefined,redirect:'error',signal:AbortSignal.timeout(7000)})
+      body:body?JSON.stringify(body):undefined,redirect:'manual',signal:AbortSignal.timeout(7000)})
     report.status=response.status
     if(!response.ok)throw Error()
     return response.json()
@@ -39,6 +39,6 @@ export async function marketCheck(env){
       report.step='complete'
       break
     }
-  }catch{}
+  }catch(error){report.failure=error.name==='TimeoutError'?'timeout':'request'}
   return report
 }
