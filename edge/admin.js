@@ -1,0 +1,103 @@
+import {createHash,randomBytes} from 'node:crypto'
+
+const hash=value=>createHash('sha256').update(value).digest('hex')
+const defaultOwner='71367519a292598bccb2160dfe36c1f17b75e9bd4e132575c26448532bdc4a57'
+const ttl=12*3600
+const cookie=(value,seconds)=>({'Set-Cookie':'__Host-drack-admin='+value+'; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age='+seconds})
+const normalize=value=>typeof value==='string'?value.trim().toLowerCase():''
+const emailPattern=/^[a-z0-9][a-z0-9._+-]{0,63}@[a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z]{2,63}$/
+
+// One row per recorded transfer, including partial payments on older KAS invoices.
+const history=`WITH invoices AS (
+  SELECT id,recipient,orderRef FROM kas_invoices
+  UNION ALL SELECT id,recipient,orderRef FROM kas_orders
+), transfers AS (
+  SELECT w.owner merchant,i.id,i.orderRef,i.recipient,'KAS' token,p.tx,p.amount units,p.seen at,
+    CASE WHEN p.confirmedAt IS NOT NULL THEN 'confirmed' ELSE 'confirming' END status
+  FROM kas_payments p JOIN invoices i ON i.id=p.invoice JOIN wallets w ON w.recipient=i.recipient
+  WHERE p.confirmedAt IS NOT NULL OR p.score IS NOT NULL
+  UNION ALL
+  SELECT merchant,id,orderRef,recipient,'USDT',tx,units,paidAt,'confirmed' FROM bsc_invoices WHERE paidAt IS NOT NULL
+)`
+export function administration(db,env,mail,check,json){
+  const get=(sql,...args)=>db.prepare(sql).get(...args)
+  const all=(sql,...args)=>db.prepare(sql).all(...args)
+  const run=(sql,...args)=>db.prepare(sql).run(...args)
+  db.exec('CREATE TABLE IF NOT EXISTS admin_access(email TEXT PRIMARY KEY,merchant TEXT REFERENCES merchants(id),created INTEGER NOT NULL)')
+  db.exec('CREATE TABLE IF NOT EXISTS admin_sessions(id TEXT PRIMARY KEY,email TEXT NOT NULL,expires INTEGER NOT NULL)')
+  db.exec('CREATE TABLE IF NOT EXISTS admin_events(actor TEXT,target TEXT,action TEXT,merchant TEXT,at INTEGER)')
+  const owner=env.ADMIN_OWNER_EMAIL?hash(normalize(env.ADMIN_OWNER_EMAIL)):defaultOwner
+  function access(email){
+    if(hash(email)===owner)return {role:'owner',email,merchant:null}
+    const entry=get('SELECT merchant FROM admin_access WHERE email=?',email)
+    if(entry)return {role:entry.merchant?'staff':'viewer',email,merchant:entry.merchant}
+  }
+  function clear(email){
+    run('DELETE FROM admin_sessions WHERE email=?',email)
+    run("DELETE FROM challenges WHERE email=? AND scope='admin'",email)
+  }
+  return async(req,data,limit,peer)=>{
+    const {pathname,searchParams:params}=new URL(req.url)
+    const path=pathname.slice('/api/admin/'.length),post=req.method==='POST'
+    const sid=hash(req.headers.get('Cookie')?.match(/(?:^|;\s*)__Host-drack-admin=([a-f0-9]{64})(?:;|$)/)?.[1]||'')
+    if(post&&path==='request'){
+      limit('admin-send:'+peer,5,600000)
+      const email=normalize(data.email)
+      if(!access(email))return json({challenge:randomBytes(24).toString('hex')})
+      return json(await mail.request({email},null,limit,true))
+    }
+    if(post&&path==='verify'){
+      const email=mail.verify(data,null,true)
+      const user=access(email)
+      check(user,403,'Access denied')
+      const token=randomBytes(32).toString('hex')
+      run('DELETE FROM admin_sessions WHERE expires<=? OR id=?',Date.now(),sid)
+      run('INSERT INTO admin_sessions VALUES(?,?,?)',hash(token),email,Date.now()+ttl*1000)
+      return json(user,200,cookie(token,ttl))
+    }
+    if(post&&path==='logout'){
+      run('DELETE FROM admin_sessions WHERE id=?',sid)
+      return json({ok:true},200,cookie('',0))
+    }
+    const session=get('SELECT email FROM admin_sessions WHERE id=? AND expires>?',sid,Date.now())
+    const user=session&&access(session.email)
+    check(user,401,'Unauthorized')
+    if(path==='accounts'){
+      check(user.role==='owner',403,'Access denied')
+      if(!post)return json(all(`SELECT a.email,a.created,a.merchant,m.name FROM admin_access a
+        LEFT JOIN merchants m ON a.merchant=m.id ORDER BY a.created DESC`))
+      const email=normalize(data.email)
+      check(email.length<=254&&emailPattern.test(email)&&hash(email)!==owner,400,'Invalid email')
+      const before=get('SELECT merchant FROM admin_access WHERE email=?',email)
+      const remove=data.action==='remove'
+      check(remove||data.action==='add',400,'Invalid operation')
+      check(remove?before:!before,409,'Account conflict')
+      const merchant=remove?before.merchant:data.merchant
+      if(!remove)check((data.role==='viewer'&&merchant===null)||(data.role==='staff'&&typeof merchant==='string'&&get('SELECT id FROM merchants WHERE id=?',merchant)),400,'Invalid scope')
+      db.transactionSync(()=>{
+        clear(email)
+        if(remove)run('DELETE FROM admin_access WHERE email=?',email)
+        else run('INSERT INTO admin_access VALUES(?,?,?)',email,merchant,Date.now())
+        run('INSERT INTO admin_events VALUES(?,?,?,?,?)',user.email,email,data.action,merchant,Date.now())
+      })
+      return json({ok:true})
+    }
+    check(!post,405,'Method not allowed')
+    if(path==='me')return json(user)
+    if(path==='merchants'){
+      return json(all(history+` SELECT m.id,m.name,i.email,count(t.tx) total,max(t.at) latest
+        FROM merchants m LEFT JOIN identities i ON i.merchant=m.id LEFT JOIN transfers t ON t.merchant=m.id
+        WHERE (? IS NULL OR m.id=?) GROUP BY m.id ORDER BY latest DESC,m.name,m.id`,user.merchant,user.merchant))
+    }
+    check(path==='transactions',404,'Not found')
+    const merchant=params.get('merchant')||user.merchant,token=params.get('token')||'',q=(params.get('q')||'').trim().toLowerCase()
+    const offset=Number(params.get('offset')||0)
+    check(!user.merchant||merchant===user.merchant,403,'Access denied')
+    check(Number.isSafeInteger(offset)&&offset>=0&&q.length<=128&&['','KAS','USDT'].includes(token),400,'Invalid filter')
+    const rows=all(history+` SELECT t.*,m.name FROM transfers t JOIN merchants m ON m.id=t.merchant
+      WHERE (? IS NULL OR t.merchant=?) AND (?='' OR t.token=?)
+      AND (?='' OR instr(lower(t.tx),?) OR instr(lower(coalesce(t.orderRef,'')),?) OR instr(lower(m.name),?) OR instr(lower(t.id),?))
+      ORDER BY t.at DESC,t.id,t.tx LIMIT 26 OFFSET ?`,merchant,merchant,token,token,q,q,q,q,q,offset)
+    return json({items:rows.slice(0,25),more:rows.length>25})
+  }
+}

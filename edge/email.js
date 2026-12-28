@@ -25,11 +25,11 @@ export function emailAuth(db,secret,env,send=fetch,now=Date.now){
     else check(typeof address==='string'&&validKaspa(address),400,'Invalid Kaspa mainnet address')
     return 'wallet:'+id+':'+address
   }
-  async function request(data,id,limit){
+  async function request(data,id,limit,admin=false){
     check(env.RESEND_API_KEY,503,'Email unavailable')
     const email=id?emailFor(id):typeof data.email==='string'&&data.email.trim().toLowerCase()
     check(email&&email.length<=254&&/^[a-z0-9][a-z0-9._+-]{0,63}@[a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z]{2,63}$/.test(email),400,'Invalid email')
-    const scope=target(id,data.address)
+    const scope=admin?'admin':target(id,data.address)
     limit('otp:'+email,1,60000)
     limit('mail:'+email,8,3600000)
     limit('global-mail',50,60000)
@@ -37,7 +37,7 @@ export function emailAuth(db,secret,env,send=fetch,now=Date.now){
     run('DELETE FROM challenges WHERE expires<=?',now())
     run('DELETE FROM enrollments WHERE expires<=?',now())
     run('INSERT OR REPLACE INTO challenges VALUES(?,?,?,?,?,5)',challenge,email,scope,mac(challenge+code),now()+300000)
-    const purpose=id?'menambahkan alamat dompet berikut ke akun Anda\n'+data.address:'masuk atau mendaftar di DRACK Pay'
+    const purpose=admin?'masuk ke panel admin DRACK Pay':id?'menambahkan alamat dompet berikut ke akun Anda\n'+data.address:'masuk atau mendaftar di DRACK Pay'
     try{
       const result=await send('https://api.resend.com/emails',{method:'POST',redirect:'manual',signal:AbortSignal.timeout(10000),
         headers:{Authorization:'Bearer '+env.RESEND_API_KEY,'Content-Type':'application/json','Idempotency-Key':challenge},
@@ -50,13 +50,14 @@ export function emailAuth(db,secret,env,send=fetch,now=Date.now){
     }
     return {challenge}
   }
-  function verify({challenge,code,address},id){
-    const scope=target(id,address)
+  function verify({challenge,code,address},id,admin=false){
+    const scope=admin?'admin':target(id,address)
     const row=typeof challenge==='string'&&get('SELECT * FROM challenges WHERE id=? AND scope=? AND tries>0 AND expires>?',challenge,scope,now())
     check(row,400,'Invalid or expired code')
     run('UPDATE challenges SET tries=tries-1 WHERE id=?',challenge)
     check(typeof code==='string'&&/^\d{6}$/.test(code)&&timingSafeEqual(Buffer.from(row.proof),Buffer.from(mac(challenge+code))),400,'Invalid or expired code')
     run('DELETE FROM challenges WHERE id=?',challenge)
+    if(admin)return row.email
     if(id)return {merchant:id}
     const account=get('SELECT merchant FROM identities WHERE email=?',row.email)
     if(account)return account

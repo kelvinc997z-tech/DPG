@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Admin · DRACK Pay</title>
+<link rel="icon" href="/assets/logo.png">
+<link rel="stylesheet" href="/admin.css">
+<script src="/admin.js" defer></script>
+</head>
+<body>
+<header>
+  <strong><img src="/assets/logo.png" alt="" width="34" height="34">DRACK Pay <small>Admin</small></strong>
+  <nav hidden id="nav">
+    <button data-tab="merchants">Merchant</button>
+    <button data-tab="transactions">Transaksi</button>
+    <button data-tab="settings" hidden>Pengaturan</button>
+  </nav>
+  <button hidden id="logout">Keluar</button>
+</header>
+<main>
+  <p id="error" role="alert"></p>
+  <section id="login" hidden>
+    <h1>Masuk ke panel admin</h1>
+    <form id="auth">
+      <label>Email<input type="email" name="email" autocomplete="email" required maxlength="254"></label>
+      <label hidden id="pin">Kode OTP<input name="code" required disabled inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6"></label>
+      <p id="hint">Gunakan email yang sudah diberi akses.</p>
+      <button class="primary" id="enter">Kirim kode OTP</button>
+      <button type="button" id="again" hidden>Ganti email atau kirim ulang</button>
+    </form>
+    <a href="/login">Masuk sebagai merchant ↗</a>
+  </section>
+  <div id="app" hidden>
+    <div class="heading"><div><p id="role"></p><h1 id="heading"></h1></div><button id="refresh">Muat ulang</button></div>
+    <section id="merchants" hidden>
+      <div class="toolbar"><input id="search" type="search" placeholder="Cari nama, email, atau ID merchant" aria-label="Cari merchant"><span id="count"></span></div>
+      <div class="panel"><table><thead><tr><th>Merchant</th><th>Email</th><th>Transaksi terakhir</th><th>Transaksi</th><th></th></tr></thead><tbody id="stores"></tbody></table><p hidden class="empty" id="noStores">Tidak ada merchant.</p></div>
+    </section>
+    <section id="transactions" hidden>
+      <form class="toolbar" id="filters">
+        <select id="store" aria-label="Merchant"></select>
+        <select id="asset" aria-label="Aset"><option value="">Semua aset</option><option>KAS</option><option>USDT</option></select>
+        <input type="search" id="query" aria-label="Cari transaksi" maxlength="128" placeholder="Nama toko, nomor pesanan, atau TX ID">
+        <button class="primary">Cari</button>
+      </form>
+      <div class="panel"><table><thead><tr><th>Waktu</th><th>Merchant</th><th>Pesanan</th><th>Nominal</th><th>Status</th><th>TX ID</th></tr></thead><tbody id="history"></tbody></table><p hidden class="empty" id="noHistory">Tidak ada transaksi.</p></div>
+      <div class="toolbar"><button id="prev">Sebelumnya</button><span id="page"></span><button id="next">Berikutnya</button></div>
+    </section>
+    <section id="settings" hidden>
+      <h2>Tambah akun</h2>
+      <form id="add" class="toolbar">
+        <label>Email<input name="email" type="email" autocomplete="off" required maxlength="254"></label>
+        <label>Hak akses<select id="scope"><option value="staff">Staf toko</option><option value="viewer">Tim admin</option></select></label>
+        <label id="choose">Merchant<select id="assigned" required></select></label>
+        <button class="primary">Tambah akun</button>
+      </form>
+      <p id="explain"></p>
+      <h2>Akun yang memiliki akses</h2>
+      <div class="panel"><table><thead><tr><th>Email</th><th>Hak akses</th><th>Merchant</th><th></th></tr></thead><tbody id="accounts"></tbody></table></div>
+    </section>
+    <p role="status" id="message"></p>
+  </div>
+</main>
+<footer>PT Drack Things Indonesia</footer>
+<dialog id="detail"><form method="dialog"><button>Tutup</button></form><h2>Detail transaksi</h2><dl id="facts"></dl></dialog>
+</body></html>

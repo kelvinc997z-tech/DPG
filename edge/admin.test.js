@@ -1,0 +1,72 @@
+import {test} from 'node:test'
+import assert from 'node:assert/strict'
+import {DatabaseSync} from 'node:sqlite'
+import {administration} from './admin.js'
+import {emailAuth} from './email.js'
+import {kaspaStore} from '../kaspa.js'
+import {bscStore} from '../bsc.js'
+import {merchants} from '../merchants.js'
+import {atomic} from '../atomic.js'
+
+test('Admin OTP isolation, per-store reporting, permission checks and revocation',async t=>{
+  const sql=new DatabaseSync(':memory:')
+  t.after(()=>sql.close())
+  const db={prepare:s=>sql.prepare(s),exec:s=>sql.exec(s),transactionSync:f=>atomic(sql,f)}
+  const check=(ok,status,msg)=>{if(!ok)throw Object.assign(Error(msg),{status})}
+  const shops=merchants(db,[],check)
+  kaspaStore(db,[],shops.owner)
+  bscStore(db)
+  const env={ADMIN_OWNER_EMAIL:'owner@example.com',RESEND_API_KEY:'test'}
+  let code
+  const mail=emailAuth(db,'key',env,async(_,opts)=>{
+    code=JSON.parse(opts.body).text.match(/Kode Anda (\d{6})/)[1]
+    return Response.json({id:'mock'})
+  })
+  const admin=administration(db,env,mail,check,(body,status=200,headers)=>Response.json(body,{status,headers}))
+  const a=shops.enroll('Alpha','0x'+'a'.repeat(40)),b=shops.enroll('Bravo','0x'+'b'.repeat(40))
+  sql.prepare('INSERT INTO wallets VALUES(?,?)').run('kaspa:test',a)
+  sql.exec(`INSERT INTO kas_invoices(id,requestId,recipient,units,created,startScore,orderRef) VALUES('i','r','kaspa:test','200',1,1,'K1');
+    INSERT INTO kas_payments(invoice,tx,amount,score,seen,confirmedAt) VALUES('i','abc','100',1,3,4),('i','def','100',2,5,null),('i','dropped','50',null,6,null)`)
+  sql.prepare('INSERT INTO bsc_invoices(id,merchant,requestId,recipient,units,created,startBlock,orderRef,tx,paidAt) VALUES(?,?,?,?,?,?,?,?,?,?)').run('j',b,'s','0x'+'b'.repeat(40),'12345678901234567890',2,1,'U1','ghi',8)
+  let cookie=''
+  const call=(path,data)=>admin(new Request('https://merchant.drackpay.online/api/admin/'+path,{method:data?'POST':'GET',headers:{cookie}}),data,()=>{},'local')
+  const read=async path=>(await call(path)).json()
+  const login=async email=>{
+    cookie=''
+    const {challenge}=await (await call('request',{email})).json()
+    const result=await call('verify',{challenge,code})
+    cookie=result.headers.get('Set-Cookie').split(';')[0]
+    return cookie
+  }
+  const owner=env.ADMIN_OWNER_EMAIL
+  await assert.rejects(call('merchants'),{status:401})
+  const regular=await mail.request({email:owner},null,()=>{})
+  await assert.rejects(call('verify',{...regular,code}),{status:400})
+  const root=await login(owner)
+  assert.equal((await read('me')).role,'owner')
+  assert.equal((await read('merchants')).length,2)
+  assert.equal((await read('transactions')).items.length,3)
+  assert.equal((await read('transactions?q=u1')).items[0].units,'12345678901234567890')
+  const staff={action:'add',role:'staff',merchant:a,email:'staff@example.com'}
+  await assert.rejects(call('accounts',{...staff,merchant:null}),{status:400})
+  await assert.rejects(call('accounts',{...staff,email:owner}),{status:400})
+  await call('accounts',staff)
+  await call('accounts',{action:'add',role:'viewer',merchant:null,email:'viewer@example.com'})
+  await login('viewer@example.com')
+  assert.equal((await read('merchants')).length,2)
+  await assert.rejects(call('accounts',staff),{status:403})
+  const session=await login(staff.email)
+  assert.deepEqual((await read('merchants')).map(m=>m.id),[a])
+  assert.equal((await read('transactions')).items.length,2)
+  assert.equal((await read('transactions?token=USDT')).items.length,0)
+  await assert.rejects(call('transactions?merchant='+b),{status:403})
+  await assert.rejects(call('accounts'),{status:403})
+  cookie=root
+  await call('accounts',{action:'remove',email:staff.email})
+  await call('accounts',staff)
+  cookie=session
+  await assert.rejects(call('me'),{status:401})
+  cookie=root
+  await call('logout',{})
+  await assert.rejects(call('me'),{status:401})
+})

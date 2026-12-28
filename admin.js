@@ -1,0 +1,167 @@
+const $=id=>document.getElementById(id)
+const tabs=[...document.querySelectorAll('nav button')]
+const roles={owner:'Pemilik',viewer:'Tim admin',staff:'Staf toko'}
+const date=at=>at?new Date(at).toLocaleString('id-ID',{dateStyle:'medium',timeStyle:'short'}):'—'
+const short=id=>id.slice(0,8)+'…'+id.slice(-6)
+function amount(row){
+  const d=row.token==='KAS'?8:18
+  const digits=row.units.padStart(d+1,'0')
+  return BigInt(digits.slice(0,-d)).toLocaleString('id-ID')+','+digits.slice(-d).replace(/0+$/,'').padEnd(2,'0')+' '+row.token
+}
+function el(tag,...children){
+  const node=document.createElement(tag)
+  node.append(...children)
+  return node
+}
+function button(text,click){
+  const node=el('button',text)
+  node.className='link'
+  node.onclick=click
+  return node
+}
+function row(table,...cells){
+  const headings=$(table).closest('table').tHead.rows[0].cells
+  return el('tr',...cells.map((cell,i)=>{
+    const td=el('td',cell)
+    td.dataset.label=headings[i].textContent
+    return td
+  }))
+}
+let user,stores=[],challenge,tab,offset=0,sequence=0
+const errors={'Invalid or expired code':'Kode salah atau kedaluwarsa.','Invalid email':'Periksa alamat email.','Account conflict':'Daftar akun berubah atau email sudah terdaftar. Muat ulang daftar.','Access denied':'Akses ditolak.','Invalid scope':'Pilih toko untuk akun staf.','Email unavailable':'OTP belum dapat dikirim.'}
+async function api(path,body){
+  const response=await fetch('/api/admin/'+path,body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{})
+  if(response.status===401){
+    if(user)location.replace('/admin')
+    else $('login').hidden=false
+    throw Error('')
+  }
+  const data=await response.json()
+  if(!response.ok)throw Error(response.status===429?'Tunggu sebentar sebelum mencoba lagi.':errors[data.error]||'Permintaan gagal. Silakan coba lagi.')
+  return data
+}
+function run(fn){
+  return async event=>{
+    event?.preventDefault()
+    $('error').textContent=$('message').textContent=''
+    const control=event?.submitter||event?.currentTarget
+    if(control?.tagName==='BUTTON')control.disabled=true
+    try{await fn()}catch(error){$('error').textContent=error.message}
+    finally{if(control?.tagName==='BUTTON'&&!['prev','next'].includes(control.id))control.disabled=false}
+  }
+}
+function pin(active){
+  $('pin').hidden=$('again').hidden=$('pin').querySelector('input').disabled=!active
+  $('auth').elements.email.readOnly=active
+  $('enter').textContent=active?'Masuk':'Kirim kode OTP'
+  $('hint').textContent=active?'Jika email terdaftar, kode berlaku 5 menit.':'Gunakan email yang sudah diberi akses.'
+}
+$('again').onclick=()=>{challenge=null;$('auth').elements.code.value='';pin(false)}
+$('auth').onsubmit=run(async()=>{
+  const fields=$('auth').elements
+  if(!challenge){
+    challenge=(await api('request',{email:fields.email.value})).challenge
+    pin(true)
+    fields.code.focus()
+  }else{
+    await api('verify',{challenge,code:fields.code.value})
+    location.replace('/admin')
+  }
+})
+$('logout').onclick=run(async()=>{await api('logout',{});location.replace('/admin')})
+function renderStores(){
+  const q=$('search').value.trim().toLowerCase()
+  const selected=stores.filter(s=>[s.name,s.email,s.id].some(x=>x?.toLowerCase().includes(q)))
+  $('count').textContent=selected.length+' merchant'
+  $('stores').replaceChildren(...selected.map(s=>row('stores',el('div',s.name,el('small',s.id)),s.email||'—',date(s.latest),String(s.total),button('Lihat transaksi →',run(async()=>{
+    $('filters').reset()
+    $('store').value=s.id
+    await openTab('transactions')
+  })))))
+  $('noStores').hidden=!!selected.length
+}
+$('search').oninput=renderStores
+function showDetail(r,status){
+  const facts=[['Merchant',r.name],['Nomor pesanan',r.orderRef||'—'],['Nominal',amount(r)],['Status',status],['Waktu',date(r.at)],['Jaringan',r.token==='KAS'?'Kaspa Mainnet':'BNB Smart Chain · BEP-20'],['TX ID',r.tx],['Dompet toko',r.recipient],['ID tagihan',r.id]]
+  $('facts').replaceChildren(...facts.flatMap(([k,v])=>[el('dt',k),el('dd',v)]))
+  $('detail').showModal()
+}
+async function transactions(start=0){
+  const current=++sequence
+  const params=new URLSearchParams({merchant:$('store').value,token:$('asset').value,q:$('query').value,offset:start})
+  const data=await api('transactions?'+params)
+  if(current!==sequence)return
+  offset=start
+  $('history').replaceChildren(...data.items.map(r=>{
+    const confirmed=r.status==='confirmed',status=confirmed?'Terkonfirmasi':'Menunggu konfirmasi'
+    const badge=el('span',status)
+    badge.className=confirmed?'badge':'badge wait'
+    return row('history',date(r.at),r.name,r.orderRef||short(r.id),amount(r),badge,button(short(r.tx),()=>showDetail(r,status)))
+  }))
+  $('noHistory').hidden=!!data.items.length
+  $('prev').disabled=!offset
+  $('next').disabled=!data.more
+  $('page').textContent='Halaman '+(offset/25+1)
+}
+$('prev').onclick=run(()=>transactions(Math.max(0,offset-25)))
+$('next').onclick=run(()=>transactions(offset+25))
+$('filters').onsubmit=run(()=>transactions())
+$('store').onchange=$('asset').onchange=run(()=>transactions())
+function scope(){
+  const staff=$('scope').value==='staff'
+  $('choose').hidden=$('assigned').disabled=!staff
+  $('explain').textContent=staff?'Staf hanya dapat membaca data toko yang dipilih.':'Tim admin dapat membaca data semua merchant. Hanya pemilik yang dapat mengelola akses.'
+}
+$('scope').onchange=scope
+async function accounts(){
+  const list=await api('accounts')
+  $('accounts').replaceChildren(row('accounts',user.email,'Pemilik','Semua','—'),...list.map(a=>row('accounts',a.email,a.merchant?'Staf toko':'Tim admin',a.name||'Semua',button('Cabut akses',run(async()=>{
+    if(!confirm('Cabut akses '+a.email+' dan akhiri sesinya?'))return
+    await api('accounts',{action:'remove',email:a.email})
+    await accounts()
+    $('message').textContent='Akses dicabut.'
+  })))))
+}
+$('add').onsubmit=run(async()=>{
+  const email=$('add').elements.email.value.trim(),role=$('scope').value
+  const merchant=role==='staff'?$('assigned').value:null
+  if(!confirm('Beri '+email+' akses baca ke '+(merchant?$('assigned').selectedOptions[0].text:'semua merchant')+'?'))return
+  await api('accounts',{action:'add',role,merchant,email})
+  $('add').reset()
+  scope()
+  await accounts()
+  $('message').textContent='Akun ditambahkan. Masuk dengan OTP di '+location.origin+'/admin'
+})
+async function loadStores(){
+  const prior=$('store').value
+  stores=await api('merchants')
+  const options=()=>stores.map(s=>new Option(s.name+' · '+short(s.id),s.id))
+  $('store').replaceChildren(...(user.merchant?[]:[new Option('Semua merchant','')]),...options())
+  if(stores.some(s=>s.id===prior))$('store').value=prior
+  $('store').disabled=!!user.merchant
+  $('assigned').replaceChildren(new Option('Pilih toko',''),...options())
+  renderStores()
+}
+async function openTab(name){
+  tab=name
+  for(const item of tabs){
+    const active=item.dataset.tab===tab
+    $(item.dataset.tab).hidden=!active
+    if(active){item.setAttribute('aria-current','page');$('heading').textContent=item.textContent}
+    else item.removeAttribute('aria-current')
+  }
+  if(tab==='transactions')await transactions()
+  if(tab==='settings'){scope();await accounts()}
+}
+for(const item of tabs)item.onclick=run(()=>openTab(item.dataset.tab))
+$('refresh').onclick=run(async()=>{await loadStores();await openTab(tab||'merchants')})
+window.addEventListener('pageshow',event=>{if(event.persisted)location.reload()})
+run(async()=>{
+  user=await api('me')
+  $('role').textContent=roles[user.role]+' · '+user.email
+  $('nav').hidden=$('app').hidden=$('logout').hidden=false
+  tabs[2].hidden=user.role!=='owner'
+  await loadStores()
+  await openTab('merchants')
+  setInterval(()=>api('me').catch(()=>{}),60000)
+})()

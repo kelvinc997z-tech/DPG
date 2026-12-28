@@ -1,3 +1,4 @@
+import {administration} from './admin.js'
 import {emailAuth} from './email.js'
 import {DurableObject} from 'cloudflare:workers'
 import {randomBytes,createHash} from 'node:crypto'
@@ -30,8 +31,9 @@ export default {
     if(protocol!=='https:')return Response.redirect(req.url.replace(/^http:/,'https:'),308)
     const customer=hostname===pay
     if(req.method==='GET'||req.method==='HEAD'){
-      if(shared.includes(path)||(customer?['/gateway.js']:['/dashboard.css','/dashboard.js','/login.js','/wallet.js']).includes(path))return asset(path.slice(1))
+      if(shared.includes(path)||(customer?['/gateway.js']:['/admin.js','/admin.css','/dashboard.css','/dashboard.js','/login.js','/wallet.js']).includes(path))return asset(path.slice(1))
       if(customer&&(path==='/'||path==='/checkout'))return asset('gateway.html')
+      if(!customer&&path==='/admin')return asset('admin.html')
       if(!customer&&path==='/login'){
         if(req.headers.get('Cookie')?.includes('__Host-drack='))return env.GATEWAY.getByName('kaspa-mainnet').fetch(req)
         return asset('login.html')
@@ -65,6 +67,7 @@ export class Gateway extends DurableObject{
     const secret=db.prepare('SELECT secret FROM config WHERE id=1').get().secret
     this.accounts=merchants(db,[],check,secret)
     this.mail=emailAuth(db,secret,env)
+    this.admin=administration(db,env,this.mail,check,json)
     this.bsc=bscStore(db)
     this.kas=kaspaStore(db,[],this.accounts.owner)
   }
@@ -96,6 +99,10 @@ export class Gateway extends DurableObject{
       }
       try{data=JSON.parse(text+decoder.decode())}catch{}
       check(data&&typeof data==='object'&&!Array.isArray(data),400,'Invalid JSON')
+    }
+    if(!customer&&path.startsWith('/api/admin/')){
+      check(!post||req.headers.get('Origin')===origin,403,'Invalid origin')
+      return this.admin(req,data,this.limit.bind(this),peer)
     }
     const sid=hash(req.headers.get('Cookie')?.match(/(?:^|;\s*)__Host-drack=([a-f0-9]{64})(?:;|$)/)?.[1]||'')
     let id
