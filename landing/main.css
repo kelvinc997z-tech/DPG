@@ -153,9 +153,27 @@ summary::after{content:"";position:absolute;right:6px;top:24px;width:9px;height:
 details[open] summary::after{top:28px;transform:rotate(225deg)}
 details p{padding:0 40px 22px 0}
 
-footer{display:grid;grid-template-columns:3fr 5fr auto;gap:20px 6%;align-items:start;margin-top:clamp(72px,9vw,120px);padding-block:32px 48px;border-top:1px solid var(--line);font-size:14px}
-footer strong{font-weight:600}
-footer a{display:inline-flex;align-items:center;min-height:44px;margin-top:-10px;text-underline-offset:5px;text-decoration-thickness:1px}
+/* Kaki halaman: selalu gelap di kedua mode */
+footer{--ink:#f4f2ee;--sub:#bcbab4;--line:#3a3a38;--focus:#8ab6ff;margin-top:clamp(72px,9vw,120px);padding-block:clamp(44px,5vw,68px) 32px;background:#151515;color:var(--ink);font-size:15px}
+.foot{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,5fr) minmax(0,2fr);gap:44px 6%;padding-bottom:clamp(40px,4.5vw,60px)}
+.mark{display:inline-flex;align-items:center;gap:16px;font-size:clamp(26px,2.7vw,34px);font-weight:600;letter-spacing:-.03em;line-height:1.2;text-decoration:none}
+.mark img{border-radius:12px;box-shadow:0 0 0 1px var(--line)}
+.identity p{margin-top:20px;max-width:32ch;font-size:16px}
+.facts div{display:grid;grid-template-columns:minmax(96px,1fr) minmax(0,2fr);gap:16px;padding:13px 0;border-top:1px solid var(--line)}
+.facts div:last-child{border-bottom:1px solid var(--line)}
+.facts dt{color:var(--sub)}
+.facts dd{color:var(--ink);font-weight:500;overflow-wrap:anywhere}
+.facts dd a{display:inline-block;margin-block:-11px;padding-block:11px;text-underline-offset:5px;text-decoration-thickness:1px}
+.facts dd a:hover{text-decoration-thickness:2px}
+footer nav{flex-direction:column;gap:0;margin:0;padding-top:7px}
+footer nav a{min-height:40px}
+.legal{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,5fr) minmax(0,2fr);gap:16px 6%;align-items:start;padding-top:24px;border-top:1px solid var(--line);font-size:13px}
+.legal a{display:inline-flex;align-items:center;justify-self:start;min-height:44px;margin-top:-12px;font-size:15px;text-underline-offset:5px;text-decoration-thickness:1px}
+.legal a:hover{text-decoration-thickness:2px}
+
+/* Mode gelap: kaki halaman sedikit lebih terang dari latar */
+:root[data-theme=dark] footer{background:#181818}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]) footer{background:#181818}}
 
 @media(prefers-reduced-motion:no-preference){
   html{scroll-behavior:smooth}
@@ -165,6 +183,9 @@ footer a{display:inline-flex;align-items:center;min-height:44px;margin-top:-10px
 }
 
 @media(max-width:1000px){
+  .foot,.legal{grid-template-columns:minmax(0,1fr)}
+  .legal a{margin:0}
+  footer nav{flex-flow:row wrap;gap:0 28px;padding:0}
   .console{grid-template-columns:minmax(0,1fr)}
   #setup{border-right:0}
   .hero,.split{grid-template-columns:minmax(0,1fr)}
@@ -193,8 +214,8 @@ footer a{display:inline-flex;align-items:center;min-height:44px;margin-top:-10px
   .node{font-size:15px;min-height:76px;padding:10px 6px}
   .node.ink{margin-inline:-24px}
   .tap{margin-top:-37px}
-  footer{grid-template-columns:minmax(0,1fr)}
-  footer a{margin:0}
+  footer nav{order:0;display:grid;grid-template-columns:1fr 1fr;border:0}
+  footer nav a{min-height:44px;font-size:15px}
 }
 @media(max-width:380px){
   .tap span{max-width:110px;line-height:1.35}
