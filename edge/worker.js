@@ -46,6 +46,11 @@ export default {
     }
     if(customer&&!invoice.test(path)&&!qrisRoute.test(path)&&!swapRoute.test(path))return json({error:'Not found'},404)
     if(!customer&&!['/','/dashboard','/qris'].includes(path)&&!path.startsWith('/api/'))return json({error:'Not found'},404)
+    if(customer && swapRoute.test(path)){
+      const forwarded = new Request(req)
+      forwarded.headers.set('CF-IPCountry',req.cf?.country || 'XX')
+      return env.GATEWAY.getByName('kaspa-mainnet').fetch(forwarded)
+    }
     return env.GATEWAY.getByName('kaspa-mainnet').fetch(req)
   }
 }

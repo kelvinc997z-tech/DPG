@@ -143,6 +143,7 @@ async function loadStores(){
   renderStores()
 }
 async function openTab(name){
+  $('issued').textContent=''
   tab=name
   for(const item of tabs){
     const active=item.dataset.tab===tab
@@ -151,7 +152,7 @@ async function openTab(name){
     else item.removeAttribute('aria-current')
   }
   if(tab==='transactions')await transactions()
-  if(tab==='settings'){scope();await accounts()}
+  if(tab==='settings'){scope();await accounts();await invitations()}
 }
 for(const item of tabs)item.onclick=run(()=>openTab(item.dataset.tab))
 $('refresh').onclick=run(async()=>{await loadStores();await openTab(tab||'merchants')})
@@ -165,3 +166,20 @@ run(async()=>{
   await openTab('merchants')
   setInterval(()=>api('me').catch(()=>{}),60000)
 })()
+
+async function invitations(){
+  const list=await api('pilot')
+  $('invites').replaceChildren(...list.map(i=>row('invites',i.id,i.country,date(i.expires),button('Cabut kode',run(async()=>{
+    if(!confirm('Cabut akses penguji termasuk status order?'))return
+    await api('pilot',{action:'revoke',id:i.id})
+    $('issued').textContent=''
+    await invitations()
+  })))))
+}
+$('invite').onsubmit=run(async()=>{
+  const country=$('invite').elements.country.value
+  const {id,code}=await api('pilot',{action:'issue',country,approved:true})
+  $('invite').reset()
+  $('issued').textContent='Kode untuk '+id+' hanya ditampilkan sekali. Salin dan bagikan secara pribadi. '+code
+  await invitations()
+})

@@ -98,7 +98,7 @@ el('quote').onsubmit = event => {
         selected = quote
         el('review-details').textContent = quote.amount + ' USDT di ' + quote.networkLabel + ' → ' +
           quote.receive + ' KAS ke ' + quote.recipient +
-          '. Kuotasi berlaku hingga ' + new Date(quote.expiresAt).toLocaleTimeString('id-ID') + '.'
+          '. Alamat pengembalian USDT ' + quote.refund + '. Kuotasi berlaku hingga ' + new Date(quote.expiresAt).toLocaleTimeString('id-ID') + '.'
         el('provider-terms').href = terms[quote.provider]
         el('review').hidden = false
       }

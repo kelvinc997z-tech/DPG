@@ -48,6 +48,14 @@
       <div class="toolbar"><button id="prev">Sebelumnya</button><span id="page"></span><button id="next">Berikutnya</button></div>
     </section>
     <section id="settings" hidden>
+      <h2>Pilot swap · USDT → KAS</h2>
+      <form id="invite" class="toolbar">
+        <label>Negara penguji (ISO)<input name="country" required pattern="[a-zA-Z]{2}" maxlength="2" placeholder="ID"></label>
+        <label><input type="checkbox" required> Penguji dan wilayah memenuhi <a href="https://stealthex.io/terms/" target="_blank" rel="noopener noreferrer">ketentuan StealthEX</a> dan aturan setempat.</label>
+        <button class="primary">Buat kode 7 hari</button>
+      </form>
+      <p id="issued" style="overflow-wrap:anywhere" role="status"></p>
+      <div class="panel"><table><thead><tr><th>ID kode</th><th>Negara</th><th>Berlaku hingga</th><th></th></tr></thead><tbody id="invites"></tbody></table></div>
       <h2>Tambah akun</h2>
       <form id="add" class="toolbar">
         <label>Email<input name="email" type="email" autocomplete="off" required maxlength="254"></label>

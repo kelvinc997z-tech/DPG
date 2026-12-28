@@ -26,6 +26,7 @@ export function administration(db,env,mail,check,json){
   db.exec('CREATE TABLE IF NOT EXISTS admin_access(email TEXT PRIMARY KEY,merchant TEXT REFERENCES merchants(id),created INTEGER NOT NULL)')
   db.exec('CREATE TABLE IF NOT EXISTS admin_sessions(id TEXT PRIMARY KEY,email TEXT NOT NULL,expires INTEGER NOT NULL)')
   db.exec('CREATE TABLE IF NOT EXISTS admin_events(actor TEXT,target TEXT,action TEXT,merchant TEXT,at INTEGER)')
+  db.exec('CREATE TABLE IF NOT EXISTS swap_invites(id TEXT PRIMARY KEY,digest TEXT UNIQUE,country TEXT,expires INTEGER)')
   const owner=env.ADMIN_OWNER_EMAIL?hash(normalize(env.ADMIN_OWNER_EMAIL)):defaultOwner
   function access(email){
     if(hash(email)===owner)return {role:'owner',email,merchant:null}
@@ -62,6 +63,25 @@ export function administration(db,env,mail,check,json){
     const session=get('SELECT email FROM admin_sessions WHERE id=? AND expires>?',sid,Date.now())
     const user=session&&access(session.email)
     check(user,401,'Unauthorized')
+    if(path==='pilot'){
+      check(user.role==='owner',403,'Access denied')
+      if(!post)return json(all('SELECT id,country,expires FROM swap_invites WHERE expires>? ORDER BY expires DESC',Date.now()))
+      limit('pilot-admin:'+peer,12)
+      if(data.action==='revoke'){
+        check(typeof data.id==='string',400,'Invalid invitation')
+        run('DELETE FROM swap_invites WHERE id=?',data.id)
+        run('INSERT INTO admin_events VALUES(?,?,?,NULL,?)',user.email,data.id,'pilot-revoke',Date.now())
+        return json({ok:true})
+      }
+      const country=String(data.country||'').trim().toUpperCase()
+      check(data.action==='issue' && data.approved===true && /^[A-Z]{2}$/.test(country) &&
+        !['XX','ZZ','EU','UN','AA','T1'].includes(country),400,'Invalid region')
+      check(env.STEALTHEX_API_KEY,503,'Unavailable')
+      const id=randomBytes(8).toString('hex'), code=randomBytes(32).toString('hex')
+      run('INSERT INTO swap_invites VALUES(?,?,?,?)',id,hash(code),country,Date.now()+7*86400000)
+      run('INSERT INTO admin_events VALUES(?,?,?,NULL,?)',user.email,id,'pilot-issue-'+country,Date.now())
+      return json({id,code})
+    }
     if(path==='accounts'){
       check(user.role==='owner',403,'Access denied')
       if(!post)return json(all(`SELECT a.email,a.created,a.merchant,m.name FROM admin_access a

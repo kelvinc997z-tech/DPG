@@ -175,13 +175,17 @@ Checkout `https://pay.drackpay.online/qris#<id>` menampilkan QR dan membaca stat
 
 ## Estimasi publik dan pilot swap USDT → KAS
 
+Untuk penguji Android, pemilik masuk ke /admin → Pengaturan → Pilot swap, verifikasi kelayakan pengguna dan wilayah dengan penyedia, lalu terbitkan kode khusus untuk satu negara (ISO 3166-1 alpha-2). Kode berlaku tujuh hari dan hanya ditampilkan sekali. Pembatasan DRACKPAY_SWAP_COUNTRIES jika terpasang tetap berlaku. Negara dibaca dari Cloudflare. Kode hanya memberi akses ke order kode tersebut. Pencabutan kode menghentikan akses, termasuk status, tanpa membatalkan transaksi. Simpan ID sebelum mencabut akses.
+
+Di DeFi, aktifkan dan verifikasi alamat Kaspa, buka Swap USDT → KAS, masukkan jumlah dan kode pilot. Periksa alamat pengembalian dan penerima, setujui ketentuan dan buat order. Pengiriman BEP-20 perlu BNB untuk gas dan persetujuan perangkat terpisah. Jika TX ID lokal sudah ada, periksa BscScan dan status penyedia sebelum tindakan lanjutan. Jangan bayar order yang sama dari perangkat lain. Tidak ada pembelian fiat.
+
 Website dan DeFi Drack Wallet Android memakai `POST https://pay.drackpay.online/api/swap/estimate` dengan JSON `{"amount":"100"}`. Rute publik hanya untuk USDT BEP-20 ke KAS mainnet via StealthEX. Respons memuat amount, receive, network, from, to, destination, dan expiresAt (milidetik Unix). Tidak ada alamat, ID kuotasi, atau akses order. Batas per menit 10 permintaan per IP dan 120 total.
 
 Checkout terpisah di `https://pay.drackpay.online/swap`. StealthEX dan SwapSpace diakses dari Worker lewat API partner masing-masing. Checkout membandingkan kuotasi tetap yang tersedia, menerima pilihan pengguna, membuat order, dan membaca status serta TX ID pengiriman KAS. Untuk SwapSpace, hanya penawaran dari partner yang sudah disetujui yang ditampilkan. Jika respons pembuatan order hilang, tautan order tetap tersimpan di browser dan order ditandai untuk ditinjau. Selidiki melalui dasbor partner sebelum mengizinkan percobaan baru.
 
 ### Konfigurasi Worker
 
-- Pasang secret `DRACKPAY_SWAP_PILOT_TOKEN` berisi kode akses acak minimal 32 karakter. Bagikan hanya kepada penguji. Kode tidak ditanam di APK dan tidak dikirim ke penyedia.
+- Hanya untuk pilot web lama dengan akses bersama, pasang secret `DRACKPAY_SWAP_PILOT_TOKEN` berisi kode akses acak minimal 32 karakter. Bagikan hanya kepada penguji. Kode tidak ditanam di APK dan tidak dikirim ke penyedia.
 - Pasang `STEALTHEX_API_KEY` dan, jika akun dan izin pembuatan order sudah aktif dari tim SwapSpace, `SWAPSPACE_API_KEY` sebagai secrets. Satu penyedia dapat diaktifkan sendiri.
 - Set `DRACKPAY_SWAP_COUNTRIES` ke kode negara ISO dua huruf yang disetujui semua penyedia yang diaktifkan, dipisahkan koma. Pembuatan kuotasi dan order dibatasi ke wilayah ini. Riwayat order pilot tetap dapat dibuka dengan kode akses dan ID order.
 - Set `DRACKPAY_SWAP_ROUTES` sebagai JSON. Kunci DrackPay yang didukung adalah `tron`, `ethereum`, `bsc`, dan `arbitrum`. Setiap objek memuat kode jaringan USDT dari katalog penyedia di `stealthex` dan/atau `swapspace`. Untuk SwapSpace, sertakan juga kode jaringan KAS di `swapspaceKas`. Verifikasi pasangan dan kode jaringan pada akun partner sebelum mengaktifkan rute. StealthEX memakai simbol `kas` dan jaringan `mainnet` untuk penerima KAS.
@@ -194,7 +198,7 @@ Setelah konfigurasi dipasang, buka checkout pilot dan ambil kuotasi asli pada no
 | Alur | Kondisi |
 | --- | --- |
 | Swap kripto, kuotasi, checkout dan status | Pilot USDT → KAS tersedia setelah binding provider dipasang |
-| Tombol swap dari Wallet serta pengiriman dari dompet untuk order | Hubungkan setelah kontrak API pilot, jaringan yang didukung Wallet, dan flow produksi diverifikasi |
+| Tombol swap dari Wallet serta pengiriman dari dompet untuk order | Pilot Android StealthEX BEP-20 dengan persetujuan terpisah |
 | Beli kripto via fiat dan jual kembali ke bank | Memerlukan mitra on-ramp/off-ramp, wilayah, serta persetujuan kanal pembayaran dan identitas |
 | Gateway fiat langsung ke aset tujuan dan widget mitra | Memerlukan alur fiat yang aktif, pengendalian sesi untuk aplikasi mitra, dan konfigurasi rute |
 | Metode kartu, transfer bank, Apple Pay dan Google Pay | Tergantung dukungan mitra dan negara. Pembayaran kartu perlu alur autentikasi dan penanganan transaksi berisiko dari mitra |

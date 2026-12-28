@@ -70,3 +70,8 @@ dd{margin:3px 0 16px;overflow-wrap:anywhere;user-select:all}
  .panel td>div{min-width:0}
  .panel td .link{margin-left:auto}
 }
+#invite{align-items:center}
+#invite label:nth-child(2){display:block;flex:1 1 285px;color:var(--sub)}
+#invite input[type=checkbox]{width:auto;margin:0 5px 0 0;accent-color:var(--mint)}
+#invite input[name=country]{max-width:135px;text-transform:uppercase}
+#issued:not(:empty){padding:14px;margin-bottom:12px;background:#23302c;border-radius:12px;color:var(--mint);user-select:all}
