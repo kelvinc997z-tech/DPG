@@ -6,6 +6,7 @@ import {createServer} from 'node:http'
 import {DatabaseSync} from 'node:sqlite'
 import {randomBytes} from 'node:crypto'
 import {readFileSync} from 'node:fs'
+import {setTimeout as wait} from 'node:timers/promises'
 import {pathToFileURL} from 'node:url'
 
 export const SEPOLIA='0xaa36a7', LOCAL='0x7a69'
@@ -98,8 +99,14 @@ export function gateway({url,key,address,chain=SEPOLIA,file='gateway.sqlite',loc
   async function localSend(from,to,data){
     check(chain===LOCAL,403,'Local only')
     const hash=await call('eth_sendTransaction',{from,to,data})
-    const receipt=await call('eth_getTransactionReceipt',hash)
-    check(receipt?.status==='0x1',422,'Contract rejected transaction')
+    let receipt=null
+    // Anvil answers the send before the receipt is always readable.
+    for(let i=0;i<40&&!receipt;i++){
+      if(i)await wait(50)
+      receipt=await call('eth_getTransactionReceipt',hash)
+    }
+    check(receipt,503,'Receipt unavailable')
+    check(receipt.status==='0x1',422,'Contract rejected transaction')
     return hash
   }
   const busy=new Set()
