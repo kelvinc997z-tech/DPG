@@ -28,13 +28,22 @@
 <button class="cta" id="pay"></button>
 <label id="hint" aria-live="polite">Gunakan maksimal 6 angka desimal.</label>
 </div></div></section>
-<section id="how"><h2 data-en="How the gateway works">Cara kerja DRACK Pay</h2>
-<p data-en="The demo above only simulates payments. In a configured gateway, USDT and USDC are test tokens on Anvil. KAS transfers on Kaspa Mainnet use real funds.">Demo di atas hanya menyimulasikan pembayaran. Pada gateway yang sudah dikonfigurasi, USDT dan USDC menggunakan token uji di Anvil. Transfer KAS di jaringan utama Kaspa menggunakan dana nyata.</p>
-<div class="steps">
-<article><small>01</small><h3 data-en="Create an invoice">Buat tagihan</h3><p data-en="For mock USDT or USDC, the merchant registers an invoice with the smart contract. Each KAS invoice gets a single-use merchant address.">Untuk token tiruan USDT atau USDC, penjual mendaftarkan tagihan di kontrak pintar. Setiap tagihan KAS mendapat alamat penjual sekali pakai.</p></article>
-<article><small>02</small><h3 data-en="Send the payment">Kirim pembayaran</h3><p data-en="The contract checks the invoice, token and amount before transferring test tokens to the merchant. On Kaspa Mainnet, the payer sends KAS directly to the merchant’s address.">Kontrak memeriksa tagihan, token, dan nominal sebelum mengirim token uji ke penjual. Di jaringan utama Kaspa, pembeli mengirim KAS langsung ke alamat penjual.</p></article>
-<article><small>03</small><h3 data-en="Check the status">Periksa status</h3><p data-en="DRACK Pay checks the contract’s payment record on Anvil. For KAS, it queries the configured Kaspa Mainnet indexer to check the transaction status.">DRACK Pay memeriksa catatan pembayaran kontrak di Anvil. Untuk KAS, DRACK Pay mengecek status transaksi melalui layanan pengindeks jaringan utama Kaspa yang sudah dikonfigurasi.</p></article>
-</div></section>
+<section id="how" aria-labelledby="how-title">
+  <div>
+    <h2 id="how-title" data-en="How DRACK Pay verifies payments">Cara DRACK Pay memeriksa pembayaran</h2>
+    <p data-en="This page simulates the checks. No funds move when you try the demo.">Di halaman ini, Anda bisa mencoba alurnya tanpa mengirim dana.</p>
+  </div>
+  <div class="methods">
+    <article>
+      <h3><img src="usdt.svg" width="26" height="26" alt=""><img src="usdc.svg" width="26" height="26" alt="">USDT &amp; USDC</h3>
+      <p data-en="On Anvil, a smart contract checks the token and amount against the invoice. If both match, it transfers the test tokens directly to the merchant.">Di jaringan lokal Anvil, kontrak pintar mencocokkan jenis token dan nominal dengan tagihan. Jika keduanya sesuai, token uji langsung masuk ke dompet penjual.</p>
+    </article>
+    <article>
+      <h3><b class="kas" aria-hidden="true">K</b>Kaspa (KAS)</h3>
+      <p data-en="On Kaspa Mainnet, each invoice has its own payment address. DRACK Pay checks the recipient, amount and confirmations using the transaction ID. Real transfers are irreversible.">Di Kaspa Mainnet, setiap tagihan punya alamat pembayaran sendiri. DRACK Pay memakai ID transaksi untuk memeriksa alamat penerima, nominal, dan konfirmasi jaringan. Transfer KAS asli tidak bisa dibatalkan.</p>
+    </article>
+  </div>
+</section>
 <section id="faq"><h2>FAQ</h2>
 <details><summary data-en="Does this demo use a blockchain?">Apakah demo ini terhubung ke blockchain?</summary><p data-en="No. The status changes only in your browser. A paid invoice here is a sample, so you cannot use it as proof of payment.">Tidak. Status hanya berubah di browser Anda. Tagihan yang berstatus lunas di sini tidak bisa digunakan sebagai bukti pembayaran.</p></details>
 <details><summary data-en="Can I pay with USDT or USDC on Kaspa?">Apakah saya bisa membayar dengan USDT atau USDC di Kaspa?</summary><p data-en="No. DRACK Pay uses only KAS, Kaspa’s native coin, on Kaspa Mainnet. You can enter up to eight decimal places for KAS and six for USDT or USDC.">Tidak. Di jaringan utama Kaspa, DRACK Pay hanya menggunakan KAS, koin asli Kaspa. Anda bisa memasukkan hingga delapan angka desimal untuk KAS dan enam untuk USDT atau USDC.</p></details>
