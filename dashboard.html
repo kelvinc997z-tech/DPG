@@ -38,12 +38,16 @@
 
   <div class="head">
     <h1 id="title"></h1>
-    <button type="button" class="primary" id="new" data-en="Request payment">Terima pembayaran</button>
+    <div id="visual" hidden>
+      <button type="button" aria-pressed="true" aria-label="Grafik garis" data-en-label="Line chart"><svg viewBox="0 0 24 24"><path d="M3 3v18h18M6 16l4-8 5 4 6-9"/></svg></button>
+      <button type="button" aria-pressed="false" aria-label="Grafik batang" data-en-label="Bar chart"><svg viewBox="0 0 24 24"><path d="M3 3v18h18M8 16v-4m5 4V5m5 11V9"/></svg></button>
+    </div>
+    <button type="button" class="primary" id="new" data-en="Create payment link">Buat tautan pembayaran</button>
   </div>
 
   <div id="overview" aria-busy="true">
     <div class="filters">
-      <label><span data-en="Period">Periode</span><select id="period">
+      <label><span data-en="Date range">Periode</span><select id="period">
         <option value="7" data-en="Last 7 days">7 hari terakhir</option>
         <option value="30" selected data-en="Last 30 days">30 hari terakhir</option>
         <option value="90" data-en="Last 90 days">90 hari terakhir</option>
@@ -52,32 +56,34 @@
     </div>
     <div id="retired" class="notice" hidden><p></p></div>
 
-    <section aria-labelledby="h-assets">
-      <h2 id="h-assets" data-en="Position by asset">Posisi per aset</h2>
-      <p class="lede" data-en="Received covers confirmed payments in the selected period. The other columns show the position now. Assets are not added together or converted to rupiah.">Diterima mencakup pembayaran terkonfirmasi dalam periode terpilih. Kolom lain menunjukkan posisi saat ini. Aset tidak dijumlahkan dan tidak dikonversi ke rupiah.</p>
-      <div class="panel"><table class="stack" id="assets">
+    <section id="positions" aria-labelledby="h-assets">
+      <h2 id="h-assets" data-en="Amounts by asset">Nominal per aset</h2>
+      <div id="metrics"></div>
+      <div class="panel" id="positionsTable"><table class="stack" id="assets">
         <thead><tr>
           <th scope="col" data-en="Asset">Aset</th>
           <th scope="col" class="num" data-en="Received">Diterima</th>
           <th scope="col" class="num" data-en="Payments">Pembayaran</th>
-          <th scope="col" class="num" data-en="Confirming">Sedang dikonfirmasi</th>
-          <th scope="col" class="num" data-en="Not yet paid">Belum dibayar</th>
+          <th scope="col" class="num" data-en="Confirming">Menunggu konfirmasi</th>
+          <th scope="col" class="num" data-en="Awaiting payment">Belum dibayar</th>
         </tr></thead>
       </table></div>
-      <p class="foot" id="addresses" hidden></p>
-      <p id="receiver" style="overflow-wrap:anywhere" hidden></p><details id="wallet" hidden></details>
+
     </section>
 
-    <section aria-labelledby="h-daily">
-      <h2 id="h-daily" data-en="Received per day">Penerimaan per hari</h2>
-      <div id="charts"></div>
+    <section id="receiving" hidden>
+      <div class="head minor"><h2 data-en="Receiving address">Alamat penerima</h2><span id="addresses"></span></div>
+      <p id="receiver" hidden></p><details id="wallet" hidden></details>
     </section>
-
     <section aria-labelledby="h-review" id="review" hidden>
-      <h2 id="h-review" data-en="Needs review">Perlu ditinjau</h2>
-      <p class="lede" data-en="KAS payments that are short or more than the invoice. DRACK Pay does not send refunds, so settle the difference with your customer.">Pembayaran KAS yang kurang atau lebih dari tagihan. DRACK Pay tidak mengirim pengembalian dana, jadi selesaikan selisihnya dengan pelanggan kamu.</p>
+      <h2 id="h-review" data-en="Payment discrepancies">Selisih pembayaran</h2>
       <div class="panel" id="reviewList"></div>
       <p class="foot" id="reviewMore" hidden></p>
+    </section>
+
+    <section id="daily" aria-labelledby="h-daily">
+      <h2 id="h-daily" data-en="Daily receipts">Penerimaan harian</h2>
+      <div id="charts"></div>
     </section>
 
     <section aria-labelledby="h-latest">
@@ -87,7 +93,6 @@
   </div>
 
   <div id="invoices" hidden>
-    <p class="lede" id="paymentHelp" hidden data-en="Each row shows a confirmed payment toward an invoice, including partial payments. Select a transaction to view the invoice.">Setiap baris menunjukkan pembayaran terkonfirmasi untuk satu tagihan, termasuk pembayaran sebagian. Pilih transaksi untuk melihat detail tagihan.</p>
     <form class="filters" id="filters" role="search">
       <label><span id="dateLabel" data-en="Created">Dibuat</span><select name="days">
         <option value="" data-en="Any time">Semua waktu</option>
@@ -113,13 +118,13 @@
   </div>
 </main>
 
-<footer class="wrap"><span>PT Drack Things Indonesia</span><a href="/demo" data-en="Open the simulated demo">Buka demo simulasi</a></footer>
+<footer class="wrap"><span>PT Drack Things Indonesia</span><div class="legal-links" style="display:flex;gap:8px 16px;flex-wrap:wrap;font-size:13px"><a href="https://drackpay.online/terms" data-en="Terms">Syarat dan Ketentuan</a><a href="https://drackpay.online/privacy" data-en="Privacy">Privasi</a><a href="https://drackpay.online/refunds" data-en="Risks and refunds">Risiko dan Pengembalian Dana</a></div></footer>
 
 <dialog id="create" aria-labelledby="h-create">
   <form id="createForm">
-    <div class="head minor"><h2 id="h-create" data-en="Request payment">Terima pembayaran</h2><button type="button" class="quiet close" data-en="Close">Tutup</button></div>
+    <div class="head minor"><h2 id="h-create" data-en="Create payment link">Buat tautan pembayaran</h2><button type="button" class="quiet close" data-en="Close">Tutup</button></div>
     <label><span data-en="Order reference (optional)">Nomor pesanan (opsional)</span><input name="orderRef" placeholder="ORD-2481" maxlength="48" autocomplete="off" aria-describedby="refHelp"></label>
-    <p class="help" id="refHelp" data-en="Visible to your customer. Use an order ID without personal details.">Pelanggan bisa melihat nomor ini. Gunakan kode pesanan tanpa data pribadi.</p>
+    <p class="help" id="refHelp" data-en="Customers can see this reference at checkout. Leave out personal information.">Pelanggan dapat melihat nomor ini. Jangan sertakan data pribadi.</p>
     <label><span data-en="Asset">Aset</span><select name="token" required></select></label>
     <label><span data-en="Amount">Nominal</span><input name="amount" inputmode="decimal" autocomplete="off" required maxlength="16" aria-describedby="amountHelp" placeholder="12,50" data-en-placeholder="12.50"></label>
     <p id="amountHelp" class="help"></p>

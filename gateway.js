@@ -1,5 +1,6 @@
 const $=id=>document.getElementById(id)
 const en=localStorage.language==='en',t=(id,english)=>en?english:id
+if(localStorage.language==='en')for(const a of document.querySelectorAll('.legal-links a')){a.textContent=a.dataset.en;a.href+='?lang=en'}
 const checkout=location.pathname==='/checkout'||location.pathname==='/'
 const api='/api/invoices'
 let current,requestId,timer,shown,checkoutOrigin

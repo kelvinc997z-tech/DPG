@@ -6,7 +6,7 @@ function remember(key,value){
 }
 function setLang(next){
   lang=root.lang=next
-  document.title=lang==='en'?'DRACK Pay · Accept Kaspa payments':'DRACK Pay · Terima pembayaran Kaspa'
+  if($('start'))document.title=lang==='en'?'DRACK Pay · Accept crypto payments':'DRACK Pay · Terima pembayaran kripto'
   for(const e of document.querySelectorAll('[data-en]')){
     e.dataset.id??=e.textContent
     e.textContent=e.dataset[lang]
@@ -19,19 +19,20 @@ function setLang(next){
     e.dataset.idTh??=e.dataset.th
     e.dataset.th=e.dataset[lang+'Th']
   }
+  if(!$('start'))document.title=document.querySelector('main h1').textContent+' · DRACK Pay'
   for(const b of document.querySelectorAll('[data-lang]'))b.setAttribute('aria-pressed',String(b.dataset.lang===lang))
 }
 
 const isDark=()=>root.dataset.theme?root.dataset.theme==='dark':systemDark.matches
 const drawTheme=()=>$('theme').setAttribute('aria-pressed',String(isDark()))
-$('theme').onclick=()=>{
+if($('theme'))$('theme').onclick=()=>{
   root.dataset.theme=isDark()?'light':'dark'
   remember('theme',root.dataset.theme)
   drawTheme()
 }
-systemDark.addEventListener('change',drawTheme)
+if($('theme'))systemDark.addEventListener('change',drawTheme)
 
 for(const b of document.querySelectorAll('[data-lang]'))b.onclick=()=>{setLang(b.dataset.lang);remember('lang',lang)}
 const asked=new URLSearchParams(location.search).get('lang')
 setLang(['id','en'].includes(asked)?asked:remember('lang')==='en'?'en':'id')
-drawTheme()
+if($('theme'))drawTheme()

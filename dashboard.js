@@ -32,6 +32,7 @@ function draw(box,data,build){
 root.lang=en?'en':'id'
 if(en){
   document.title='DRACK Pay · Merchant dashboard'
+  for(const a of all('.legal-links a'))a.href+='?lang=en'
   for(const node of all('[data-en]'))node.textContent=node.dataset.en
   for(const node of all('[data-en-label]'))node.setAttribute('aria-label',node.dataset.enLabel)
   for(const node of all('[data-en-placeholder]'))node.placeholder=node.dataset.enPlaceholder
@@ -45,7 +46,7 @@ function theme(name){
   $('theme').textContent=name==='dark'?t('Terang','Light'):t('Gelap','Dark')
   $('theme').setAttribute('aria-label',name==='dark'?t('Ganti ke tampilan terang','Switch to light mode'):t('Ganti ke tampilan gelap','Switch to dark mode'))
 }
-theme(localStorage.theme||(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light'))
+theme(localStorage.theme||'dark')
 $('theme').onclick=()=>theme(localStorage.theme=root.dataset.theme==='dark'?'light':'dark')
 
 // ---- numbers, dates and names
@@ -137,8 +138,8 @@ $('logout').onclick=run(async()=>{
 // ---- overview
 
 let loaded=false,methods={},figures
-function empty(title,text,button){
-  return el('div',{class:'empty'},el('strong',{},title),text,button&&el('div',{},el('button',{type:'button',onclick:openCreate},t('Buat tagihan','Create invoice'))))
+function empty(title){
+  return el('div',{class:'empty'},title)
 }
 // What the table shows of an invoice, so background checks alone do not redraw it.
 const listed=row=>[row.id,row.orderRef,row.status,row.missing,row.excess]
@@ -152,7 +153,7 @@ function invoiceTable(rows,note){
     el('tbody',{},rows.map(row=>el('tr',{class:'open',onclick:()=>openInvoice(row.id)},
       cell('c-ref','',el('button',{type:'button',class:'ref','aria-label':t('Buka tagihan ','Open invoice ')+short(row.id)},row.orderRef||short(row.id)),row.orderRef&&el('span',{class:'sub'},short(row.id))),
       cell('c-date','',date(row.created),el('span',{class:'sub'},clock(row.created))),
-      cell('c-asset','',network(row.chain),el('span',{class:'sub'},isReal(row.token)?t('Dana nyata','Real funds'):t('Token uji','Test token'))),
+      cell('c-asset','',network(row.chain),!isReal(row.token)&&tag(false)),
       cell('c-state','',state(row)),
       cell('c-amount num','',money(row.units,row.token),note&&el('span',{class:'sub'},note(row)))))))
 }
@@ -172,8 +173,8 @@ function assetBodies(assets){
         el('th',{scope:'row'},asset.token,el('span',{class:'sub'},network(asset.chain))),
         el('td',{class:'num','data-label':t('Diterima','Received')},asset.received==='0'?el('span',{class:'nil'},'0'):money(asset.received,asset.token)),
         el('td',{class:'num','data-label':t('Pembayaran','Payments')},count(asset.payments)),
-        el('td',{class:'num','data-label':t('Sedang dikonfirmasi','Confirming')},el('span',{},position(asset.confirming,asset.token))),
-        el('td',{class:'num','data-label':t('Belum dibayar','Not yet paid')},el('span',{},position(asset.open,asset.token)))))))
+        el('td',{class:'num','data-label':t('Menunggu konfirmasi','Confirming')},el('span',{},position(asset.confirming,asset.token))),
+        el('td',{class:'num','data-label':t('Belum dibayar','Awaiting payment')},el('span',{},position(asset.open,asset.token)))))))
   }
   return bodies
 }
@@ -185,9 +186,9 @@ function ceiling(value){
 }
 function chart(asset,dates){
   const values=asset.daily.map(units=>Number(units)/10**decimals(asset.token)),max=Math.max(...values)
-  const card=el('div',{class:'chart'},el('header',{},el('h3',{},asset.token+' · '+network(asset.chain)),tag(asset.real)))
+  const card=el('div',{class:'chart'},!asset.real&&el('header',{},el('h3',{},asset.token+' · '+network(asset.chain)),tag(false)))
   if(!max){
-    card.append(el('p',{class:'none'},t('Belum ada pembayaran terkonfirmasi dalam periode ini.','No confirmed payments in this period.')))
+    card.append(el('p',{class:'none'},t('Belum ada pembayaran yang terkonfirmasi pada periode ini.','No confirmed payments in this period.')))
     return card
   }
   const top=ceiling(max)
@@ -196,9 +197,29 @@ function chart(asset,dates){
     'aria-label':asset.token+', '+t('penerimaan per hari. Gunakan panah kiri dan kanan.','received per day. Use the left and right arrow keys.')},
     values.map(value=>{
       const bar=el('i')
-      bar.style.height=value?Math.max(2,120*value/top)+'px':'0'
+      bar.style.height=value?Math.max(2,100*value/top)+'%':'0'
       return el('div',{},bar)
     }))
+  if(asset.real){
+    const svg=(tag,attrs)=>{
+      const node=document.createElementNS('http://www.w3.org/2000/svg',tag)
+      for(const [key,value] of Object.entries(attrs))node.setAttribute(key,value)
+      return node
+    }
+    const plot=svg('svg',{viewBox:'0 0 1000 200',preserveAspectRatio:'none','aria-hidden':'true'})
+    const gradient=svg('linearGradient',{id:'fill-'+asset.token,x2:0,y2:1})
+    gradient.append(svg('stop',{offset:0,'stop-color':'currentColor','stop-opacity':.22}),
+      svg('stop',{offset:1,'stop-color':'currentColor','stop-opacity':0}))
+    const stroke=svg('linearGradient',{id:'line-'+asset.token,x2:0,y2:1})
+    stroke.append(svg('stop',{offset:.2,'stop-color':'currentColor'}),svg('stop',{offset:1,'stop-color':'#e6a337'}))
+    plot.append(stroke)
+    const step=1000/values.length
+    const points=values.map((v,i)=>[(i+.5)*step,200-200*v/top].join(',')).join(' ')
+    plot.append(gradient,svg('polygon',{points:step/2+',200 '+points+' '+(1000-step/2)+',200',fill:'url(#fill-'+asset.token+')'}),
+      svg('polyline',{points,fill:'none',stroke:'url(#line-'+asset.token+')','stroke-width':2,'vector-effect':'non-scaling-stroke'}))
+    bars.classList.add('trend')
+    bars.append(plot)
+  }
   const spoken=el('span',{role:'status',class:'skip'})
   let active=-1
   function select(i){
@@ -232,26 +253,45 @@ function chart(asset,dates){
   return card
 }
 function renderOverview(data){
-  $('span').textContent=day(data.dates[0],{day:'numeric',month:'short',year:'numeric'})+t(' sampai ',' to ')+day(data.dates.at(-1),{day:'numeric',month:'short',year:'numeric'})
+  $('span').textContent=day(data.dates[0],{day:'numeric',month:'short',year:'numeric'})+' – '+day(data.dates.at(-1),{day:'numeric',month:'short',year:'numeric'})
+  const single=data.assets.length===1&&data.assets[0].real
+  $('overview').classList.toggle('single',single)
+  $('visual').hidden=!single||view()!=='overview'||!data.assets[0].daily.some(v=>v!=='0')
+  positionAction()
+  $('metrics').hidden=!single
+  $('positionsTable').hidden=$('h-assets').hidden=single
+  $('daily').hidden=!single&&!data.assets.some(a=>a.daily.some(value=>value!=='0'))
+  if(single){
+    const a=data.assets[0]
+    const metric=(title,value,sub)=>el('div',{},el('span',{},title),money(value,a.token),el('small',{},sub))
+    const invoices=n=>count(n)+t(' tagihan',n===1?' invoice':' invoices')
+    draw($('metrics'),a,()=>[
+      metric(t('Total diterima','Received this period'),a.received,count(a.payments)+t(' pembayaran terkonfirmasi',a.payments===1?' confirmed payment':' confirmed payments')),
+      metric(t('Menunggu konfirmasi','Confirming'),a.confirming.units,invoices(a.confirming.count)),
+      metric(t('Belum dibayar','Outstanding'),a.open.units,invoices(a.open.count))
+    ])
+  }
   draw($('assets'),data.assets,()=>[$('assets').tHead,...assetBodies(data.assets)])
   draw($('charts'),[data.dates,data.assets.map(asset=>asset.daily)],()=>data.assets.map(asset=>chart(asset,data.dates)))
   $('review').hidden=!data.review.count
   draw($('reviewList'),data.review.items.map(listed),()=>invoiceTable(data.review.items,difference))
   $('reviewMore').hidden=data.review.count<=data.review.items.length
-  $('reviewMore').textContent=t('Menampilkan '+data.review.items.length+' dari '+data.review.count+'. Sisanya ada di Tagihan, saring status Kurang bayar atau Lebih bayar.','Showing '+data.review.items.length+' of '+data.review.count+'. Find the rest under Invoices, status Underpaid or Overpaid.')
+  $('reviewMore').textContent=t('Menampilkan '+data.review.items.length+' dari '+data.review.count+'. Untuk melihat sisanya, buka Tagihan dan pilih status Kurang bayar atau Lebih bayar.','Showing '+data.review.items.length+' of '+data.review.count+'. To see the rest, open Invoices and filter by Underpaid or Overpaid.')
   draw($('latest'),data.latest.map(listed),()=>data.latest.length?invoiceTable(data.latest)
-    :empty(t('Belum ada tagihan','No invoices yet'),t('Tagihan yang kamu buat akan muncul di sini.','Invoices you create will appear here.'),true))
+    :empty(t('Belum ada tagihan','No invoices yet')))
   const kas=data.kaspa
+  $('receiving').hidden=!kas
   $('addresses').hidden=!kas
-  if(kas)$('addresses').textContent=t(`Setiap tagihan KAS memakai satu alamat baru. Sisa ${count(kas.free)} dari ${count(kas.total)} alamat.`,`Each KAS invoice uses one new address. ${count(kas.free)} of ${count(kas.total)} addresses left.`)
+  if(kas)$('addresses').textContent=count(kas.free)+t(' dari ',' of ')+count(kas.total)+t(' tersedia',' available')
   $('retired').hidden=!kas?.retired
   $('retired').firstElementChild.textContent=kas?.retired?t(`${count(kas.retired)} tagihan KAS memakai alamat yang sudah tidak ada di KASPA_ADDRESSES. Tagihan itu tidak dipantau dan tidak masuk hitungan di sini.`,`${count(kas.retired)} KAS invoices use addresses that are no longer in KASPA_ADDRESSES. They are not monitored or counted here.`):''
 }
 function renderNetworks(assets){
   const chains=[...new Map(assets.map(asset=>[asset.chain,asset])).values()]
-  $('networks').replaceChildren(...chains.map(asset=>el('li',{},tag(asset.real),network(asset.chain))))
+  $('networks').replaceChildren(...chains.map(asset=>el('li',{},!asset.real&&tag(false),network(asset.chain))))
   const token=$('filters').elements.token,chosen=token.value
   if(token.options.length===assets.length+1)return
+  token.closest('label').hidden=assets.length===1
   token.replaceChildren(token.options[0],...assets.map(asset=>el('option',{value:asset.token},asset.token)))
   token.value=chosen
   if(token.selectedIndex<0)token.selectedIndex=0
@@ -270,7 +310,7 @@ function paymentTable(rows){
         'aria-label':t('Buka tagihan untuk transaksi ','Open invoice for transaction ')+row.tx},short(row.tx))),
       el('td',{class:'c-date'},date(row.created),el('span',{class:'sub'},clock(row.created))),
       el('td',{class:'c-asset'},network(row.chain)),
-      el('td',{class:'c-state'},el('span',{class:'mono',title:row.id},row.orderRef||short(row.id)),tag(isReal(row.token))),
+      el('td',{class:'c-state'},el('span',{class:'mono',title:row.id},row.orderRef||short(row.id)),!isReal(row.token)&&tag(false)),
       el('td',{class:'c-amount num'},money(row.units,row.token))
     ))))
 }
@@ -287,14 +327,14 @@ function renderInvoices(total){
   if(view()==='payments'){
     $('count').textContent=total?t(`Menampilkan ${count(shown.length)} dari ${count(total)} pembayaran`,`Showing ${count(shown.length)} of ${count(total)} payments`):''
     draw($('results'),['payments',filtered,shown],()=>shown.length?paymentTable(shown)
-      :filtered?empty(t('Tidak ada pembayaran yang cocok','No matching payments'),t('Ubah filter atau kata pencarian.','Change the filters or search term.'))
-      :empty(t('Belum ada pembayaran terkonfirmasi','No confirmed payments yet'),t('Pembayaran muncul setelah dikonfirmasi jaringan.','Payments appear after network confirmation.')))
+      :filtered?empty(t('Tidak ada pembayaran yang cocok','No matching payments'))
+      :empty(t('Belum ada pembayaran terkonfirmasi','No confirmed payments yet')))
     return
   }
   $('count').textContent=total?t(`Menampilkan ${count(shown.length)} dari ${count(total)} tagihan`,`Showing ${count(shown.length)} of ${count(total)} invoices`):''
   draw($('results'),[filtered,shown.map(listed)],()=>shown.length?invoiceTable(shown,row=>over(row)||row.status==='underpaid'?difference(row):null)
-    :filtered?empty(t('Tidak ada tagihan yang cocok','No matching invoices'),t('Ubah saringan atau kata pencarian.','Change the filters or the search.'))
-    :empty(t('Belum ada tagihan','No invoices yet'),t('Tagihan yang kamu buat akan muncul di sini.','Invoices you create will appear here.'),true))
+    :filtered?empty(t('Tidak ada tagihan yang cocok','No matching invoices'))
+    :empty(t('Belum ada tagihan','No invoices yet')))
 }
 
 // ---- loading. A newer request always wins over an older, slower one.
@@ -315,16 +355,32 @@ async function load(){
     renderOverview(report)
     if(list){shown=list.items;next=list.next;renderInvoices(list.total)}
     problem()
-    $('updated').textContent=t('Diperbarui ','Updated ')+new Date().toLocaleTimeString(locale)
+    $('updated').textContent=t('Diperbarui ','Updated ')+clock(Date.now())
   }catch(error){if(mine===turn)problem(error)}
   finally{if(mine===turn)box.setAttribute('aria-busy','false')}
 }
+const desktop=matchMedia('(min-width:940px)')
+function positionAction(){
+  const overview=view()==='overview'&&$('overview').classList.contains('single')
+  const target=overview&&desktop.matches?$('overview'):document.querySelector('main>.head')
+  if($('new').parentElement!==target){
+    if(target===$('overview'))$('receiving').before($('new'))
+    else target.append($('new'))
+  }
+}
+desktop.addEventListener('change',positionAction)
+const toggles=all('#visual button')
+toggles.forEach((button,index)=>button.onclick=()=>{
+  $('daily').classList.toggle('columns',index===1)
+  for(const item of toggles)item.setAttribute('aria-pressed',String(item===button))
+})
 function show(){
+  $('visual').hidden=true
+  positionAction()
   const name=view()
   $('overview').hidden=name!=='overview'
   const payments=name==='payments'
   $('invoices').hidden=name==='overview'
-  $('paymentHelp').hidden=!payments
   $('statusFilter').hidden=payments
   $('filters').elements.status.disabled=payments
   $('dateLabel').textContent=payments?t('Diterima','Received'):t('Dibuat','Created')
@@ -396,19 +452,20 @@ const form=$('createForm'),createError=form.querySelector('.error')
 let requestId
 function describe(){
   const token=form.elements.token.value,digits=decimals(token)
-  $('amountHelp').textContent=t(`Paling banyak ${digits} angka desimal, di bawah ${count(10**(12-digits))} ${token}.`,`Up to ${digits} decimal places, below ${count(10**(12-digits))} ${token}.`)
+  $('amountHelp').textContent=t(`Masukkan nominal di bawah ${count(10**(12-digits))} ${token} dengan maksimal ${digits} angka desimal.`,`Enter less than ${count(10**(12-digits))} ${token} with up to ${digits} decimal places.`)
   $('createNotice').classList.toggle('real',isReal(token))
   $('createNotice').firstElementChild.textContent=isReal(token)
-    ?t('KAS memakai dana nyata di Kaspa Mainnet. Transfer pelanggan tidak bisa dibatalkan. Tagihan ini memakai satu alamat yang tidak dipakai lagi.','KAS uses real funds on Kaspa Mainnet. Customer transfers cannot be reversed. This invoice takes one address that is not used again.')
+    ?t('Kaspa Mainnet · Satu alamat per tagihan. Transfer tidak dapat dibatalkan.','Kaspa Mainnet · One address per invoice. Transfers are irreversible.')
     :t('Token uji di '+network(assetOf(token)?.chain)+'. Tidak bernilai dan bukan pembayaran sungguhan.','Test tokens on '+network(assetOf(token)?.chain)+'. They have no value and are not real payment.')
 }
 const assetOf=token=>figures?.assets.find(asset=>asset.token===token)
 function openCreate(){
   if(!figures)return
-  if(methods.shop&&!methods.nextAddress){location.hash='overview';$('wallet').open=true;$('wallet').querySelector("input").focus();return}
+  if(methods.shop&&!methods.nextAddress){location.hash='overview';$('overview').hidden=false;$('wallet').open=true;$('wallet').querySelector("input").focus();return}
   form.reset()
   requestId=null
   createError.textContent=''
+  form.elements.token.closest('label').hidden=figures.assets.length===1
   form.elements.token.replaceChildren(...figures.assets.map(asset=>el('option',{value:asset.token},asset.token+' · '+(asset.real?t('dana nyata','real funds'):t('token uji','test token')))))
   describe()
   $('create').showModal()
@@ -417,7 +474,7 @@ function openCreate(){
 $('new').onclick=openCreate
 function units(text,token){
   const digits=decimals(token),match=text.trim().match(/^(\d+)(?:[.,](\d+))?$/)
-  if(!match)throw Error(t('Tulis angka saja, tanpa pemisah ribuan. Contoh: 1250,75','Use digits only, without thousands separators. Example: 1250.75'))
+  if(!match)throw Error(t('Masukkan nominal tanpa pemisah ribuan, misalnya 1250,75.','Enter the amount without thousands separators, e.g. 1250.75.'))
   const [,whole,fraction='']=match
   if(fraction.length>digits)throw Error(t(`${token} hanya mendukung ${digits} angka desimal.`,`${token} supports ${digits} decimal places.`))
   const value=BigInt(whole+fraction.padEnd(digits,'0'))
@@ -482,11 +539,11 @@ function invoiceParts(row){
   const link=(methods.checkout||location.origin)+'/checkout#'+row.id
   const status=el('p',{class:'help',role:'status'})
   const buttons=[]
-  if(waiting)buttons.push(el('button',{type:'button',onclick:async event=>{
+  if(waiting)buttons.push(el('button',{type:'button',class:kas?'primary':null,onclick:async event=>{
       const button=event.currentTarget
       try{await navigator.clipboard.writeText(link);button.textContent=t('Tautan disalin','Link copied')}
-      catch{detailError.textContent=t('Browser tidak mengizinkan salin otomatis. Buka checkout, lalu salin alamatnya.','The browser blocked copying. Open the checkout and copy its address.')}
-    }},t('Salin tautan checkout','Copy checkout link')),
+      catch{detailError.textContent=t('Buka checkout, lalu salin tautan dari bilah alamat peramban.','Open checkout and copy the link from the address bar.')}
+    }},t('Salin tautan','Copy link')),
     el('a',{href:link,target:'_blank',rel:'noopener'},t('Buka checkout','Open checkout')))
   if(row.status==='pending'&&local&&row.local)buttons.unshift(el('button',{type:'button',class:'primary',onclick:run(async()=>{
     await call('/api/invoices/'+row.id+'/local-pay',{body:{}})
@@ -503,7 +560,7 @@ function invoiceParts(row){
       await navigator.share({title:'DRACK Pay',text:t('Tagihan ','Invoice ')+(row.orderRef||short(row.id))+' · '+due+' · '+network(row.chain),url:link})
     }catch(error){if(error.name!=='AbortError')detailError.textContent=t('Gunakan tombol salin tautan.','Use the copy link button.')}
   }},t('Bagikan tautan','Share link')))
-  if(over(row))parts.push(el('div',{class:'notice'},el('p',{},t('Diterima ','Received ')+amount(row.received,row.token)+', '+difference(row)+'. '+t('Dana sudah di alamat kamu. DRACK Pay tidak bisa mengembalikannya, jadi selesaikan langsung dengan pelanggan.','The funds are at your address. DRACK Pay cannot refund them, so settle this with the customer directly.'))))
+  if(over(row))parts.push(el('div',{class:'notice'},el('p',{},t('Diterima ','Received ')+amount(row.received,row.token)+', '+difference(row)+'. '+t('Hubungi pelanggan untuk mengembalikan kelebihan pembayaran.','Arrange a refund with your customer.'))))
   else if(row.status==='underpaid')parts.push(el('div',{class:'notice'},el('p',{},t('Diterima ','Received ')+amount(row.received,row.token)+', '+difference(row)+'. '+t('Pelanggan bisa mengirim kekurangannya ke alamat yang sama.','The customer can send the remainder to the same address.'))))
   if(buttons.length)parts.push(el('div',{class:'actions'},buttons))
   if(waiting&&!methods.checkout)parts.push(el('p',{class:'help'},t('Tautan ini hanya terbuka di komputer yang menjalankan gateway. Atur PUBLIC_URL supaya pelanggan bisa membukanya.','This link opens only on the computer running the gateway. Set PUBLIC_URL so customers can open it.')))
@@ -516,8 +573,8 @@ function invoiceParts(row){
       el('span',{},p.status==='confirmed'?t('Terkonfirmasi','Confirmed'):p.confirmations===undefined?t('Menunggu konfirmasi','Confirming')
         :count(p.confirmations)+' / '+count(row.required)+t(' konfirmasi',' confirmations')),
       p.seen&&el('span',{class:'sub'},moment(p.seen)),el('span',{class:'mono'},p.tx,copy(p.tx)))))
-    :el('p',{class:'lede'},row.status==='confirming'?t('Transaksi sudah dikirim dan menunggu finalisasi jaringan.','A transaction was submitted and is waiting for network finality.')
-      :t('Belum ada pembayaran yang masuk.','No payment has arrived yet.'))))
+    :el('p',{class:'lede'},row.status==='confirming'?t('Transaksi menunggu konfirmasi jaringan.','The transaction is awaiting network confirmation.')
+      :t('Belum ada pembayaran.','No payments yet.'))))
   parts.push(el('div',{class:'block'},el('h3',{},t('Rincian','Details')),el('dl',{},
     fact(t('Jaringan','Network'),network(row.chain)),
     fact(t('Dibuat','Created'),moment(row.created)),
@@ -540,7 +597,7 @@ function invoiceParts(row){
       await readInvoice(row.id)
       load()
     },detailError)},el('h3',{},t('Periksa transaksi','Check a transaction')),
-      el('p',{class:'lede'},kas?t('Gateway memantau alamat ini secara otomatis. Pakai ini hanya jika pembayaran belum muncul setelah beberapa menit.','The gateway monitors this address automatically. Use this only if a payment has not appeared after a few minutes.')
+      el('p',{class:'lede'},kas?t('DRACK Pay memantau alamat ini secara otomatis. Masukkan ID transaksi hanya jika pembayaran belum muncul setelah beberapa menit.','DRACK Pay monitors this address automatically. Enter the transaction ID only if the payment has not appeared after a few minutes.')
         :t('Tempel hash transaksi jika pembayaran belum tercatat.','Paste the transaction hash if a payment is not recorded yet.')),
       el('div',{class:'inline'},el('label',{},t('ID transaksi','Transaction ID'),input),el('button',{},t('Periksa','Check')))))
   }
@@ -580,7 +637,8 @@ async function profile(){
   if(!methods.shop)return
   document.querySelector(".brand span").textContent=methods.shop
   $("receiver").hidden=false
-  $("receiver").textContent=methods.nextAddress?t("Alamat berikutnya ","Next address ")+methods.nextAddress:t("Tambahkan alamat sebelum membuat tagihan berikutnya.","Add an address before creating another invoice.")
+  $("receiver").textContent=methods.nextAddress?methods.nextAddress:t("Perlu alamat baru untuk tagihan berikutnya.","Add an address before creating another invoice.")
+  $('new').textContent=methods.nextAddress?t('Buat tautan pembayaran','Create payment link'):t('Tambah alamat penerima','Add receiving address')
   if(!$('wallet').childElementCount)walletForm($('wallet'),false,methods.emailAccount)
 }
 profile().then(show).catch(problem)
