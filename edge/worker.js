@@ -1,3 +1,4 @@
+import {swapPilot,swapRoute} from './swap.js'
 import {qrisRoute,qrisSandbox} from './qris.js'
 import {administration} from './admin.js'
 import {emailAuth} from './email.js'
@@ -32,8 +33,9 @@ export default {
     if(protocol!=='https:')return Response.redirect(req.url.replace(/^http:/,'https:'),308)
     const customer=hostname===pay
     if(req.method==='GET'||req.method==='HEAD'){
-      if(shared.includes(path)||(customer?['/gateway.js']:['/admin.js','/admin.css','/dashboard.css','/dashboard.js','/login.js','/wallet.js']).includes(path))return asset(path.slice(1))
+      if(shared.includes(path)||(customer?['/gateway.js','/swap-ui.js','/swap.css']:['/admin.js','/admin.css','/dashboard.css','/dashboard.js','/login.js','/wallet.js']).includes(path))return asset(path.slice(1))
       if(customer&&(path==='/'||path==='/checkout'))return asset('gateway.html')
+      if(customer&&path==='/swap')return asset('swap-checkout.html')
       if(customer&&path==='/qris')return asset('qris-checkout.html')
       if(!customer&&path==='/admin')return asset('admin.html')
       if(!customer&&path==='/login'){
@@ -42,7 +44,7 @@ export default {
       }
       if(!customer&&path==='/api/registration')return json({enabled:!!env.RESEND_API_KEY,method:'email'})
     }
-    if(customer&&!invoice.test(path)&&!qrisRoute.test(path))return json({error:'Not found'},404)
+    if(customer&&!invoice.test(path)&&!qrisRoute.test(path)&&!swapRoute.test(path))return json({error:'Not found'},404)
     if(!customer&&!['/','/dashboard','/qris'].includes(path)&&!path.startsWith('/api/'))return json({error:'Not found'},404)
     return env.GATEWAY.getByName('kaspa-mainnet').fetch(req)
   }
@@ -71,6 +73,7 @@ export class Gateway extends DurableObject{
     this.mail=emailAuth(db,secret,env)
     this.admin=administration(db,env,this.mail,check,json)
     this.bsc=bscStore(db)
+    this.swap=swapPilot(db,env,check,json,this.limit.bind(this))
     this.qris=qrisSandbox(db,env,check,json,this.limit.bind(this))
     this.kas=kaspaStore(db,[],this.accounts.owner)
   }
@@ -107,6 +110,8 @@ export class Gateway extends DurableObject{
       check(!post||req.headers.get('Origin')===origin,403,'Invalid origin')
       return this.admin(req,data,this.limit.bind(this),peer)
     }
+    const swapMatch=customer&&path.match(swapRoute)
+    if(swapMatch)return this.swap(req,path,swapMatch,data,peer)
     const sandboxCheckout=customer&&path.match(qrisRoute)
     if(sandboxCheckout){
       check(!post,405,'Method not allowed')

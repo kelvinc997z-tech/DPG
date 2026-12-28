@@ -1,0 +1,21 @@
+body{background:#0d1b18;color:#eaf6f1}
+.swap-wrap{width:min(100% - 32px,680px);margin:32px auto;padding:clamp(18px,4vw,36px);background:#152a25;border:1px solid #3b5e53;border-radius:28px}
+.swap-brand{display:inline-flex;align-items:center;gap:10px;color:#b7eddb;text-decoration:none;font-weight:650}
+.swap-brand img{border-radius:8px}
+.swap-wrap h1{font-size:clamp(28px,6vw,46px);margin:18px 0 22px}
+.swap-wrap h2{font-size:20px;margin:12px 0}
+.swap-wrap form,.swap-wrap section{margin-block:14px}
+.swap-wrap label{display:grid;gap:5px;margin-bottom:12px}
+.swap-wrap input,.swap-wrap select,.swap-wrap button{font:inherit;color:inherit;background:#203b34;border:1px solid #5d8074;border-radius:12px;padding:9px 12px;min-width:0}
+.swap-wrap input,.swap-wrap select{width:100%}
+.swap-wrap button{cursor:pointer}
+.swap-wrap button:disabled{opacity:.55;cursor:default}
+.swap-wrap button:focus-visible,.swap-wrap input:focus-visible,.swap-wrap select:focus-visible{outline:2px solid #b5f6dd;outline-offset:2px}
+.swap-wrap button:hover:enabled{background:#345b4f}
+.swap-wrap dl div{padding:6px 0;border-bottom:1px solid #38544b}
+.swap-wrap dt,.swap-wrap p{color:#b3cbc3}
+.swap-wrap dd{margin:0;overflow-wrap:anywhere}
+.swap-wrap p{overflow-wrap:anywhere}
+.swap-wrap a{color:#b7eddb}
+#offers{display:grid;gap:8px}
+#review a{display:inline-block;margin:8px}

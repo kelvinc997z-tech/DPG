@@ -4,10 +4,10 @@ import {execFileSync} from 'node:child_process'
 if(!existsSync('node_modules/@noble/curves/secp256k1.js'))
   execFileSync('npm',['ci','--omit=dev','--omit=optional','--ignore-scripts','--no-audit'],{stdio:'inherit'})
 const files={}
-for(const path of ['admin.html','admin.js','admin.css','dashboard.html','dashboard.js','dashboard.css','login.html','login.js','wallet.js','gateway.html','gateway.js','qris-checkout.html','qris-merchant.html','qris-ui.js','qris.css','style.css','assets/logo.png','assets/Onest-var.woff2'])
+for(const path of ['admin.html','admin.js','admin.css','dashboard.html','dashboard.js','dashboard.css','login.html','login.js','wallet.js','gateway.html','gateway.js','qris-checkout.html','qris-merchant.html','qris-ui.js','qris.css','swap-checkout.html','swap-ui.js','swap.css','style.css','assets/logo.png','assets/Onest-var.woff2'])
   files[path]=readFileSync(path.startsWith('login.')?'edge/'+path:path).toString('base64')
 // Keep each HTML entry point paired with this build's scripts, styles and logo.
-for(const page of ['admin.html','dashboard.html','gateway.html','login.html','qris-checkout.html','qris-merchant.html']){
+for(const page of ['admin.html','dashboard.html','gateway.html','login.html','swap-checkout.html','qris-checkout.html','qris-merchant.html']){
   const html=Buffer.from(files[page],'base64').toString('utf8')
   const versioned=html.replace(/(src|href)="\/([^"]+)"/g,(original,attribute,path)=>{
     if(!Object.hasOwn(files,path))return original

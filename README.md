@@ -172,3 +172,32 @@ Checkout `https://pay.drackpay.online/qris#<id>` menampilkan QR dan membaca stat
 
 - [Core API QRIS Midtrans](https://docs.midtrans.com/reference/qris)
 - [Get Transaction Status Midtrans](https://docs.midtrans.com/reference/get-transaction-status)
+
+## Pilot swap USDT → KAS
+
+Checkout terpisah di `https://pay.drackpay.online/swap`. StealthEX dan SwapSpace diakses dari Worker lewat API partner masing-masing. Checkout membandingkan kuotasi tetap yang tersedia, menerima pilihan pengguna, membuat order, dan membaca status serta TX ID pengiriman KAS. Untuk SwapSpace, hanya penawaran dari partner yang sudah disetujui yang ditampilkan. Jika respons pembuatan order hilang, tautan order tetap tersimpan di browser dan order ditandai untuk ditinjau. Selidiki melalui dasbor partner sebelum mengizinkan percobaan baru.
+
+### Konfigurasi Worker
+
+- Pasang secret `DRACKPAY_SWAP_PILOT_TOKEN` berisi kode akses acak minimal 32 karakter. Bagikan hanya kepada penguji. Kode tidak ditanam di APK dan tidak dikirim ke penyedia.
+- Pasang `STEALTHEX_API_KEY` dan, jika akun dan izin pembuatan order sudah aktif dari tim SwapSpace, `SWAPSPACE_API_KEY` sebagai secrets. Satu penyedia dapat diaktifkan sendiri.
+- Set `DRACKPAY_SWAP_COUNTRIES` ke kode negara ISO dua huruf yang disetujui semua penyedia yang diaktifkan, dipisahkan koma. Pembuatan kuotasi dan order dibatasi ke wilayah ini. Riwayat order pilot tetap dapat dibuka dengan kode akses dan ID order.
+- Set `DRACKPAY_SWAP_ROUTES` sebagai JSON. Kunci DrackPay yang didukung adalah `tron`, `ethereum`, `bsc`, dan `arbitrum`. Setiap objek memuat kode jaringan USDT dari katalog penyedia di `stealthex` dan/atau `swapspace`. Untuk SwapSpace, sertakan juga kode jaringan KAS di `swapspaceKas`. Verifikasi pasangan dan kode jaringan pada akun partner sebelum mengaktifkan rute. StealthEX memakai simbol `kas` dan jaringan `mainnet` untuk penerima KAS.
+- Untuk SwapSpace, set `SWAPSPACE_ALLOWED_PARTNERS` ke daftar kode penyedia rute yang sudah diperiksa, dipisahkan koma. Daftar kosong membuat adapter SwapSpace tetap nonaktif.
+
+Setelah konfigurasi dipasang, buka checkout pilot dan ambil kuotasi asli pada nominal kecil. Cocokkan nominal, alamat tujuan Kaspa, detail refund, kurs, dan masa berlaku dengan dasbor penyedia. Jangan kirim dana sampai izin wilayah, persyaratan akun, dan operator pengembalian dana sudah diverifikasi. Status selesai berasal dari penyedia dan ditampilkan dengan TX ID jika tersedia.
+
+### Urutan produk DrackPay
+
+| Alur | Kondisi |
+| --- | --- |
+| Swap kripto, kuotasi, checkout dan status | Pilot USDT → KAS tersedia setelah binding provider dipasang |
+| Tombol swap dari Wallet serta pengiriman dari dompet untuk order | Hubungkan setelah kontrak API pilot, jaringan yang didukung Wallet, dan flow produksi diverifikasi |
+| Beli kripto via fiat dan jual kembali ke bank | Memerlukan mitra on-ramp/off-ramp, wilayah, serta persetujuan kanal pembayaran dan identitas |
+| Gateway fiat langsung ke aset tujuan dan widget mitra | Memerlukan alur fiat yang aktif, pengendalian sesi untuk aplikasi mitra, dan konfigurasi rute |
+| Metode kartu, transfer bank, Apple Pay dan Google Pay | Tergantung dukungan mitra dan negara. Pembayaran kartu perlu alur autentikasi dan penanganan transaksi berisiko dari mitra |
+| Akun pelanggan, pengembalian dana, rekonsiliasi, notifikasi dan audit | Sesuaikan aturan dan akses data dengan setiap penyedia sebelum penggunaan umum |
+
+- [StealthEX API](https://api.stealthex.io/docs/)
+- [SwapSpace API v2](https://api.swapspace.co/api/doc/api-v2#description/introduction)
+- [Referensi alur MoonPay](https://dev.moonpay.com/widget/overview)
