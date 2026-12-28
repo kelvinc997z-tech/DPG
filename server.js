@@ -1,6 +1,7 @@
 import {kaspaStore} from './kaspa.js'
 import {calldata,hasProof,validateDeployment,stable} from './stable.js'
 import {checkoutGuard,sessions} from './sessions.js'
+import {merchantReport} from './report.js'
 import {createServer} from 'node:http'
 import {DatabaseSync} from 'node:sqlite'
 import {randomBytes} from 'node:crypto'
@@ -60,6 +61,7 @@ export function gateway({url,key,address,chain=SEPOLIA,file='gateway.sqlite',loc
   db.exec(`CREATE TABLE IF NOT EXISTS stable_candidates(
     invoice TEXT NOT NULL, hash TEXT PRIMARY KEY, added INTEGER NOT NULL)`)
   const kas=kaspaStore(db,kaspa)
+  const report=merchantReport({db,chain,address,contract,kas,kaspa})
   const call=(m,...args)=>rpc(url,m,args)
   const network=async()=>check(await call('eth_chainId')===chain,503,'Wrong RPC network')
   const get=id=>db.prepare('SELECT * FROM stable_invoices WHERE id=? AND chain=? AND recipient=? AND contract=?').get(id,chain,address,contract)
@@ -115,6 +117,7 @@ export function gateway({url,key,address,chain=SEPOLIA,file='gateway.sqlite',loc
     const match=path.match(invoicePath)
     if(path==='/api/login'||path==='/api/logout')return session.handle()
     if(!match||match[2]==='local-pay')session.authorize()
+    if(req.method==='GET'&&/^\/api\/report[/?]/.test(path+'?'))return report(path)
     if(path==='/api/methods')return {kaspa:kaspa.length>0,stable:!!contract,checkout:checkoutOrigin||null}
     if(path==='/api/invoices'){
       if(req.method==='GET')return kas.list().concat(db.prepare('SELECT * FROM stable_invoices WHERE chain=? AND recipient=? AND contract=? ORDER BY created DESC LIMIT 100').all(chain,address,contract).map(view)).sort((a,b)=>b.created-a.created).slice(0,100)
@@ -171,7 +174,7 @@ export function gateway({url,key,address,chain=SEPOLIA,file='gateway.sqlite',loc
     }finally{busy.delete(row.id)}
   }
   const checkoutFiles=[['/checkout','gateway.html'],['/gateway.js','gateway.js'],['/style.css','style.css'],['/assets/logo.png','assets/logo.png'],['/assets/Onest-var.woff2','assets/Onest-var.woff2']]
-  const files=new Map([['/login','login.html'],['/login.js','login.js'],['/dashboard','gateway.html'],['/demo','demo.html'],...checkoutFiles])
+  const files=new Map([['/login','login.html'],['/login.js','login.js'],['/dashboard','dashboard.html'],['/dashboard.js','dashboard.js'],['/dashboard.css','dashboard.css'],['/demo','demo.html'],...checkoutFiles])
   function secureHeaders(res){
     res.setHeader('Cache-Control','no-store')
     res.setHeader('Referrer-Policy','no-referrer')

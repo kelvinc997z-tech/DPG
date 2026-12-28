@@ -201,6 +201,6 @@ export function kaspaStore(db,addresses){
     }
   }
   return {create,verify,view,get,byRequest,watch,sweep,
-    list:()=>db.prepare('SELECT * FROM kas_invoices ORDER BY created DESC LIMIT 100').all()
+    list:(limit=100)=>db.prepare('SELECT * FROM kas_invoices ORDER BY created DESC LIMIT ?').all(limit)
       .filter(row=>addresses.includes(row.recipient)).map(view)}
 }

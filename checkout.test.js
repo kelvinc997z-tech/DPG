@@ -65,7 +65,7 @@ test('The public listener has no merchant route, even with the merchant key',asy
   const {local,open}=await start(t,{publicUrl:origin})
   const invoice=await create(local)
   const auth={headers:merchant}
-  for(const path of ['/','/login','/login.js','/dashboard','/demo','/demo.html','/server.js','/package.json','/.env.kaspa','/gateway.sqlite',
+  for(const path of ['/','/login','/login.js','/dashboard','/demo','/demo.html','/dashboard.js','/dashboard.css','/report.js','/api/report','/api/report/invoices','/server.js','/package.json','/.env.kaspa','/gateway.sqlite',
     '/api/invoices','/api/methods','/api/login','/api/logout','/checkout/../dashboard','/api/invoices/'+invoice.id+'/local-pay']){
     assert.equal((await open(path)).status,404,path)
     assert.equal((await open(path,auth)).status,404,path+' with key')
