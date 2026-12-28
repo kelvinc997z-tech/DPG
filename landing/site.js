@@ -36,3 +36,29 @@ for(const b of document.querySelectorAll('[data-lang]'))b.onclick=()=>{setLang(b
 const asked=new URLSearchParams(location.search).get('lang')
 setLang(['id','en'].includes(asked)?asked:remember('lang')==='en'?'en':'id')
 if($('theme'))drawTheme()
+
+const topMenus=[...document.querySelectorAll('.head-menu')]
+function showLinkedMenu(){
+  const linked=topMenus.find(menu=>'#'+menu.id===location.hash)
+  if(linked)linked.open=true
+}
+for(const menu of topMenus){
+  menu.addEventListener('click',event=>{
+    if(event.target.closest('a'))menu.open=false
+  })
+}
+if(topMenus.length){
+  document.addEventListener('click',event=>{
+    for(const menu of topMenus)if(!menu.contains(event.target))menu.open=false
+  })
+  document.addEventListener('keydown',event=>{
+    if(event.key!=='Escape')return
+    const open=topMenus.find(menu=>menu.open)
+    if(open){
+      open.open=false
+      open.querySelector('summary').focus()
+    }
+  })
+  addEventListener('hashchange',showLinkedMenu)
+  showLinkedMenu()
+}
