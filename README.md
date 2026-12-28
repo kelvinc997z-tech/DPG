@@ -8,7 +8,7 @@ Gunakan server Node di bawah untuk membuka /dashboard dan /demo. Keduanya memerl
 
 ### Login merchant testnet
 
-Login di /login dengan merchant key. Sesi acak berada di memori server, berlaku 30 menit dan dicabut saat logout atau server dimulai ulang. Cookie HttpOnly dan SameSite=Strict memakai Secure pada TLS. Lingkungan pengembangan HTTP hanya untuk loopback. Server membatasi login menjadi lima percobaan per menit per alamat. Permintaan perubahan dengan cookie memerlukan Origin yang sama. Integrasi mesin tetap menggunakan bearer key. Data simulasi /demo disimpan per browser, hindari perangkat bersama. Kode demo dan data contoh di repo publik dapat disalin dan dijalankan sendiri. Login melindungi rute server serta API merchant.
+Login di /login dengan merchant key. Sesi acak berada di memori server, berlaku 12 jam dan dicabut saat logout atau server dimulai ulang. Cookie HttpOnly dan SameSite=Strict memakai Secure pada TLS. Lingkungan pengembangan HTTP hanya untuk loopback. Server membatasi login menjadi lima percobaan per menit per alamat. Permintaan perubahan dengan cookie memerlukan Origin yang sama. Integrasi mesin tetap menggunakan bearer key. Data simulasi /demo disimpan per browser, hindari perangkat bersama. Kode demo dan data contoh di repo publik dapat disalin dan dijalankan sendiri. Login melindungi rute server serta API merchant.
 
 Desain Netral, Onest, logo dan ikon aset berasal dari kelvinc997z-tech/Drack-Wallet-Manager pada eed7eff595378c0869d0c39c8d26ebc16a4dc099. Lihat DESIGN.md dan assets/LICENSE untuk syarat izin PT. Drack Things Indonesia. Ikon kontrol Phosphor mengikuti assets/Phosphor-LICENSE.
 
@@ -129,7 +129,7 @@ Sebelum menerima pembayaran pelanggan sungguhan, selesaikan tinjauan regulasi di
 
 ## Cloudflare Workers
 
-Worker `drackpay` memisahkan landing page di domain utama, portal di `merchant.drackpay.online` dan checkout di `pay.drackpay.online`. Worker hanya menerima KAS mainnet. Data disimpan dalam SQLite Durable Object GATEWAY. Database ini terpisah dari gateway.sqlite lokal. Tidak ada kunci operator bawaan. Merchant baru memverifikasi email lewat OTP, lalu mengisi nama bisnis dan alamat Kaspa. Alamat diperiksa formatnya, kepemilikan dinyatakan oleh merchant. Akun lama tetap memakai kunci merchant. Alarm memeriksa pembayaran meskipun checkout ditutup. Jangan menghapus binding atau namespace saat memperbarui Worker.
+Worker `drackpay` memisahkan landing page di domain utama, portal di `merchant.drackpay.online` dan checkout di `pay.drackpay.online`. Akun email menerima KAS di Kaspa Mainnet dan USDT (Binance-Peg BSC-USD) di BNB Smart Chain. Data disimpan dalam SQLite Durable Object GATEWAY. Database ini terpisah dari gateway.sqlite lokal. Tidak ada kunci operator bawaan. Merchant baru memverifikasi email lewat OTP, lalu mengisi nama bisnis dan alamat dompet toko. Alamat diperiksa formatnya, kepemilikan dinyatakan oleh merchant. Akun lama tetap memakai kunci merchant. Alarm melanjutkan pemeriksaan KAS yang sudah terdeteksi. Untuk USDT, checkout mengulang verifikasi hingga 15 konfirmasi. Jika ditutup lebih awal, masukkan kembali TX ID bila status belum berubah. Jangan menghapus binding atau namespace saat memperbarui Worker.
 
 Di Workers & Pages, buka Worker `drackpay`, lalu Settings > Build. Hubungkan GitHub `kelvinc997z-tech/DPG` dan batasi izinnya ke repo ini. Isi pengaturannya:
 
@@ -146,3 +146,12 @@ Setiap perubahan di `main` lalu terbit otomatis. Setelah deployment pertama berh
 Verifikasi domain drackpay.online di Resend dan simpan RESEND_API_KEY sebagai secret runtime Worker drackpay dengan akses kirim email. Pengirim memakai noreply@drackpay.online. Jangan menyimpan kunci di repo atau build log. Periksa GET /api/registration untuk melihat apakah binding tersedia. Status enabled tidak menjamin pengiriman ke kotak masuk.
 
 Kode berlaku lima menit untuk maksimal lima percobaan. Pendaftaran harus selesai dalam sepuluh menit setelah email diverifikasi. Untuk masuk lagi gunakan email yang sama. Penambahan alamat memerlukan OTP terpisah yang terikat ke alamat tujuan. Data merchant lama tidak ditautkan otomatis melalui alamat dompet. Server Node lokal tetap memakai formulir tanda tangan untuk pengembangan.
+
+
+### Tagihan merchant email
+
+Sesi berlaku 12 jam sejak login. Gunakan nomor pesanan unik per merchant. Setiap metode memakai alamat toko yang terakhir didaftarkan untuk jaringan tersebut. Alamat sebelumnya tetap berlaku pada tautan yang sudah dibuat. Tagihan lama yang masih terbuka pada alamat Kaspa harus diselesaikan sebelum alamat dipakai ulang.
+
+Kirim satu transfer langsung sesuai nominal, lalu masukkan TX ID melalui tautan tagihan. Nomor pesanan berasal dari aplikasi dan tidak tersimpan dalam transfer biasa di blockchain. Verifikasi memerlukan kecocokan nomor pesanan dengan tagihan, jaringan, penerima, aset, nominal, waktu, dan TX ID yang belum digunakan. Jangan gunakan nominal yang sama untuk dua tagihan terbuka pada alamat dan aset yang sama. Ambang KAS adalah 1.200 blue score. USDT menggunakan 18 desimal dan kontrak 0x55d398326f99059fF775485246999027B3197955 pada chain ID 56. Biaya jaringan dibayar dalam BNB.
+
+SQLite menyimpan tagihan KAS lama dalam kas_invoices, pesanan KAS baru dalam kas_orders, pembayaran KAS dalam kas_payments, serta tagihan dan pembayaran USDT dalam bsc_invoices. Riwayat ini hanya mencakup pembayaran yang dikaitkan ke tagihan. Transfer lain di dompet tidak diimpor.

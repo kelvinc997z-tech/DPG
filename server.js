@@ -221,7 +221,7 @@ export function gateway({url,key,address,chain=SEPOLIA,file='gateway.sqlite',loc
     try{
       const session=inspect(req,res)
       if(merchantOrigin)res.setHeader('Strict-Transport-Security','max-age=31536000')
-      if(req.url==='/'||(!session.authenticated&&['/dashboard','/demo'].includes(req.url))){
+      if(req.url==='/'||(req.url==='/login'&&session.authenticated)||(!session.authenticated&&['/dashboard','/demo'].includes(req.url))){
         res.writeHead(303,{Location:session.authenticated?'/dashboard':'/login'})
         return res.end()
       }

@@ -2,7 +2,7 @@ import {randomBytes,timingSafeEqual} from 'node:crypto'
 
 export function sessions(key,check,json,accounts,merchantOrigin){
   const active=new Map(), attempts=new Map()
-  const ttl=1800
+  const ttl=12*60*60
   const identify=value=>valid(value)?"legacy":accounts.identify(value)
   const valid=value=>{
     const given=Buffer.from(typeof value==='string'?value:'')

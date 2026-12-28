@@ -51,8 +51,12 @@ $('theme').onclick=()=>theme(localStorage.theme=root.dataset.theme==='dark'?'lig
 
 // ---- numbers, dates and names
 
-const decimals=token=>token==='KAS'?8:6
-const isReal=token=>token==='KAS'
+// The production BEP-20 token has 18 decimals. Local test tokens have six.
+const bscToken=token=>token==='USDT'&&methods.bsc
+const decimals=token=>token==='KAS'?8:bscToken(token)?18:6
+const isReal=token=>token==='KAS'||bscToken(token)
+const maxDigits=token=>bscToken(token)?24:12
+const recipient=token=>bscToken(token)?methods.bscAddress:methods.nextAddress
 // Amounts are strings in the smallest unit. BigInt keeps them exact.
 function format(units,token){
   const digits=decimals(token),text=String(units).padStart(digits+1,'0')
@@ -72,7 +76,7 @@ const moment=at=>at?date(at)+', '+clock(at):''
 // Calendar days arrive as YYYY-MM-DD in the browser's zone already, so format them without shifting.
 const day=(text,options={day:'numeric',month:'short'})=>new Date(text+'T00:00:00Z').toLocaleDateString(locale,{...options,timeZone:'UTC'})
 const short=id=>id.slice(0,10)+'…'+id.slice(-4)
-const network=chain=>({'kaspa-mainnet':'Kaspa Mainnet','0x7a69':t('Anvil lokal','Local Anvil'),'0xaa36a7':'Ethereum Sepolia'})[chain]||t('Jaringan tidak dikenal','Unknown network')
+const network=chain=>({'kaspa-mainnet':'Kaspa Mainnet','0x38':'BNB Smart Chain','0x7a69':t('Anvil lokal','Local Anvil'),'0xaa36a7':'Ethereum Sepolia'})[chain]||t('Jaringan tidak dikenal','Unknown network')
 const over=row=>/^[1-9]/.test(row.excess||'')
 const tag=real=>el('span',{class:real?'tag real':'tag'},real?t('Dana nyata','Real funds'):t('Token uji','Test token'))
 const statusName=status=>({paid:t('Lunas','Paid'),confirming:t('Menunggu konfirmasi','Confirming'),underpaid:t('Kurang bayar','Underpaid'),pending:t('Belum dibayar','Awaiting payment')})[status]||status
@@ -87,7 +91,23 @@ const translations={
   'No unused Kaspa addresses':'Semua alamat KAS sudah terpakai. Tambahkan alamat penerima baru.',
   'Kaspa indexer unavailable':'Data Kaspa sedang tidak bisa dibaca. Coba lagi sebentar lagi.',
   'Service unavailable':'Gateway tidak bisa menghubungi jaringan. Coba lagi sebentar lagi.',
-  'RPC unavailable':'Jaringan Ethereum uji tidak bisa dihubungi. Coba lagi sebentar lagi.',
+  'RPC unavailable':'Jaringan tidak bisa dihubungi. Coba lagi sebentar lagi.',
+  'Invalid or expired code':'Kode salah atau kedaluwarsa.',
+  'BNB Smart Chain RPC unavailable':'BNB Smart Chain tidak dapat dihubungi. Coba lagi nanti.',
+  'Waiting for BNB Smart Chain transaction':'Transaksi belum ditemukan. Periksa hash lalu coba lagi.',
+  'Waiting for BNB Smart Chain confirmations':'Menunggu konfirmasi jaringan. Periksa lagi nanti tanpa mengirim ulang.',
+  'Transfer predates invoice':'Transfer terjadi sebelum tagihan dibuat.',
+  'Transfer already claimed':'Transfer telah digunakan untuk tagihan lain.',
+  'Invalid BNB Smart Chain recipient':'Periksa alamat penerima BNB Smart Chain.',
+  'Expected a successful direct USDT transfer':'Gunakan hash transfer USDT langsung yang berhasil.',
+  'USDT transfer does not match invoice':'Transfer USDT tidak cocok dengan tagihan ini.',
+  'An invoice for this amount is still open':'Masih ada tagihan dengan nominal yang sama di alamat ini. Tunggu hingga lunas atau gunakan alamat toko lain.',
+  'Order reference already used':'Nomor pesanan sudah digunakan.',
+  'Order reference required':'Masukkan nomor pesanan.',
+  'Legacy invoice still open':'Tagihan lama di alamat ini belum lunas. Selesaikan dahulu atau gunakan alamat lain.',
+  'Transfer does not match order or is not yet accepted':'Transaksi belum diterima atau tidak sesuai dengan pesanan.',
+  'Invalid BSC address':'Periksa alamat BNB Smart Chain.',
+  'Invalid Kaspa mainnet address':'Periksa alamat Kaspa Mainnet.',
   'Wrong RPC network':'Gateway terhubung ke jaringan yang salah. Periksa RPC_URL.',
   'Already paid':'Tagihan ini sudah lunas dengan transaksi lain.',
   'Transaction not found':'Transaksi tidak ditemukan di jaringan ini.',
@@ -254,15 +274,23 @@ function chart(asset,dates){
 }
 function renderOverview(data){
   $('span').textContent=day(data.dates[0],{day:'numeric',month:'short',year:'numeric'})+' – '+day(data.dates.at(-1),{day:'numeric',month:'short',year:'numeric'})
-  const single=data.assets.length===1&&data.assets[0].real
+  const selector=$('assetView')
+  selector.closest('label').hidden=!methods.bsc
+  if(methods.bsc&&!selector.options.length){
+    selector.replaceChildren(...data.assets.map(a=>el('option',{value:a.token},a.token+' · '+network(a.chain))))
+    if(!methods.nextAddress&&methods.bscAddress)selector.value='USDT'
+  }
+  const assets=methods.bsc?data.assets.filter(a=>a.token===selector.value):data.assets
+  const single=assets.length===1&&assets[0].real
   $('overview').classList.toggle('single',single)
-  $('visual').hidden=!single||view()!=='overview'||!data.assets[0].daily.some(v=>v!=='0')
+  $('overview').dataset.token=assets[0]?.token||''
+  $('visual').hidden=!single||view()!=='overview'||!assets[0].daily.some(v=>v!=='0')
   positionAction()
   $('metrics').hidden=!single
   $('positionsTable').hidden=$('h-assets').hidden=single
-  $('daily').hidden=!single&&!data.assets.some(a=>a.daily.some(value=>value!=='0'))
+  $('daily').hidden=!single&&!assets.some(a=>a.daily.some(value=>value!=='0'))
   if(single){
-    const a=data.assets[0]
+    const a=assets[0]
     const metric=(title,value,sub)=>el('div',{},el('span',{},title),money(value,a.token),el('small',{},sub))
     const invoices=n=>count(n)+t(' tagihan',n===1?' invoice':' invoices')
     draw($('metrics'),a,()=>[
@@ -272,7 +300,7 @@ function renderOverview(data){
     ])
   }
   draw($('assets'),data.assets,()=>[$('assets').tHead,...assetBodies(data.assets)])
-  draw($('charts'),[data.dates,data.assets.map(asset=>asset.daily)],()=>data.assets.map(asset=>chart(asset,data.dates)))
+  draw($('charts'),[data.dates,assets.map(asset=>[asset.chain,asset.daily])],()=>assets.map(asset=>chart(asset,data.dates)))
   $('review').hidden=!data.review.count
   draw($('reviewList'),data.review.items.map(listed),()=>invoiceTable(data.review.items,difference))
   $('reviewMore').hidden=data.review.count<=data.review.items.length
@@ -280,8 +308,9 @@ function renderOverview(data){
   draw($('latest'),data.latest.map(listed),()=>data.latest.length?invoiceTable(data.latest)
     :empty(t('Belum ada tagihan','No invoices yet')))
   const kas=data.kaspa
-  $('receiving').hidden=!kas
-  $('addresses').hidden=!kas
+  $('receiving').hidden=!kas&&!methods.bsc
+  $('addresses').hidden=!kas||methods.bsc
+  if(methods.bsc)showAddress()
   if(kas)$('addresses').textContent=count(kas.free)+t(' dari ',' of ')+count(kas.total)+t(' tersedia',' available')
   $('retired').hidden=!kas?.retired
   $('retired').firstElementChild.textContent=kas?.retired?t(`${count(kas.retired)} tagihan KAS memakai alamat yang sudah tidak ada di KASPA_ADDRESSES. Tagihan itu tidak dipantau dan tidak masuk hitungan di sini.`,`${count(kas.retired)} KAS invoices use addresses that are no longer in KASPA_ADDRESSES. They are not monitored or counted here.`):''
@@ -397,6 +426,7 @@ function show(){
 }
 window.addEventListener('hashchange',()=>{show();window.scrollTo(0,0)})
 $('period').onchange=load
+$('assetView').onchange=()=>renderOverview(figures)
 $('refresh').onclick=$('retry').onclick=run(load)
 let typing
 $('filters').onsubmit=event=>event.preventDefault()
@@ -434,7 +464,7 @@ $('export').onclick=run(async()=>{
   link.click()
   setTimeout(()=>URL.revokeObjectURL(link.href),1000)
 })
-// The session lasts 30 minutes from sign-in. Refreshing does not extend it.
+// Session expiry is enforced by the server. Refresh only visible reports.
 setInterval(()=>{if(!document.hidden&&!$('overview').contains(document.activeElement?.closest('.bars')))load()},30000)
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)load()})
 window.addEventListener('pageshow',event=>{if(event.persisted)location.reload()})
@@ -452,21 +482,55 @@ const form=$('createForm'),createError=form.querySelector('.error')
 let requestId
 function describe(){
   const token=form.elements.token.value,digits=decimals(token)
-  $('amountHelp').textContent=t(`Masukkan nominal di bawah ${count(10**(12-digits))} ${token} dengan maksimal ${digits} angka desimal.`,`Enter less than ${count(10**(12-digits))} ${token} with up to ${digits} decimal places.`)
+  $('preview').hidden=!methods.shop||!isReal(token)
+  if(!$('preview').hidden){
+    $('previewShop').textContent=methods.shop
+    $('previewRef').textContent=form.elements.orderRef.value.trim()
+    $('previewNetwork').textContent=network(assetOf(token).chain)
+    $('previewRecipient').textContent=recipient(token)||'—'
+    let shown='— '+token
+    try{shown=amount(units(form.elements.amount.value,token),token)}catch{}
+    $('previewAmount').textContent=shown
+  }
+  $('amountHelp').textContent=t(`Masukkan nominal di bawah ${count(10**(maxDigits(token)-digits))} ${token} dengan maksimal ${digits} angka desimal.`,`Enter less than ${count(10**(maxDigits(token)-digits))} ${token} with up to ${digits} decimal places.`)
+  const needsAddress=!!methods.shop&&!recipient(token)
+  $('expected').hidden=!needsAddress
+  $('expected').textContent=t('Tambahkan alamat baru untuk ','Add a new address for ')+token+'.'
+  $('addAddress').hidden=!needsAddress
+  $('submit').hidden=$('submit').disabled=needsAddress
   $('createNotice').classList.toggle('real',isReal(token))
-  $('createNotice').firstElementChild.textContent=isReal(token)
-    ?t('Kaspa Mainnet · Satu alamat per tagihan. Transfer tidak dapat dibatalkan.','Kaspa Mainnet · One address per invoice. Transfers are irreversible.')
+  $('createNotice').firstElementChild.textContent=bscToken(token)
+    ?t('Binance-Peg BSC-USD (BEP-20) · Satu transfer sesuai nominal. Verifikasi dengan hash transaksi.','Binance-Peg BSC-USD (BEP-20) · One transfer for the exact amount. Verify with the transaction hash.')
+    :isReal(token)
+    ?t('Kaspa Mainnet · Verifikasi dengan TX ID.','Kaspa Mainnet · Verify with the transaction ID.')
     :t('Token uji di '+network(assetOf(token)?.chain)+'. Tidak bernilai dan bukan pembayaran sungguhan.','Test tokens on '+network(assetOf(token)?.chain)+'. They have no value and are not real payment.')
 }
 const assetOf=token=>figures?.assets.find(asset=>asset.token===token)
+function addAddress(token){
+  if(methods.bsc){
+    $('assetView').value=token
+    renderOverview(figures)
+  }
+  const wallet=$('wallet')
+  if(view()!=='overview')location.hash='overview'
+  $('overview').hidden=false
+  wallet.open=true
+  wallet.querySelector('input').focus()
+  wallet.scrollIntoView({block:'center'})
+}
+$('addAddress').onclick=()=>{
+  $('create').close()
+  addAddress(form.elements.token.value)
+}
 function openCreate(){
   if(!figures)return
-  if(methods.shop&&!methods.nextAddress){location.hash='overview';$('overview').hidden=false;$('wallet').open=true;$('wallet').querySelector("input").focus();return}
+  if(methods.shop&&!methods.bsc&&!methods.nextAddress)return addAddress('KAS')
   form.reset()
   requestId=null
   createError.textContent=''
-  form.elements.token.closest('label').hidden=figures.assets.length===1
-  form.elements.token.replaceChildren(...figures.assets.map(asset=>el('option',{value:asset.token},asset.token+' · '+(asset.real?t('dana nyata','real funds'):t('token uji','test token')))))
+  form.elements.token.closest('label').hidden=!methods.shop&&figures.assets.length===1
+  form.elements.token.replaceChildren(...figures.assets.map(asset=>el('option',{value:asset.token},asset.token+' · '+(asset.real?network(asset.chain):t('token uji','test token')))))
+  if(methods.bsc)form.elements.token.value=$('assetView').value
   describe()
   $('create').showModal()
   form.elements.amount.focus()
@@ -479,19 +543,20 @@ function units(text,token){
   if(fraction.length>digits)throw Error(t(`${token} hanya mendukung ${digits} angka desimal.`,`${token} supports ${digits} decimal places.`))
   const value=BigInt(whole+fraction.padEnd(digits,'0'))
   if(value<=0n)throw Error(t('Nominal harus lebih dari nol.','The amount must be greater than zero.'))
-  if(value>=10n**12n)throw Error(t(`Nominal harus di bawah ${count(10**(12-digits))} ${token}.`,`The amount must be below ${count(10**(12-digits))} ${token}.`))
+  if(value>=10n**BigInt(maxDigits(token)))throw Error(t(`Nominal harus di bawah ${count(10**(maxDigits(token)-digits))} ${token}.`,`The amount must be below ${count(10**(maxDigits(token)-digits))} ${token}.`))
   return String(value)
 }
 // The same request id is kept while the form is unchanged, so a retry cannot create a second invoice.
 form.oninput=()=>{requestId=null;describe()}
 form.onsubmit=run(async()=>{
   const token=form.elements.token.value,body={token,units:units(form.elements.amount.value,token)}
+  if(methods.shop&&!recipient(token))throw Error(t('Tambahkan alamat penerima.','Add a receiving address.'))
   const ref=form.elements.orderRef.value.trim()
   if(ref&&!/^[A-Za-z0-9][A-Za-z0-9._-]{0,47}$/.test(ref))
     throw Error(t('Awali nomor pesanan dengan huruf atau angka. Gunakan huruf A–Z, angka, titik, garis bawah, atau tanda hubung.','Start with a letter or digit. Use letters A–Z, numbers, dots, underscores or hyphens.'))
   if(ref)body.orderRef=ref
   requestId??=crypto.randomUUID()
-  const row=await call('/api/invoices',{body,key:requestId,expected:methods.nextAddress})
+  const row=await call('/api/invoices',{body,key:requestId,expected:recipient(token)})
   requestId=null
   $('create').close()
   load()
@@ -534,12 +599,12 @@ function fact(label,value,options={}){
   return value?el('div',{},el('dt',{},label),el('dd',{class:options.mono&&'mono'},value,options.mono&&copy(value))):null
 }
 function invoiceParts(row){
-  const kas=row.token==='KAS',local=row.chain==='0x7a69',sepolia=row.chain==='0xaa36a7'
+  const kas=row.token==='KAS',bsc=row.chain==='0x38',local=row.chain==='0x7a69',sepolia=row.chain==='0xaa36a7'
   const waiting=['pending','underpaid'].includes(row.status)
   const link=(methods.checkout||location.origin)+'/checkout#'+row.id
   const status=el('p',{class:'help',role:'status'})
   const buttons=[]
-  if(waiting)buttons.push(el('button',{type:'button',class:kas?'primary':null,onclick:async event=>{
+  if(waiting)buttons.push(el('button',{type:'button',class:kas||bsc?'primary':null,onclick:async event=>{
       const button=event.currentTarget
       try{await navigator.clipboard.writeText(link);button.textContent=t('Tautan disalin','Link copied')}
       catch{detailError.textContent=t('Buka checkout, lalu salin tautan dari bilah alamat peramban.','Open checkout and copy the link from the address bar.')}
@@ -552,9 +617,9 @@ function invoiceParts(row){
   },detailError)},t('Bayar dengan token uji','Pay with test tokens')))
   if(row.status==='pending'&&sepolia&&row.registerData)buttons.unshift(el('button',{type:'button',class:'primary',onclick:run(()=>register(row,status),detailError)},t('Daftarkan di Sepolia','Register on Sepolia')))
 
-  const parts=[el('div',{class:'sum'},el('b',{},format(row.units,row.token),' ',el('span',{class:'unit'},row.token)),el('div',{class:'states'},[...state(row).children],tag(kas)))]
+  const parts=[el('div',{class:'sum'},el('b',{},format(row.units,row.token),' ',el('span',{class:'unit'},row.token)),el('div',{class:'states'},[...state(row).children],tag(kas||bsc)))]
   if(row.orderRef)parts.push(el('p',{class:'order'},t('Pesanan ','Order '),el('strong',{},row.orderRef)))
-  if(waiting&&methods.checkout&&navigator.share&&kas)buttons.push(el('button',{type:'button',onclick:async()=>{
+  if(waiting&&methods.checkout&&navigator.share&&(kas||bsc))buttons.push(el('button',{type:'button',onclick:async()=>{
     try{
       const due=amount(row.missing||row.units,row.token)
       await navigator.share({title:'DRACK Pay',text:t('Tagihan ','Invoice ')+(row.orderRef||short(row.id))+' · '+due+' · '+network(row.chain),url:link})
@@ -563,6 +628,7 @@ function invoiceParts(row){
   if(over(row))parts.push(el('div',{class:'notice'},el('p',{},t('Diterima ','Received ')+amount(row.received,row.token)+', '+difference(row)+'. '+t('Hubungi pelanggan untuk mengembalikan kelebihan pembayaran.','Arrange a refund with your customer.'))))
   else if(row.status==='underpaid')parts.push(el('div',{class:'notice'},el('p',{},t('Diterima ','Received ')+amount(row.received,row.token)+', '+difference(row)+'. '+t('Pelanggan bisa mengirim kekurangannya ke alamat yang sama.','The customer can send the remainder to the same address.'))))
   if(buttons.length)parts.push(el('div',{class:'actions'},buttons))
+  if(waiting&&bsc)parts.push(el('p',{class:'help'},t('Minta pelanggan memasukkan hash transaksi di checkout atau periksa sendiri di bawah.','Ask the customer to submit the transaction hash at checkout or verify it below.')))
   if(waiting&&!methods.checkout)parts.push(el('p',{class:'help'},t('Tautan ini hanya terbuka di komputer yang menjalankan gateway. Atur PUBLIC_URL supaya pelanggan bisa membukanya.','This link opens only on the computer running the gateway. Set PUBLIC_URL so customers can open it.')))
   if(row.status==='pending'&&sepolia)parts.push(el('p',{class:'help'},t('Daftarkan sekali dari dompet penerima sebelum membagikan tautan.','Register once from the receiving wallet before sharing the link.')))
   parts.push(status)
@@ -581,9 +647,9 @@ function invoiceParts(row){
     fact(t('Lunas','Paid'),moment(row.paidAt)),
     kas&&fact(t('Terakhir diperiksa','Last checked'),moment(row.checkedAt)||t('Belum pernah','Not yet')),
     fact(t('ID tagihan','Invoice ID'),row.id,{mono:true}),
-    fact(kas?t('Alamat sekali pakai','Single-use address'):t('Alamat penerima','Receiving address'),row.recipient,{mono:true}),
-    !kas&&fact(t('Kontrak pembayaran','Payment contract'),row.contract,{mono:true}),
-    !kas&&fact(t('Kontrak token','Token contract'),row.tokenAddress,{mono:true}),
+    fact(kas||bsc?t('Alamat dompet toko','Store wallet address'):t('Alamat penerima','Receiving address'),row.recipient,{mono:true}),
+    !kas&&!bsc&&fact(t('Kontrak pembayaran','Payment contract'),row.contract,{mono:true}),
+    !kas&&fact(t('Kontrak token','Token contract'),bsc?row.contract:row.tokenAddress,{mono:true}),
     fact(t('Hash blok','Block hash'),row.blockHash,{mono:true}))))
   if(row.status!=='paid'&&!(kas&&row.status==='confirming')){
     const input=el('input',{required:true,autocomplete:'off',spellcheck:'false',maxlength:66,pattern:kas?'[a-fA-F0-9]{64}':'0x[a-fA-F0-9]{64}',
@@ -593,11 +659,11 @@ function invoiceParts(row){
     if(typed&&typed.dataset.id===row.id)input.value=typed.value
     input.dataset.id=row.id
     parts.push(el('form',{class:'block verify',onsubmit:run(async()=>{
-      await call('/api/invoices/'+row.id+'/verify',{body:{hash:input.value.toLowerCase()}})
+      await call('/api/invoices/'+row.id+'/verify',{body:{hash:input.value.toLowerCase(),orderRef:row.orderRef}})
       await readInvoice(row.id)
       load()
     },detailError)},el('h3',{},t('Periksa transaksi','Check a transaction')),
-      el('p',{class:'lede'},kas?t('DRACK Pay memantau alamat ini secara otomatis. Masukkan ID transaksi hanya jika pembayaran belum muncul setelah beberapa menit.','DRACK Pay monitors this address automatically. Enter the transaction ID only if the payment has not appeared after a few minutes.')
+      el('p',{class:'lede'},row.shared?t('Masukkan TX ID untuk memverifikasi pesanan ini.','Enter the transaction ID to verify this order.'):kas?t('DRACK Pay memantau alamat ini secara otomatis. Masukkan ID transaksi hanya jika pembayaran belum muncul setelah beberapa menit.','DRACK Pay monitors this address automatically. Enter the transaction ID only if the payment has not appeared after a few minutes.')
         :t('Tempel hash transaksi jika pembayaran belum tercatat.','Paste the transaction hash if a payment is not recorded yet.')),
       el('div',{class:'inline'},el('label',{},t('ID transaksi','Transaction ID'),input),el('button',{},t('Periksa','Check')))))
   }
@@ -632,13 +698,19 @@ async function register(row,status){
   throw Error(t('Belum terkonfirmasi. Periksa dompet sebelum mencoba lagi.','Not confirmed yet. Check your wallet before trying again.'))
 }
 
+function showAddress(){
+  const token=$('assetView').value||'KAS',address=recipient(token)
+  $('receiver').hidden=false
+  $('receiver').textContent=token+' · '+(address||t('Perlu alamat baru','New address required'))
+  $('new').textContent=address||methods.bsc?t('Buat tautan pembayaran','Create payment link'):t('Tambah alamat penerima','Add receiving address')
+  if(methods.bsc)updateWallet(token)
+}
+let updateWallet
 async function profile(){
   methods=await call("/api/methods")
   if(!methods.shop)return
   document.querySelector(".brand span").textContent=methods.shop
-  $("receiver").hidden=false
-  $("receiver").textContent=methods.nextAddress?methods.nextAddress:t("Perlu alamat baru untuk tagihan berikutnya.","Add an address before creating another invoice.")
-  $('new').textContent=methods.nextAddress?t('Buat tautan pembayaran','Create payment link'):t('Tambah alamat penerima','Add receiving address')
-  if(!$('wallet').childElementCount)walletForm($('wallet'),false,methods.emailAccount)
+  if(!$('wallet').childElementCount)updateWallet=walletForm($('wallet'),false,methods.emailAccount,methods.bsc)
+  showAddress()
 }
 profile().then(show).catch(problem)

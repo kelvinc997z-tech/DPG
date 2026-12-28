@@ -87,6 +87,14 @@ export function kaspaStore(db,addresses,owner=()=>null){
   // Databases from before kas_payments kept one matching transaction on the invoice itself.
   db.exec(`INSERT OR IGNORE INTO kas_payments(invoice,tx,amount,blockHash,depth,seen,confirmedAt)
     SELECT id,tx,units,blockHash,0,COALESCE(paidAt,created),paidAt FROM kas_invoices WHERE tx IS NOT NULL`)
+  // Keep the original single-address table intact for legacy invoices.
+  db.exec(`CREATE TABLE IF NOT EXISTS kas_orders(
+    id TEXT PRIMARY KEY,requestId TEXT UNIQUE NOT NULL,recipient TEXT NOT NULL,units TEXT NOT NULL,
+    created INTEGER NOT NULL,startScore INTEGER NOT NULL,tx TEXT UNIQUE,blockHash TEXT,paidAt INTEGER,
+    checkedAt INTEGER,orderRef TEXT NOT NULL)`)
+  db.exec('CREATE UNIQUE INDEX IF NOT EXISTS kas_open ON kas_orders(recipient,units) WHERE paidAt IS NULL')
+  const fields='id,requestId,recipient,units,created,startScore,tx,blockHash,paidAt,checkedAt,orderRef'
+  const invoices=`(SELECT ${fields},0 AS shared FROM kas_invoices UNION ALL SELECT ${fields},1 AS shared FROM kas_orders)`
   const counted=id=>db.prepare(`SELECT * FROM kas_payments WHERE invoice=?
     AND (confirmedAt IS NOT NULL OR score IS NOT NULL) ORDER BY seen,rowid`).all(id)
   const sum=rows=>rows.reduce((n,p)=>n+BigInt(p.amount),0n)
@@ -106,10 +114,10 @@ export function kaspaStore(db,addresses,owner=()=>null){
         confirmations:p.confirmedAt?CONFIRMATIONS:Math.min(p.depth,CONFIRMATIONS)}))}
   }
   function get(id){
-    const row=db.prepare('SELECT * FROM kas_invoices WHERE id=?').get(id)
+    const row=db.prepare(`SELECT * FROM ${invoices} WHERE id=?`).get(id)
     return row&&(addresses.includes(row.recipient)||owner(row.recipient))?row:null
   }
-  const byRequest=key=>db.prepare('SELECT * FROM kas_invoices WHERE requestId=?').get(key)
+  const byRequest=key=>db.prepare(`SELECT * FROM ${invoices} WHERE requestId=?`).get(key)
   async function create(requestId,units,orderRef=null,pool=addresses,expected){
     requireValue(pool.length,503,'KAS mainnet disabled')
     const start=byRequest(requestId)?null:await score()
@@ -126,13 +134,42 @@ export function kaspaStore(db,addresses,owner=()=>null){
       return view(row)
     })
   }
-  function record(row,{txs,complete},tip){
+  async function createOrder(requestId,units,orderRef,recipient,guard){
+    const start=byRequest(requestId)?null:await score()
+    return atomic(db,()=>{
+      const old=byRequest(requestId)
+      if(old){
+        requireValue(old.units===units&&old.orderRef===orderRef&&old.recipient===recipient,409,'Idempotency conflict')
+        return view(old)
+      }
+      guard()
+      requireValue(!db.prepare('SELECT 1 FROM kas_invoices WHERE recipient=? AND paidAt IS NULL').get(recipient),409,'Legacy invoice still open')
+      requireValue(!db.prepare('SELECT 1 FROM kas_orders WHERE recipient=? AND units=? AND paidAt IS NULL').get(recipient,units),409,'An invoice for this amount is still open')
+      db.prepare('INSERT INTO kas_orders(id,requestId,recipient,units,created,startScore,orderRef) VALUES(?,?,?,?,?,?,?)')
+        .run('0x'+randomBytes(32).toString('hex'),requestId,recipient,units,Date.now(),start,orderRef)
+      return view(byRequest(requestId))
+    })
+  }
+  function record(row,{txs,complete},tip,claim){
+    const table=row.shared?'kas_orders':'kas_invoices'
     const now=Date.now(), current=new Set()
     return atomic(db,()=>{
+      const live=get(row.id)
+      if(!live)return
+      if(!row.shared&&live.paidAt&&db.prepare('SELECT 1 FROM kas_orders WHERE recipient=?').get(row.recipient))return
+      if(row.shared){
+        requireValue(!live.tx||live.tx===(claim||row.tx),409,'Order already has a transaction')
+        if(live.paidAt)return
+      }
       for(const {tx,amount} of incoming(txs,row.recipient)){
+        if(row.shared&&(tx.transaction_id!==(claim||live.tx)||amount!==BigInt(row.units)))continue
         const accepted=tx.accepting_block_blue_score
         if(tx.is_accepted!==true||!hex.test(tx.accepting_block_hash)||!Number.isSafeInteger(accepted))continue
         if(accepted<=row.startScore)continue // Predates the invoice.
+        if(row.shared&&!live.tx){
+          requireValue(!db.prepare('SELECT 1 FROM kas_payments WHERE tx=?').get(tx.transaction_id),409,'Transfer already claimed')
+          db.prepare('UPDATE kas_orders SET tx=? WHERE id=?').run(tx.transaction_id,row.id)
+        }
         current.add(tx.transaction_id)
         const depth=Math.max(0,tip-accepted)
         db.prepare(`INSERT INTO kas_payments(invoice,tx,amount,blockHash,score,depth,seen,confirmedAt)
@@ -146,8 +183,8 @@ export function kaspaStore(db,addresses,owner=()=>null){
         if(!current.has(p.tx)&&(complete||listed.has(p.tx)))
           db.prepare('UPDATE kas_payments SET score=NULL,depth=0 WHERE invoice=? AND tx=?').run(row.id,p.tx)
       if(sum(counted(row.id).filter(p=>p.confirmedAt))>=BigInt(row.units))
-        db.prepare('UPDATE kas_invoices SET paidAt=? WHERE id=? AND paidAt IS NULL').run(now,row.id)
-      db.prepare('UPDATE kas_invoices SET checkedAt=? WHERE id=?').run(now,row.id)
+        db.prepare(`UPDATE ${table} SET paidAt=? WHERE id=? AND paidAt IS NULL`).run(now,row.id)
+      db.prepare(`UPDATE ${table} SET checkedAt=? WHERE id=?`).run(now,row.id)
     })
   }
   const scanning=new Map()
@@ -155,7 +192,8 @@ export function kaspaStore(db,addresses,owner=()=>null){
     if(!scanning.has(row.id))scanning.set(row.id,(async()=>{
       // Read the tip first, so a slow history call can only understate the depth.
       const blueScore=tip??await score()
-      record(row,await history(row.recipient,row.created),blueScore)
+      const result=row.shared?{txs:[await mainnet('/transactions/'+row.tx+'?resolve_previous_outpoints=light')],complete:false}:await history(row.recipient,row.created)
+      record(row,result,blueScore)
     })().finally(()=>scanning.delete(row.id)))
     return scanning.get(row.id)
   }
@@ -163,6 +201,16 @@ export function kaspaStore(db,addresses,owner=()=>null){
   // tells the payer why their transaction is not counted.
   async function verify(row,hash){
     requireValue(typeof hash==='string'&&hex.test(hash),400,'Expected Kaspa transaction ID')
+    if(row.shared){
+      requireValue(!row.tx||row.tx===hash,409,'Order already has a transaction')
+      if(!row.paidAt){
+        const tip=await score()
+        const tx=await mainnet('/transactions/'+hash+'?resolve_previous_outpoints=light')
+        record(row,{txs:[tx],complete:false},tip,hash)
+        requireValue(counted(row.id).some(p=>p.tx===hash),422,'Transfer does not match order or is not yet accepted')
+      }
+      return view(get(row.id))
+    }
     const known=()=>counted(row.id).some(p=>p.tx===hash)
     if(!known()||Date.now()-(row.checkedAt||0)>=5000)await scan(row)
     if(!known()){
@@ -190,7 +238,7 @@ export function kaspaStore(db,addresses,owner=()=>null){
     const now=Date.now()
     if(busy())return
     for(const [id,at] of watched)if(now-at>=600000)watched.delete(id)
-    const rows=db.prepare('SELECT * FROM kas_invoices ORDER BY COALESCE(checkedAt,0)').all()
+    const rows=db.prepare(`SELECT * FROM ${invoices} WHERE (shared=1 AND tx IS NOT NULL AND paidAt IS NULL) OR (shared=0 AND (paidAt IS NULL OR recipient NOT IN (SELECT recipient FROM kas_orders))) ORDER BY COALESCE(checkedAt,0)`).all()
       .filter(row=>(addresses.includes(row.recipient)||owner(row.recipient))&&due(row,now)).slice(0,limit)
     if(!rows.length)return
     const tip=await score()
@@ -200,8 +248,8 @@ export function kaspaStore(db,addresses,owner=()=>null){
       catch{retry.set(row.id,now+60000)}
     }
   }
-  return {create,verify,view,get,byRequest,watch,sweep,
-    list:(limit=100,pool=addresses)=>db.prepare(`SELECT * FROM kas_invoices
+  return {create,createOrder,verify,view,get,byRequest,watch,sweep,
+    list:(limit=100,pool=addresses)=>db.prepare(`SELECT * FROM ${invoices}
       WHERE recipient IN (SELECT value FROM json_each(?)) ORDER BY created DESC LIMIT ?`)
       .all(JSON.stringify(pool),limit).map(view)}
 }

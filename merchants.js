@@ -1,3 +1,4 @@
+import {validBscAddress} from './bsc.js'
 import {atomic} from './atomic.js'
 import {PublicKey,verifyMessage} from 'kaspa-wasm'
 import {createHash,randomBytes,createHmac} from 'node:crypto'
@@ -14,8 +15,11 @@ export function merchants(db,legacy,check,secret=randomBytes(32)){
   const owner=address=>db.prepare('SELECT owner FROM wallets WHERE recipient=?').get(address)?.owner
   check(!legacy.some(owner),500,'Merchant wallet conflicts with KASPA_ADDRESSES')
   const addresses=id=>id==='legacy'?legacy:db.prepare('SELECT recipient FROM wallets WHERE owner=? ORDER BY rowid').all(id).map(r=>r.recipient)
+  function validateName(name){
+    check(typeof name==='string'&&/^[\p{L}\p{N}][\p{L}\p{M}\p{N} .&'_-]{1,59}$/u.test(name),400,'Invalid shop name')
+  }
   function message(id,{address,name},expires){
-    if(!id)check(typeof name==='string'&&/^[\p{L}\p{N}][\p{L}\p{M}\p{N} .&'_-]{1,59}$/u.test(name),400,'Invalid shop name')
+    if(!id)validateName(name)
     check(typeof address==='string'&&validKaspa(address),400,'Invalid Kaspa mainnet address')
     const purpose=id?'Add receiving address to merchant '+id:'Register shop '+name
     const text='DRACK Pay | '+purpose+' | '+address+' | expires '+expires
@@ -44,7 +48,8 @@ export function merchants(db,legacy,check,secret=randomBytes(32)){
     check(ok,400,'Wallet proof failed')
   }
   function add(id,address){
-    check(typeof address==='string'&&validKaspa(address),400,'Invalid Kaspa mainnet address')
+    if(validBscAddress(address))address=address.toLowerCase()
+    else check(typeof address==='string'&&validKaspa(address),400,'Invalid Kaspa mainnet address')
     check(!legacy.includes(address)&&!owner(address)&&!db.prepare('SELECT 1 FROM kas_invoices WHERE recipient=?').get(address),409,'Address unavailable')
     db.prepare('INSERT INTO wallets VALUES(?,?)').run(address,id)
     return {ok:true}
@@ -61,7 +66,7 @@ export function merchants(db,legacy,check,secret=randomBytes(32)){
   }
   return {addresses,challenge,register,owner,
     enroll(name,address){
-      message(null,{name,address},0)
+      validateName(name)
       const id=randomBytes(16).toString('hex')
       db.prepare('INSERT INTO merchants VALUES(?,?,?)').run(id,name,digest(randomBytes(32)))
       add(id,address)

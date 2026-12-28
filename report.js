@@ -1,6 +1,6 @@
 // Read-only figures for the merchant dashboard.
 // Amounts stay in the token's smallest unit, as strings. Different tokens are never added
-// together: USDT and USDC here are test tokens, KAS is real money.
+// together. Cloudflare uses BSC for USDT. Local test tokens stay separate.
 
 const DAY=86400000
 const states=['pending','underpaid','confirming','paid','overpaid']
@@ -95,9 +95,10 @@ export function payments(rows,params,now=Date.now()){
   return search(entries,params,now,r=>r.id+':'+r.tx)
 }
 
-export function merchantReport({db,chain,address,contract,kas,kaspa,owner=()=>null,merchant=false}){
+export function merchantReport({db,chain,address,contract,kas,kaspa,owner=()=>null,merchant=false,bscRows=null}){
   const assets=[
-    ...(kaspa.length?[{token:'KAS',chain:'kaspa-mainnet',real:true}]:[]),
+    ...(kaspa.length||bscRows?[{token:'KAS',chain:'kaspa-mainnet',real:true}]:[]),
+    ...(bscRows?[{token:'USDT',chain:'0x38',real:true}]:[]),
     ...(contract?['USDT','USDC'].map(token=>({token,chain,real:false})):[])
   ]
   function invoices(){
@@ -105,7 +106,7 @@ export function merchantReport({db,chain,address,contract,kas,kaspa,owner=()=>nu
       FROM stable_invoices WHERE chain=? AND recipient=? AND contract=?`).all(chain,address,contract)
       .map(({requestId,submitted,...row})=>({...row,status:row.paidAt?'paid':submitted?'confirming':'pending'}))
     // -1 is SQLite's "no limit": totals must cover every invoice, not the latest 100.
-    return rows.concat(kas.list(-1,kaspa)).sort((a,b)=>b.created-a.created||(a.id<b.id?1:-1))
+    return rows.concat(kaspa.length?kas.list(-1,kaspa):[],bscRows?bscRows():[]).sort((a,b)=>b.created-a.created||(a.id<b.id?1:-1))
   }
   function kaspaAddresses(){
     const used=db.prepare('SELECT recipient FROM kas_invoices').all().map(r=>r.recipient)
@@ -122,6 +123,6 @@ export function merchantReport({db,chain,address,contract,kas,kaspa,owner=()=>nu
     const {review,...figures}=summarize(rows,assets,{days,zone:params.get('zone')||'UTC'})
     return {...figures,days,invoices:rows.length,latest:rows.slice(0,8),
       review:{count:review.length,items:review.slice(0,8)},
-      kaspa:kaspa.length?kaspaAddresses():null}
+      kaspa:kaspa.length||bscRows?kaspaAddresses():null}
   }
 }

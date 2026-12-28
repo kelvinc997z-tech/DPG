@@ -1,0 +1,121 @@
+import {randomBytes} from 'node:crypto'
+import {getAddress} from 'ethers/address'
+import {atomic} from './atomic.js'
+
+// Binance-Peg BSC-USD, 18 decimals. Never accept token metadata from a client.
+export const BSC_USDT='0x55d398326f99059fF775485246999027B3197955'
+const chain='0x38',required=15
+const transfer='0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef'
+const nodes=['https://bsc-rpc.publicnode.com','https://bsc-dataseed.bnbchain.org']
+const hashPattern=/^0x[0-9a-f]{64}$/i
+function check(ok,status,message){
+  if(!ok)throw Object.assign(Error(message),{status})
+}
+export function validBscAddress(address){
+  if(typeof address!=='string'||!/^0x[0-9a-fA-F]{40}$/.test(address))return false
+  try{
+    const normalized=getAddress(address)
+    return normalized!==BSC_USDT&&BigInt(normalized)>0xffffn&&BigInt(normalized)!==0xdeadn
+  }catch{return false}
+}
+
+async function rpc(node,method,...params){
+  try{
+    const response=await fetch(node,{method:'POST',redirect:'manual',signal:AbortSignal.timeout(8000),
+      headers:{'Content-Type':'application/json'},body:JSON.stringify({jsonrpc:'2.0',id:1,method,params})})
+    if(response.ok){
+      const payload=await response.json()
+      if(payload?.jsonrpc==='2.0'&&payload.id===1&&!payload.error&&'result' in payload)return payload.result
+    }
+  }catch{}
+  check(false,503,'BNB Smart Chain RPC unavailable')
+}
+function number(value){
+  check(typeof value==='string'&&/^0x[0-9a-f]+$/i.test(value)&&Number.isSafeInteger(Number(value)),503,'Invalid block data')
+  return Number(value)
+}
+async function head(node){
+  const [network,height]=await Promise.all([rpc(node,'eth_chainId'),rpc(node,'eth_blockNumber')])
+  check(network===chain&&number(height)>0,503,'Invalid BNB Smart Chain network')
+  return number(height)
+}
+
+const topic=address=>'0x'+address.slice(2).padStart(64,'0')
+async function proof(node,row,tx){
+  const [height,r]=await Promise.all([head(node),rpc(node,'eth_getTransactionReceipt',tx)])
+  check(r,425,'Waiting for BNB Smart Chain transaction')
+  check(r.transactionHash===tx&&r.status==='0x1'&&r.to?.toLowerCase()===BSC_USDT.toLowerCase()&&
+    validBscAddress(r.from)&&r.from.toLowerCase()!==row.recipient,409,'Expected a successful direct USDT transfer')
+  const block=number(r.blockNumber)
+  check(block>row.startBlock,409,'Transfer predates invoice')
+  check(height-block+1>=required,425,'Waiting for BNB Smart Chain confirmations')
+  const canonical=await rpc(node,'eth_getBlockByNumber',r.blockNumber,false)
+  check(canonical&&hashPattern.test(canonical.hash)&&canonical.hash===r.blockHash&&
+    number(canonical.number)===block&&canonical.transactions?.[number(r.transactionIndex)]===tx,503,'Block not canonical')
+  check(number(canonical.timestamp)>=Math.floor(row.created/1000),409,'Transfer predates invoice')
+  const events=r.logs?.filter(log=>log.address?.toLowerCase()===BSC_USDT.toLowerCase()&&log.topics?.[0]===transfer)
+  const log=events?.[0]
+  check(events?.length===1&&log.removed===false&&log.transactionHash===tx&&log.blockHash===r.blockHash&&
+    log.blockNumber===r.blockNumber&&log.transactionIndex===r.transactionIndex&&log.topics.length===3&&
+    log.topics[1]===topic(r.from.toLowerCase())&&log.topics[2]===topic(row.recipient)&&
+    hashPattern.test(log.data)&&BigInt(log.data)===BigInt(row.units),409,'USDT transfer does not match invoice')
+  return {blockHash:canonical.hash,from:r.from.toLowerCase()}
+}
+
+export function bscStore(db){
+  db.exec(`CREATE TABLE IF NOT EXISTS bsc_invoices(
+    id TEXT PRIMARY KEY, merchant TEXT NOT NULL, requestId TEXT NOT NULL, recipient TEXT NOT NULL,
+    units TEXT NOT NULL, orderRef TEXT, created INTEGER NOT NULL, startBlock INTEGER NOT NULL,
+    tx TEXT UNIQUE, blockHash TEXT, paidAt INTEGER, UNIQUE(merchant,requestId))`)
+  const raw=id=>db.prepare('SELECT * FROM bsc_invoices WHERE id=?').get(id)
+  function view(row){
+    if(!row)return
+    const {requestId,startBlock,...invoice}=row
+    return {...invoice,token:'USDT',chain,contract:BSC_USDT,required,status:row.tx?'paid':'pending'}
+  }
+  const get=id=>view(raw(id))
+  const list=merchant=>db.prepare('SELECT * FROM bsc_invoices WHERE merchant=? ORDER BY created DESC,rowid DESC').all(merchant).map(view)
+  async function create(merchant,rid,units,orderRef=null,recipient,guard=()=>{}){
+    check(typeof units==='string'&&/^[1-9][0-9]{0,77}$/.test(units)&&BigInt(units)<2n**256n,400,'Invalid USDT units')
+    check(validBscAddress(recipient),400,'Invalid BNB Smart Chain recipient')
+    recipient=recipient.toLowerCase()
+    function existing(){
+      const saved=db.prepare('SELECT * FROM bsc_invoices WHERE merchant=? AND requestId=?').get(merchant,rid)
+      if(saved)check(saved.units===units&&saved.recipient===recipient&&saved.orderRef===orderRef,409,'Idempotency key already used')
+      return view(saved)
+    }
+    const previous=existing()
+    if(previous)return previous
+    const floor=Math.max(...await Promise.all(nodes.map(head)))
+    return atomic(db,()=>{
+      const prev=existing()
+      if(prev)return prev
+      guard()
+      check(!db.prepare('SELECT 1 FROM bsc_invoices WHERE recipient=? AND units=? AND paidAt IS NULL').get(recipient,units),409,'An invoice for this amount is still open')
+      const id='0x'+randomBytes(32).toString('hex')
+      db.prepare('INSERT INTO bsc_invoices(id,merchant,requestId,recipient,units,orderRef,created,startBlock) VALUES(?,?,?,?,?,?,?,?)')
+        .run(id,merchant,rid,recipient,units,orderRef,Date.now(),floor)
+      return get(id)
+    })
+  }
+  async function verify(invoice,hash){
+    check(typeof hash==='string'&&hashPattern.test(hash),400,'Invalid BNB Smart Chain transaction hash')
+    const tx=hash.toLowerCase(),row=raw(invoice.id)
+    check(row,404,'Invoice not found')
+    function settled(current){
+      check(current.tx===tx,409,'Invoice already paid')
+      return view(current)
+    }
+    if(row.tx)return settled(row)
+    const [a,b]=await Promise.all(nodes.map(node=>proof(node,row,tx)))
+    check(a.blockHash===b.blockHash&&a.from===b.from,503,'BNB Smart Chain nodes disagree')
+    return atomic(db,()=>{
+      const current=raw(row.id)
+      if(current.tx)return settled(current)
+      check(!db.prepare('SELECT 1 FROM bsc_invoices WHERE tx=?').get(tx),409,'Transfer already claimed')
+      db.prepare('UPDATE bsc_invoices SET tx=?,blockHash=?,paidAt=? WHERE id=?').run(tx,a.blockHash,Date.now(),row.id)
+      return get(row.id)
+    })
+  }
+  return {create,get,list,verify}
+}

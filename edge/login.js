@@ -4,7 +4,8 @@ const errors={
   'Email unavailable':unavailable,
   'Invalid email':'Periksa alamat email Anda.',
   'Invalid or expired code':'Kode salah atau kedaluwarsa. Periksa kembali atau minta kode baru.',
-  'Invalid Kaspa mainnet address':'Periksa alamat Kaspa Mainnet Anda.',
+  'Invalid Kaspa mainnet address':'Periksa alamat Kaspa Mainnet atau BNB Smart Chain Anda.',
+  'Invalid BSC address':'Periksa alamat BNB Smart Chain Anda.',
   'Invalid shop name':'Nama bisnis harus diawali huruf atau angka. Gunakan 2–60 karakter.',
   'Address unavailable':'Gunakan alamat baru yang belum pernah didaftarkan.',
   'Verify email again':'Verifikasi kedaluwarsa. Muat ulang halaman untuk memulai lagi.',
@@ -61,7 +62,7 @@ $('verify').onsubmit=action(async()=>{
   const data=await request('email/verify',{challenge,code:$('code').value})
   if(data.ok)return location.replace('/dashboard')
   grant=data.grant
-  step('business','Daftarkan bisnis Anda','Gunakan alamat baru untuk tagihan pertama. Setiap tagihan memerlukan alamat berbeda. Jangan masukkan private key atau seed phrase.')
+  step('business','Daftarkan bisnis Anda','Gunakan alamat dompet toko. Jangan masukkan kunci privat atau seed phrase.')
 })
 $('address').oninput=()=>{
   $('confirm').checked=false

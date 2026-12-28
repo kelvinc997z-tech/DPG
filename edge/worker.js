@@ -3,6 +3,7 @@ import {DurableObject} from 'cloudflare:workers'
 import {randomBytes,createHash} from 'node:crypto'
 import {Buffer} from 'node:buffer'
 import {merchants} from '../merchants.js'
+import {bscStore,validBscAddress} from '../bsc.js'
 import {kaspaStore} from '../kaspa.js'
 import {merchantReport} from '../report.js'
 import files from './files.js'
@@ -31,7 +32,10 @@ export default {
     if(req.method==='GET'||req.method==='HEAD'){
       if(shared.includes(path)||(customer?['/gateway.js']:['/dashboard.css','/dashboard.js','/login.js','/wallet.js']).includes(path))return asset(path.slice(1))
       if(customer&&(path==='/'||path==='/checkout'))return asset('gateway.html')
-      if(!customer&&path==='/login')return asset('login.html')
+      if(!customer&&path==='/login'){
+        if(req.headers.get('Cookie')?.includes('__Host-drack='))return env.GATEWAY.getByName('kaspa-mainnet').fetch(req)
+        return asset('login.html')
+      }
       if(!customer&&path==='/api/registration')return json({enabled:!!env.RESEND_API_KEY,method:'email'})
     }
     if(customer&&!invoice.test(path))return json({error:'Not found'},404)
@@ -46,6 +50,8 @@ function database(storage){
     prepare:sql=>({get:(...args)=>exec(sql,...args).next().value,
       all:(...args)=>exec(sql,...args).toArray(),run:(...args)=>exec(sql,...args)})}
 }
+const sessionSeconds=12*60*60
+const publicBsc=({merchant,...invoice})=>invoice
 const hash=s=>createHash('sha256').update(s).digest('hex')
 const cookie=(value,age)=>({'Set-Cookie':'__Host-drack='+value+'; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age='+age})
 export class Gateway extends DurableObject{
@@ -59,6 +65,7 @@ export class Gateway extends DurableObject{
     const secret=db.prepare('SELECT secret FROM config WHERE id=1').get().secret
     this.accounts=merchants(db,[],check,secret)
     this.mail=emailAuth(db,secret,env)
+    this.bsc=bscStore(db)
     this.kas=kaspaStore(db,[],this.accounts.owner)
   }
   limit(id,max,ttl=60000){
@@ -73,7 +80,7 @@ export class Gateway extends DurableObject{
   }
   async route(req){
     const {origin,hostname,pathname:path,search}=new URL(req.url)
-    const {accounts,kas,db}=this,customer=hostname===pay,post=req.method==='POST'
+    const {accounts,kas,bsc,db}=this,customer=hostname===pay,post=req.method==='POST'
     const peer=req.headers.get('CF-Connecting-IP')||'unknown'
     check(post||req.method==='GET'||req.method==='HEAD',405,'Method not allowed')
     let data
@@ -96,8 +103,8 @@ export class Gateway extends DurableObject{
       const login=id=>{
         const token=randomBytes(32).toString('hex')
         db.exec('DELETE FROM sessions WHERE id=? OR expires<=?',sid,Date.now())
-        db.exec('INSERT INTO sessions VALUES(?,?,?)',hash(token),id,Date.now()+1800000)
-        return json({ok:true},200,cookie(token,1800))
+        db.exec('INSERT INTO sessions VALUES(?,?,?)',hash(token),id,Date.now()+sessionSeconds*1000)
+        return json({ok:true},200,cookie(token,sessionSeconds))
       }
       const sendCode=async merchant=>{
         this.limit('send:'+peer,5,600000)
@@ -118,8 +125,9 @@ export class Gateway extends DurableObject{
         db.exec('DELETE FROM sessions WHERE id=?',sid)
         return json({ok:true},200,cookie('',0))
       }
-      id=req.headers.has('Authorization')?accounts.identify(req.headers.get('Authorization').match(/^Bearer (.+)$/)?.[1]):
+      id=path!=='/login'&&req.headers.has('Authorization')?accounts.identify(req.headers.get('Authorization').match(/^Bearer (.+)$/)?.[1]):
         db.prepare('SELECT merchant FROM sessions WHERE id=? AND expires>?').get(sid,Date.now())?.merchant
+      if(path==='/login')return id?redirect('/dashboard'):asset('login.html')
       if(path==='/')return redirect(id?'/dashboard':'/login')
       if(path==='/dashboard')return id?asset('dashboard.html'):redirect('/login')
       check(id,401,'Unauthorized')
@@ -131,28 +139,62 @@ export class Gateway extends DurableObject{
       }
       if(post&&path==='/api/wallets/message')return json(accounts.challenge(id,data))
       if(post&&path==='/api/wallets')return json(accounts.add(id,data))
-      const pool=accounts.addresses(id)
+      const wallets=accounts.addresses(id),pool=wallets.filter(a=>a.startsWith('kaspa:'))
+      const bscRows=emailAccount?()=>bsc.list(id).map(publicBsc):null
       if(!post&&path==='/api/methods')return json({emailAccount,shop:accounts.name(id),kaspa:true,stable:false,checkout:'https://'+pay,
-        nextAddress:pool.find(a=>!db.prepare('SELECT 1 FROM kas_invoices WHERE recipient=?').get(a))||null})
-      if(!post&&/^\/api\/report(?:\/|$)/.test(path))return json(merchantReport({db,kas,kaspa:pool,merchant:true})(path+search))
+        bsc:emailAccount,bscAddress:emailAccount?wallets.findLast(a=>a.startsWith('0x'))||null:null,
+        nextAddress:emailAccount?(pool.at(-1)||null):pool.find(a=>!db.prepare('SELECT 1 FROM kas_invoices WHERE recipient=?').get(a))||null})
+      if(!post&&/^\/api\/report(?:\/|$)/.test(path))return json(merchantReport({db,kas,kaspa:pool,merchant:true,bscRows})(path+search))
       if(path==='/api/invoices'){
-        if(!post)return json(kas.list(100,pool))
+        if(!post){
+          const rows=pool.length?kas.list(100,pool):[]
+          return json(bscRows?rows.concat(bscRows()).sort((a,b)=>b.created-a.created).slice(0,100):rows)
+        }
         const rid=req.headers.get('Idempotency-Key'),{token,units,orderRef=null}=data
         check(rid&&/^[a-zA-Z0-9_-]{8,80}$/.test(rid),400,'Missing idempotency key')
-        check(Object.keys(data).every(k=>['token','units','orderRef'].includes(k))&&token==='KAS'&&typeof units==='string'&&/^[1-9][0-9]{0,11}$/.test(units),400,'Expected KAS and integer units')
+        check(Object.keys(data).every(k=>['token','units','orderRef'].includes(k))&&typeof units==='string',400,'Expected integer units')
         check(orderRef===null||typeof orderRef==='string'&&/^[A-Za-z0-9][A-Za-z0-9._-]{0,47}$/.test(orderRef),400,'Invalid order reference')
-        const row=await kas.create(id+':'+rid,units,orderRef,pool,req.headers.get('X-Expected-Recipient'))
+        const expected=req.headers.get('X-Expected-Recipient')
+        if(emailAccount)check(orderRef,400,'Order reference required')
+        // Check after RPC awaits, inside the synchronous insert transaction.
+        const guard=()=>{
+          const duplicate=db.prepare(`SELECT 1 FROM bsc_invoices WHERE merchant=? AND (requestId=? OR orderRef=?)
+            UNION ALL SELECT 1 FROM kas_orders WHERE requestId=? OR (recipient IN (SELECT recipient FROM wallets WHERE owner=?) AND orderRef=?)
+            UNION ALL SELECT 1 FROM kas_invoices WHERE recipient IN (SELECT recipient FROM wallets WHERE owner=?) AND orderRef=? LIMIT 1`)
+            .get(id,rid,orderRef,id+':'+rid,id,orderRef,id,orderRef)
+          check(!duplicate,409,'Order reference already used')
+        }
+        if(token==='USDT'&&emailAccount){
+          check(/^[1-9][0-9]{0,23}$/.test(units),400,'Invalid USDT units')
+          check(validBscAddress(expected)&&accounts.owner(expected.toLowerCase())===id,409,'Receiving address changed')
+          check(!kas.byRequest(id+':'+rid),409,'Idempotency conflict')
+          return json(publicBsc(await bsc.create(id,rid,units,orderRef,expected,guard)))
+        }
+        check(token==='KAS'&&/^[1-9][0-9]{0,11}$/.test(units),400,'Expected KAS and integer units')
+        check(pool.length,409,'No unused Kaspa addresses')
+        check(!db.prepare('SELECT 1 FROM bsc_invoices WHERE merchant=? AND requestId=?').get(id,rid),409,'Idempotency conflict')
+        if(emailAccount)check(expected===pool.at(-1),409,'Receiving address changed')
+        const row=emailAccount?await kas.createOrder(id+':'+rid,units,orderRef,expected,guard):await kas.create(id+':'+rid,units,orderRef,pool,expected)
         if(!await this.ctx.storage.getAlarm())await this.ctx.storage.setAlarm(Date.now()+20000)
         return json(row)
       }
     }
-    const match=path.match(invoice),row=match&&kas.get(match[1])
-    check(row&&(customer||accounts.owner(row.recipient)===id),404,'Invoice not found')
+    const match=path.match(invoice),row=match&&(kas.get(match[1])||bsc.get(match[1]))
+    const owner=row&&accounts.owner(row.recipient)
+    check(owner&&(customer||owner===id),404,'Invoice not found')
     check(post===!!match[2],405,'Method not allowed')
-    if(post)this.limit(row.id,6)
+    if(post){
+      this.limit(row.id,6)
+      if(row.shared||row.chain==='0x38')check(data.orderRef===row.orderRef,409,'Order reference mismatch')
+    }
+    if(row.chain==='0x38'){
+      check(row.merchant===owner,404,'Invoice not found')
+      const result=post?await bsc.verify(row,data.hash):row
+      return json({...publicBsc(result),shop:accounts.name(owner)})
+    }
     kas.watch(row.id)
     const result=post?await kas.verify(row,data.hash):kas.view(row)
-    return json({...result,shop:accounts.name(accounts.owner(row.recipient))})
+    return json({...result,shop:accounts.name(owner)})
   }
   async alarm(){
     try{await this.kas.sweep()}

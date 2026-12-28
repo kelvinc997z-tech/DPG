@@ -11,6 +11,10 @@ article button{justify-content:center}article input,article form,article label{m
 #addressText{overflow-wrap:anywhere;font-size:14px;user-select:all}
 summary{cursor:pointer;color:var(--green)}details{border-top:1px solid var(--line);padding:18px 0;margin-top:22px}
 #alert{color:var(--amber)}.confirm{display:flex;align-items:flex-start;font-size:14px}.confirm input{width:auto}
+body{--fg:#f5faf8;--card:#1b201f;--line:#39423f;--green:#97e5d0;--muted:#b4c4bf;--amber:#ffc481;min-height:100vh;background:radial-gradient(ellipse at 96% 8%,#204d44,transparent 44%),#151617;color-scheme:dark}
+article{border-radius:24px}article input{background:#131716;color:var(--fg);border-radius:12px}
+article .primary{background:#99e6cf;color:#112521;border-radius:32px}
+.legal-links a{color:var(--muted)}
 </style></head>
 <body><main class="wrap"><article>
 <div class="flex"><img src="/assets/logo.png" width="38" alt="" style="border-radius:12px"><strong>DRACK Pay</strong></div>
@@ -28,7 +32,7 @@ summary{cursor:pointer;color:var(--green)}details{border-top:1px solid var(--lin
 </form>
 <form id="business" method="post" hidden>
 <label>Nama bisnis<input id="shop" autocomplete="organization" minlength="2" maxlength="60" required></label>
-<label>Alamat dompet Kaspa Mainnet<input id="address" autocomplete="off" spellcheck="false" placeholder="kaspa:…" pattern="kaspa:[a-z0-9]{61}" required></label>
+<label>Alamat dompet Kaspa atau BNB Smart Chain (USDT BEP-20)<input id="address" autocomplete="off" spellcheck="false" placeholder="kaspa:… / 0x…" pattern="kaspa:[a-z0-9]{61}|0x[a-fA-F0-9]{40}" required></label>
 <code id="addressText"></code>
 <label class="confirm"><input type="checkbox" required id="confirm">Saya menguasai dompet ini dan sudah memeriksa alamat penerima.</label>
 <button class="primary">Buat akun merchant</button>

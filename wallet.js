@@ -1,11 +1,11 @@
 // Shared by registration and the signed-in merchant's address form.
-function walletForm(box,register,emailAccount){
-  if(emailAccount)return emailWallet(box)
+function walletForm(box,register,emailAccount,bsc=false){
+  if(emailAccount)return emailWallet(box,bsc)
   const tr=(id,en)=>localStorage.language==='en'?en:id
   const path=register?'/api/register':'/api/wallets'
   box.hidden=false
   const summary=document.createElement('summary')
-  summary.textContent=register?tr('Daftar sebagai merchant','Register as a merchant'):tr('Tambah alamat penerima','Add receiving address')
+  summary.textContent=register?tr('Daftar sebagai merchant','Register as a merchant'):tr('Ganti dompet toko','Change store wallet')
   const form=document.createElement('form')
   form.method='post'
   form.autocomplete='off'
@@ -88,9 +88,9 @@ function walletForm(box,register,emailAccount){
   }
 }
 
-function emailWallet(box){
+function emailWallet(box,bsc){
   box.hidden=false
-  const summary=el('summary',{},t('Tambah alamat penerima','Add receiving address'))
+  const summary=el('summary',{},t('Ganti dompet toko','Change store wallet'))
   const form=el('form',{method:'post'})
   const address=el('input',{required:true,pattern:'kaspa:[a-z0-9]{61}',placeholder:'kaspa:…',autocomplete:'off'})
   const code=el('input',{pattern:'[0-9]{6}',inputmode:'numeric',autocomplete:'one-time-code',maxlength:6,required:true,disabled:true})
@@ -98,10 +98,23 @@ function emailWallet(box){
   const send=el('button',{class:'primary'},t('Kirim kode OTP','Send code'))
   const error=el('p',{role:'alert'})
   const note=el('p',{},t('Pastikan alamat ini milik Anda. Periksa kembali alamat di email sebelum memasukkan kode.','Check the address in your email before entering the code.'))
-  form.append(el('label',{},t('Alamat Kaspa Mainnet baru','New Kaspa Mainnet address'),address),note,label,send,error)
+  const title=el('span')
+  form.append(el('label',{},title,address),note,label,send,error)
   box.append(summary,form)
   let challenge
   address.oninput=()=>{challenge=null;label.hidden=code.disabled=true;code.value='';send.textContent=t('Kirim kode OTP','Send code')}
+  let active
+  function update(token){
+    if(active===token)return
+    active=token
+    const bep20=bsc&&token==='USDT'
+    title.textContent=bep20?t('Alamat BNB Smart Chain baru (BEP-20)','New BNB Smart Chain address (BEP-20)'):t('Alamat Kaspa Mainnet baru','New Kaspa Mainnet address')
+    address.pattern=bep20?'0x[a-fA-F0-9]{40}':'kaspa:[a-z0-9]{61}'
+    address.placeholder=bep20?'0x…':'kaspa:…'
+    address.value=error.textContent=''
+    address.oninput()
+  }
+  update('KAS')
   form.onsubmit=run(async()=>{
     if(!challenge){
       const target=address.value
@@ -116,4 +129,5 @@ function emailWallet(box){
       location.reload()
     }
   },error)
+  return update
 }

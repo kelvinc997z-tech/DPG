@@ -1,4 +1,5 @@
 import {createHmac,randomBytes,timingSafeEqual} from 'node:crypto'
+import {validBscAddress} from '../bsc.js'
 import {validKaspa} from '../kaspa.js'
 
 function check(ok,status,message){
@@ -20,7 +21,8 @@ export function emailAuth(db,secret,env,send=fetch,now=Date.now){
   const emailFor=id=>get('SELECT email FROM identities WHERE merchant=?',id)?.email
   function target(id,address){
     if(!id)return 'access'
-    check(typeof address==='string'&&validKaspa(address),400,'Invalid Kaspa mainnet address')
+    if(typeof address==='string'&&address.startsWith('0x'))check(validBscAddress(address),400,'Invalid BSC address')
+    else check(typeof address==='string'&&validKaspa(address),400,'Invalid Kaspa mainnet address')
     return 'wallet:'+id+':'+address
   }
   async function request(data,id,limit){
@@ -35,7 +37,7 @@ export function emailAuth(db,secret,env,send=fetch,now=Date.now){
     run('DELETE FROM challenges WHERE expires<=?',now())
     run('DELETE FROM enrollments WHERE expires<=?',now())
     run('INSERT OR REPLACE INTO challenges VALUES(?,?,?,?,?,5)',challenge,email,scope,mac(challenge+code),now()+300000)
-    const purpose=id?'menambahkan alamat Kaspa berikut ke akun Anda\n'+data.address:'masuk atau mendaftar di DRACK Pay'
+    const purpose=id?'menambahkan alamat dompet berikut ke akun Anda\n'+data.address:'masuk atau mendaftar di DRACK Pay'
     try{
       const result=await send('https://api.resend.com/emails',{method:'POST',redirect:'manual',signal:AbortSignal.timeout(10000),
         headers:{Authorization:'Bearer '+env.RESEND_API_KEY,'Content-Type':'application/json','Idempotency-Key':challenge},

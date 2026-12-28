@@ -1,5 +1,5 @@
 <!doctype html><html lang="id"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>DRACK Pay · Gateway</title><link rel="stylesheet" href="/style.css">
+<title>DRACK Pay · Checkout</title><link rel="icon" href="/assets/logo.png"><link rel="stylesheet" href="/style.css">
 <style>
 .wrap{max-width:800px}article{margin:18px 0}a{color:inherit}input{min-width:0;width:100%}
 code{overflow-wrap:anywhere;white-space:pre-line;display:block;margin:8px 0 18px}#msg{color:var(--amber);overflow-wrap:anywhere}
@@ -11,8 +11,26 @@ h1{margin:32px 0 6px}h2{overflow-wrap:anywhere}header strong{white-space:nowrap}
 .real{padding:16px;border:2px solid #a12b15;background:#fff0e5;color:#832710;border-radius:16px;font-weight:750}
 #progress{white-space:pre-line}#progress:empty{display:none}
 @media(max-width:500px){header span{font-size:12px}.wrap{width:94%}}
+
+body{background:#f5f7f7;color:#171d1d;line-height:1.5}
+header{background:#131818;color:white}
+header button{border-color:#ffffff42}
+header>.flex{height:70px}
+.wrap{max-width:624px}
+#detail{background:white;border:1px solid #dee6e4;border-radius:20px;padding:clamp(16px,4vw,30px)}
+#amount{font-size:clamp(24px,5vw,34px)}
+#network{margin-top:4px;color:#546460}
+#status{font-size:14px;border-radius:16px;background:#eef4f3;padding:4px 12px}
+#status.paid{color:#116047;background:#ddf8ec}
+#proof{font-size:13px;color:#57625f}
+code{font-size:14px;line-height:1.45;color:#101b17}
+.real{font-size:14px;border:0;background:#fff0d8;color:#683b09;border-radius:10px;font-weight:550}
+#verifyButton{background:#14342f;color:white;min-height:48px}
+button:disabled{opacity:.6}
+.legal-links{justify-content:center}
+@media(max-width:520px){header strong{font-size:17px;gap:6px!important}header img{width:28px}header button{padding:8px 12px}header>.flex{gap:6px}#mode{text-align:center}h1{font-size:28px;margin-top:20px}footer{padding:16px 0}}
 </style>
-<header><div class="wrap flex"><strong class="flex"><img width="38" style="border-radius:12px" src="/assets/logo.png">DRACK Pay</strong><span id="mode">Testnet</span><button id="language">EN</button></div></header>
+<header><div class="wrap flex"><strong class="flex"><img width="38" style="border-radius:12px" alt="" src="/assets/logo.png">DRACK Pay</strong><span id="mode"></span><button id="language">EN</button></div></header>
 <main class="wrap">
 <h1 id="title"></h1><p role="alert" id="notice"></p>
 <article hidden id="merchant"><div class="flex"><h2 id="new"></h2><button id="logout"></button></div>
@@ -21,14 +39,14 @@ h1{margin:32px 0 6px}h2{overflow-wrap:anywhere}header strong{white-space:nowrap}
 <button class="primary" id="submit"></button></form>
 <div class="flex tools"><h2 id="history"></h2><button id="refresh">↻</button></div><div id="items"></div></article>
 <article hidden id="detail">
-<div class="flex"><h2 id="amount"></h2><b id="status"></b></div>
-<p id="network"></p><p id="difference" role="status" hidden class="real"></p><p id="invoiceWarning" role="alert" hidden class="real"></p><div id="proof"></div>
-<div class="actions"><a id="link" target="_blank" rel="noopener">Checkout ↗</a><button id="copy"></button><button id="copyRecipient" hidden></button></div>
+<div class="flex"><h2 id="amount"></h2><b id="status" role="status"></b></div>
+<p id="network"></p><p id="difference" role="status" hidden class="real"></p><div id="proof"></div>
+<div class="actions"><a id="link" target="_blank" rel="noopener">Checkout ↗</a><button id="copy"></button><button id="copyRecipient" hidden></button><button id="copyAmount" hidden></button></div>
 <p id="linkNote" hidden></p>
 <p id="instructions"></p>
 <div class="actions"><button id="register" class="primary" hidden></button><button id="pay" class="primary" hidden></button></div>
 <p id="progress" role="status"></p>
-<form id="verify"><input aria-label="Tx hash" placeholder="0x… Tx hash" required pattern="0x[a-fA-F0-9]{64}"><button id="verifyButton"></button></form>
+<form id="verify"><label><span id="hashLabel"></span><input aria-label="Tx hash" placeholder="0x… Tx hash" required pattern="0x[a-fA-F0-9]{64}"></label><button id="verifyButton"></button></form>
 </article>
 <p role="status" id="msg"></p><footer><a id="demo" href="/demo"></a><div class="legal-links" style="display:flex;gap:8px 16px;flex-wrap:wrap;font-size:13px"><a href="https://drackpay.online/terms" data-en="Terms">Syarat dan Ketentuan</a><a href="https://drackpay.online/privacy" data-en="Privacy">Privasi</a><a href="https://drackpay.online/refunds" data-en="Risks and refunds">Risiko dan Pengembalian Dana</a></div></footer>
 </main><script src="/gateway.js"></script></html>

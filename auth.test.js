@@ -54,7 +54,7 @@ test('Dashboard access requires a merchant session', async t => {
     const cookie = session.split(';')[0]
     assert.ok(!cookie.includes(key))
     assert.match(session,/SameSite=Strict/i)
-    assert.match(session,/Max-Age=1800/)
+    assert.match(session,/Max-Age=43200/)
     assert.equal((await request("/api/logout",{cookie,body:{},from:"https://example.invalid"})).status,403)
     for (const path of pages) {
       const res = await request(path, {cookie})
@@ -81,7 +81,10 @@ test('Expired sessions and repeated failed logins are rejected',async t=>{
   const response=await login(key)
   const cookie=response.headers.get('set-cookie').split(';')[0]
   const now=Date.now()
-  t.mock.method(Date,'now',()=>now+1801000)
+  let elapsed=11*3600000
+  t.mock.method(Date,'now',()=>now+elapsed)
+  assert.equal((await fetch(origin+'/api/invoices',{headers:{cookie}})).status,200)
+  elapsed=12*3600000+1000
   assert.equal((await fetch(origin+'/api/invoices',{headers:{cookie}})).status,401)
   for(let i=0;i<5;i++)assert.equal((await login('bad')).status,401)
   assert.equal((await login(key)).status,429)

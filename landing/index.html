@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>DRACK Pay · Terima pembayaran kripto</title>
-<meta name="description" content="Terima KAS langsung di dompet Anda. Buat tautan pembayaran dan pantau status transaksi di dasbor merchant.">
+<meta name="description" content="Terima KAS dan USDT langsung di dompet Anda. Buat tautan pembayaran dan pantau status transaksi di dasbor merchant.">
 <meta name="color-scheme" content="light dark">
 <link rel="icon" href="logo-96.png">
 <link rel="preload" href="Onest-var.woff2" as="font" type="font/woff2" crossorigin>
@@ -35,7 +35,7 @@
 </header>
 <div class="wrap hero">
   <h1 data-en="Accept crypto payments by link">Terima pembayaran kripto lewat tautan</h1>
-  <p data-en="Customers send KAS directly to your wallet. Track each payment in your dashboard.">Pelanggan mengirim KAS langsung ke dompet Anda. Pantau setiap pembayaran di dasbor.</p>
+  <p data-en="Customers send KAS or USDT directly to your wallet. Track each payment in your dashboard.">Pelanggan mengirim KAS atau USDT langsung ke dompet Anda. Pantau setiap pembayaran di dasbor.</p>
   <div class="links">
     <a class="pill" id="start" href="https://merchant.drackpay.online/login#register" data-en="Create account">Buat akun</a>
     <a class="pill alt" href="#dana" data-en="How it works">Cara kerja</a>
@@ -47,9 +47,9 @@
 <section class="wrap" id="dana">
   <h2 data-en="From invoice to confirmation">Dari tagihan hingga konfirmasi</h2>
   <div class="steps">
-    <article><svg viewBox="0 0 24 24"><path d="M10 13a5 5 0 0 0 7 0l4-4a5 5 0 0 0-7-7l-3 3M14 11a5 5 0 0 0-7 0l-4 4a5 5 0 0 0 7 7l3-3"/></svg><h3 data-en="Create a payment link">Buat tautan pembayaran</h3><p data-en="Enter the amount in KAS and use a new receiving address for each invoice.">Masukkan jumlah KAS dan gunakan alamat penerima baru untuk setiap tagihan.</p></article>
-    <article><svg viewBox="0 0 24 24"><path d="M20 8H5a3 3 0 0 1 0-6h13v6M2 5v13q0 3 3 3h15V8M21 12h-5a2 2 0 0 0 0 4h5Z"/></svg><h3 data-en="Share the link">Kirim tautan</h3><p data-en="Customers can open the link and pay from their Kaspa wallet without a DRACK Pay account.">Pelanggan bisa membuka tautan dan membayar dari dompet Kaspa tanpa akun DRACK Pay.</p></article>
-    <article><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="m7 12 3 3 7-7"/></svg><h3 data-en="Track payment status">Pantau pembayaran</h3><p data-en="DRACK Pay checks the amount and recipient on Kaspa Mainnet. You can track confirmations in your dashboard.">DRACK Pay memeriksa jumlah dan alamat penerima di Kaspa Mainnet. Lihat jumlah konfirmasi di dasbor.</p></article>
+    <article><svg viewBox="0 0 24 24"><path d="M10 13a5 5 0 0 0 7 0l4-4a5 5 0 0 0-7-7l-3 3M14 11a5 5 0 0 0-7 0l-4 4a5 5 0 0 0 7 7l3-3"/></svg><h3 data-en="Create a payment link">Buat tautan pembayaran</h3><p data-en="Enter an order number, choose KAS or USDT and set the amount.">Masukkan nomor pesanan, pilih KAS atau USDT, lalu tentukan nominal.</p></article>
+    <article><svg viewBox="0 0 24 24"><path d="M20 8H5a3 3 0 0 1 0-6h13v6M2 5v13q0 3 3 3h15V8M21 12h-5a2 2 0 0 0 0 4h5Z"/></svg><h3 data-en="Share the link">Kirim tautan</h3><p data-en="Customers pay from their wallet and enter the transaction ID at checkout.">Pelanggan membayar dari dompet mereka dan memasukkan TX ID di checkout.</p></article>
+    <article><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="m7 12 3 3 7-7"/></svg><h3 data-en="Track payment status">Pantau pembayaran</h3><p data-en="DRACK Pay checks the amount and recipient on the blockchain. Track each payment in your dashboard.">DRACK Pay memeriksa nominal dan alamat penerima di blockchain. Pantau statusnya di dasbor.</p></article>
   </div>
 </section>
 <section class="wrap" id="status" aria-labelledby="status-title">
@@ -58,19 +58,25 @@
 
   </div>
   <table role="table" class="ledger">
-    <caption class="sr" data-en="Supported payment method">Metode pembayaran yang tersedia</caption>
+    <caption class="sr" data-en="Payment methods">Metode pembayaran</caption>
     <thead role="rowgroup"><tr role="row">
       <th role="columnheader" scope="col" data-en="Asset">Aset</th>
       <th role="columnheader" scope="col" data-en="Network">Jaringan</th>
       <th role="columnheader" scope="col" data-en="Network fee">Biaya jaringan</th>
-      <th role="columnheader" scope="col" data-en="Destination">Tujuan dana</th>
+      <th role="columnheader" scope="col" data-en="Status">Status</th>
     </tr></thead>
     <tbody role="rowgroup">
       <tr role="row">
         <th role="rowheader" scope="row">Kaspa (KAS)</th>
         <td role="cell" data-th="Jaringan" data-en-th="Network">Kaspa Mainnet</td>
-        <td role="cell" data-th="Biaya jaringan" data-en-th="Network fee" data-en="Paid by sender">Dibayar pengirim</td>
-        <td role="cell" data-th="Tujuan dana" data-en-th="Destination" data-en="Merchant’s wallet">Dompet merchant</td>
+        <td role="cell" data-th="Biaya jaringan" data-en-th="Network fee" >KAS</td>
+        <td role="cell" data-th="Status" data-en-th="Status" data-en="Available">Tersedia</td>
+      </tr>
+      <tr role="row">
+        <th role="rowheader" scope="row">USDT (Binance-Peg BSC-USD)</th>
+        <td role="cell" data-th="Jaringan" data-en-th="Network">BNB Smart Chain (BEP-20)</td>
+        <td role="cell" data-th="Biaya jaringan" data-en-th="Network fee">BNB</td>
+        <td role="cell" data-th="Status" data-en-th="Status" data-en="Available">Tersedia</td>
       </tr>
     </tbody>
   </table>
@@ -80,9 +86,9 @@
   <h2 id="risk-title" data-en="Risks and limitations">Risiko dan batasan</h2>
   <dl class="risks">
     <div><dt data-en="Transfers cannot be reversed">Transfer tidak dapat dibatalkan</dt>
-      <dd data-en="Check the network, address and amount before sending KAS on Kaspa Mainnet.">Periksa jaringan, alamat, dan jumlah KAS sebelum mengirim dana di Kaspa Mainnet.</dd></div>
+      <dd data-en="Check the network, address and amount before sending funds.">Periksa jaringan, alamat, dan nominal sebelum mengirim dana.</dd></div>
     <div><dt data-en="Confirmations are not a guarantee">Konfirmasi bukan jaminan</dt>
-      <dd data-en="DRACK Pay waits for 1,200 confirmations and relies on a single third-party provider for transaction data.">DRACK Pay menunggu 1.200 konfirmasi dan mengandalkan satu penyedia data transaksi eksternal.</dd></div>
+      <dd data-en="DRACK Pay requires 1,200 confirmations for KAS and 15 for USDT. Network data can be delayed.">DRACK Pay menunggu 1.200 konfirmasi untuk KAS dan 15 untuk USDT. Data jaringan bisa terlambat.</dd></div>
     <div><dt data-en="The software has not been audited">Perangkat lunak belum diaudit</dt>
       <dd data-en="Verify each payment independently before handing over goods.">Periksa sendiri setiap pembayaran sebelum menyerahkan barang.</dd></div>
     <div><dt data-en="Payments within Indonesia">Pembayaran domestik di Indonesia</dt>
@@ -93,10 +99,11 @@
 <section class="wrap split" id="faq" aria-labelledby="faq-title">
   <h2 id="faq-title" data-en="Frequently asked questions">Pertanyaan umum</h2>
   <div>
-    <details><summary data-en="How do I register?">Bagaimana cara mendaftar?</summary><p data-en="Select “Create account” and enter the code we send to your email. Then enter your business name and Kaspa Mainnet wallet address.">Pilih “Buat akun” dan masukkan kode yang kami kirim ke email Anda. Lalu, masukkan nama bisnis dan alamat dompet Kaspa Mainnet.</p></details>
+    <details><summary data-en="How do I register?">Bagaimana cara mendaftar?</summary><p data-en="Select “Create account” and enter the code we send to your email. Then enter your business name and Kaspa or BNB Smart Chain wallet address.">Pilih “Buat akun” dan masukkan kode yang kami kirim ke email Anda. Lalu, masukkan nama bisnis dan alamat dompet Kaspa atau BNB Smart Chain.</p></details>
     <details><summary data-en="What if I send the wrong amount or use the wrong address?">Bagaimana jika saya salah memasukkan jumlah atau alamat?</summary><p data-en="If you send too little, the invoice remains unpaid. If you send too much or use the wrong address, contact the recipient directly.">Tagihan belum lunas jika jumlah yang Anda kirim kurang. Jika Anda mengirim terlalu banyak atau salah alamat, hubungi penerima dana.</p></details>
     <details><summary data-en="Can I pay with USDT or USDC on Kaspa?">Bisakah saya membayar dengan USDT atau USDC di jaringan Kaspa?</summary><p data-en="No. DRACK Pay only accepts KAS on Kaspa Mainnet. Do not send other assets to a Kaspa address.">Tidak. DRACK Pay hanya menerima KAS di Kaspa Mainnet. Jangan kirim aset lain ke alamat Kaspa.</p></details>
-    <details><summary data-en="Who pays the network fee?">Siapa yang membayar biaya jaringan?</summary><p data-en="The sender pays the network fee in KAS.">Pengirim membayar biaya jaringan dalam KAS.</p></details>
+    <details><summary data-en="How do I pay with USDT?">Bagaimana cara membayar dengan USDT?</summary><p data-en="Send the exact amount of Binance-Peg BSC-USD (BEP-20) from your own wallet on BNB Smart Chain. Paste the transaction hash at checkout. Avoid exchange withdrawals and other networks.">Kirim Binance-Peg BSC-USD (BEP-20) sesuai nominal tagihan dari dompet pribadi di BNB Smart Chain. Masukkan hash transaksi di checkout. Hindari penarikan dari bursa dan jaringan lain.</p></details>
+    <details><summary data-en="Who pays the network fee?">Siapa yang membayar biaya jaringan?</summary><p data-en="Senders pay fees in KAS on Kaspa or BNB on BNB Smart Chain.">Pengirim membayar biaya jaringan dengan KAS di Kaspa atau BNB di BNB Smart Chain.</p></details>
   </div>
 </section>
 </main>
