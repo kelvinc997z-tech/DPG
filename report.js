@@ -95,23 +95,23 @@ export function payments(rows,params,now=Date.now()){
   return search(entries,params,now,r=>r.id+':'+r.tx)
 }
 
-export function merchantReport({db,chain,address,contract,kas,kaspa}){
+export function merchantReport({db,chain,address,contract,kas,kaspa,owner=()=>null,merchant=false}){
   const assets=[
     ...(kaspa.length?[{token:'KAS',chain:'kaspa-mainnet',real:true}]:[]),
     ...(contract?['USDT','USDC'].map(token=>({token,chain,real:false})):[])
   ]
   function invoices(){
-    const rows=db.prepare(`SELECT *,EXISTS(SELECT 1 FROM stable_candidates WHERE invoice=id) AS submitted
+    const rows=merchant?[]:db.prepare(`SELECT *,EXISTS(SELECT 1 FROM stable_candidates WHERE invoice=id) AS submitted
       FROM stable_invoices WHERE chain=? AND recipient=? AND contract=?`).all(chain,address,contract)
       .map(({requestId,submitted,...row})=>({...row,status:row.paidAt?'paid':submitted?'confirming':'pending'}))
     // -1 is SQLite's "no limit": totals must cover every invoice, not the latest 100.
-    return rows.concat(kas.list(-1)).sort((a,b)=>b.created-a.created||(a.id<b.id?1:-1))
+    return rows.concat(kas.list(-1,kaspa)).sort((a,b)=>b.created-a.created||(a.id<b.id?1:-1))
   }
   function kaspaAddresses(){
     const used=db.prepare('SELECT recipient FROM kas_invoices').all().map(r=>r.recipient)
     return {total:kaspa.length,free:kaspa.filter(a=>!used.includes(a)).length,
       // Invoices on addresses no longer in KASPA_ADDRESSES are left out of every figure; say how many.
-      retired:used.filter(a=>!kaspa.includes(a)).length}
+      retired:merchant?0:used.filter(a=>!owner(a)&&!kaspa.includes(a)).length}
   }
   return path=>{
     const {pathname,searchParams:params}=new URL(path,'http://localhost')

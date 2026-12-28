@@ -1,8 +1,9 @@
 import {randomBytes,timingSafeEqual} from 'node:crypto'
 
-export function sessions(key,check,json){
+export function sessions(key,check,json,accounts,merchantOrigin){
   const active=new Map(), attempts=new Map()
   const ttl=1800
+  const identify=value=>valid(value)?"legacy":accounts.identify(value)
   const valid=value=>{
     const given=Buffer.from(typeof value==='string'?value:'')
     const expected=Buffer.from(key)
@@ -10,12 +11,12 @@ export function sessions(key,check,json){
   }
   function inspect(req,res){
     const host=req.headers.host
-    const secure=!!req.socket.encrypted
-    // Only serve this development gateway on loopback. Never trust forwarded headers.
-    check(/^(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$/.test(host),403,'Invalid host')
+    const secure=!!merchantOrigin||!!req.socket.encrypted
+    // Require the configured TLS proxy host or a local loopback host. Never trust forwarded headers.
+    check(merchantOrigin?host===new URL(merchantOrigin).host:/^(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$/.test(host),403,'Invalid host')
     const origin=(secure?'https://':'http://')+host
     const id=req.headers.cookie?.match(/(?:^|;\s*)drack_sid=([a-f0-9]{64})(?:;|$)/)?.[1]
-    const authenticated=(active.get(id)||0)>Date.now()
+    const entry=active.get(id),authenticated=entry?.end>Date.now()
     const sameOrigin=req.headers.origin===origin
     if(req.headers.origin&&req.method==='POST')check(sameOrigin,403,'Invalid origin')
     function cookie(value,seconds){
@@ -26,10 +27,13 @@ export function sessions(key,check,json){
       authorize(){
         if(req.headers.authorization){
           const token=req.headers.authorization.match(/^Bearer (.+)$/)?.[1]
-          check(valid(token),401,'Unauthorized')
+          const merchant=identify(token)
+          check(merchant,401,'Unauthorized')
+          return merchant
         }else{
           check(authenticated,401,'Unauthorized')
           if(req.method!=='GET')check(sameOrigin,403,'Invalid origin')
+          return entry.merchant
         }
       },
       async handle(){
@@ -40,18 +44,21 @@ export function sessions(key,check,json){
           cookie('',0)
           return {ok:true}
         }
-        const peer=req.socket.remoteAddress
+        const peer=req.socket.remoteAddress+req.url
         const now=Date.now()
         const recent=(attempts.get(peer)||[]).filter(at=>now-at<60000)
         check(recent.length<5,429,'Try again in one minute')
         attempts.set(peer,[...recent,now])
         const data=await json(req)
-        check(valid(data.key),401,'Unauthorized')
+        if(req.url==='/api/register/message')return accounts.challenge(null,data)
+        if(req.url==='/api/register')return accounts.register(data)
+        const merchant=identify(data.key)
+        check(merchant,401,'Unauthorized')
         attempts.delete(peer)
         active.delete(id)
-        for(const [token,end] of active)if(end<=Date.now())active.delete(token)
+        for(const [token,{end}] of active)if(end<=Date.now())active.delete(token)
         const token=randomBytes(32).toString('hex')
-        active.set(token,Date.now()+ttl*1000)
+        active.set(token,{merchant,end:Date.now()+ttl*1000})
         cookie(token,ttl)
         return {ok:true}
       }

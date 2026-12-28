@@ -118,3 +118,46 @@ test('Public verification reports payments, refuses other origins and is rate li
   assert.equal(codes.at(-1),429)
   assert.equal((await open('/api/invoices/'+invoice.id)).status,200,'reading the invoice still works')
 })
+
+import {PrivateKey,signMessage} from 'kaspa-wasm'
+test('Signed KAS registration isolates shops, addresses, checkout and credentials',async t=>{
+  kaspaApi(t)
+  const host='merchant.example.test',from='https://'+host
+  const {local,open}=await start(t,{publicUrl:origin,registration:true,merchantUrl:from,kaspa:[]})
+  const send=(path,body,token)=>local('/api/'+path,{host,method:body?'POST':'GET',
+    headers:{origin:from,'content-type':'application/json','idempotency-key':'same-order',...(token?{authorization:'Bearer '+token}:{})},
+    body:JSON.stringify(body)})
+  async function proof(n,name,token){
+    const privateKey=new PrivateKey(n.repeat(64)),publicKey=privateKey.toKeypair().publicKey
+    const address=new PublicKey(publicKey).toAddress(0).toString()
+    const {json:{message,expires}}=await send(token?'wallets/message':'register/message',{name,address},token)
+    return {name,address,publicKey,expires,signature:signMessage({message,privateKey})}
+  }
+  const first=await proof('1','Toko A'),second=await proof('2','Toko B')
+  assert.equal((await send('register',{...first,name:'Other'})).status,400)
+  assert.equal((await send('register',{...first,signature:second.signature})).status,400)
+  const a=(await send('register',first)).json.key,b=(await send('register',second)).json.key
+  assert.match(a,/^dp_/)
+  assert.equal((await send('register',first)).status,409)
+  const login=await send('login',{key:a})
+  assert.match(login.headers['set-cookie'][0],/Secure/)
+  const cookie=login.headers['set-cookie'][0].split(';')[0]
+  assert.equal((await local('/api/methods',{host,headers:{cookie}})).json.shop,'Toko A')
+  const order={token:'KAS',units:'123'}
+  const invoice=(await send('invoices',order,a)).json
+  assert.equal(invoice.recipient,first.address)
+  assert.equal((await send('invoices',order,b)).json.recipient,second.address)
+  assert.equal((await send('report',undefined,a)).json.invoices,1)
+  assert.equal((await send('report',undefined,key)).json.invoices,0)
+  assert.equal((await send('invoices/'+invoice.id,undefined,b)).status,404)
+  assert.equal((await send('invoices',{...order,token:'USDC'},a)).status,403)
+  const seen=await open('/api/invoices/'+invoice.id)
+  assert.equal(seen.json.shop,'Toko A')
+  assert.equal(seen.json.recipient,first.address)
+  assert.ok(!seen.text.includes(a)&&!seen.text.includes(first.signature))
+  assert.equal((await open('/api/register')).status,404)
+  const next=await proof('3',undefined,a)
+  assert.equal((await send('wallets',next,b)).status,400)
+  assert.equal((await send('wallets',next,a)).status,200)
+  assert.equal((await send('methods',undefined,a)).json.nextAddress,next.address)
+})

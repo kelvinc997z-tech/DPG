@@ -12,7 +12,7 @@ export const CONFIRMATIONS=1200
 // api.kaspa.org charges a listing by its page size against a shared allowance, so
 // ask for little first. A single-use address rarely needs a second page.
 const PAGES=[20,100,200,200]
-function validate(address){
+export function validKaspa(address){
   try{
     if(!/^kaspa:[a-z0-9]{60,65}$/.test(address))return false
     const parsed=new Address(address)
@@ -68,9 +68,9 @@ function incoming(txs,address){
     .filter(p=>p.amount>0n)
 }
 
-export function kaspaStore(db,addresses){
+export function kaspaStore(db,addresses,owner=()=>null){
   const {mainnet,score,history,busy}=indexer()
-  requireValue(addresses.every(validate)&&new Set(addresses).size===addresses.length,500,'Invalid or duplicate Kaspa mainnet address')
+  requireValue(addresses.every(validKaspa)&&new Set(addresses).size===addresses.length,500,'Invalid or duplicate Kaspa mainnet address')
   db.exec(`CREATE TABLE IF NOT EXISTS kas_invoices(
     id TEXT PRIMARY KEY, requestId TEXT UNIQUE NOT NULL, recipient TEXT UNIQUE NOT NULL,
     units TEXT NOT NULL, created INTEGER NOT NULL, startScore INTEGER NOT NULL,
@@ -106,22 +106,23 @@ export function kaspaStore(db,addresses){
   }
   function get(id){
     const row=db.prepare('SELECT * FROM kas_invoices WHERE id=?').get(id)
-    return row&&addresses.includes(row.recipient)?row:null
+    return row&&(addresses.includes(row.recipient)||owner(row.recipient))?row:null
   }
   const byRequest=key=>db.prepare('SELECT * FROM kas_invoices WHERE requestId=?').get(key)
-  async function create(requestId,units,orderRef=null){
-    requireValue(addresses.length,503,'KAS mainnet disabled')
+  async function create(requestId,units,orderRef=null,pool=addresses,expected){
+    requireValue(pool.length,503,'KAS mainnet disabled')
     const start=byRequest(requestId)?null:await score()
     db.exec('BEGIN IMMEDIATE')
     try{
       if(!byRequest(requestId)){
-        const recipient=addresses.find(a=>!db.prepare('SELECT 1 FROM kas_invoices WHERE recipient=?').get(a))
+        const recipient=pool.find(a=>!db.prepare('SELECT 1 FROM kas_invoices WHERE recipient=?').get(a))
         requireValue(recipient,409,'No unused Kaspa addresses')
+        requireValue(!expected||expected===recipient,409,'Receiving address changed')
         db.prepare('INSERT INTO kas_invoices(id,requestId,recipient,units,created,startScore,orderRef) VALUES(?,?,?,?,?,?,?)')
           .run('0x'+randomBytes(32).toString('hex'),requestId,recipient,units,Date.now(),start,orderRef)
       }
       const row=byRequest(requestId)
-      requireValue(row.units===units&&row.orderRef===orderRef&&addresses.includes(row.recipient),409,'Idempotency conflict')
+      requireValue(row.units===units&&row.orderRef===orderRef&&pool.includes(row.recipient),409,'Idempotency conflict')
       db.exec('COMMIT')
       return view(row)
     }catch(error){db.exec('ROLLBACK');throw error}
@@ -193,7 +194,7 @@ export function kaspaStore(db,addresses){
     if(busy())return
     for(const [id,at] of watched)if(now-at>=600000)watched.delete(id)
     const rows=db.prepare('SELECT * FROM kas_invoices ORDER BY COALESCE(checkedAt,0)').all()
-      .filter(row=>addresses.includes(row.recipient)&&due(row,now)).slice(0,limit)
+      .filter(row=>(addresses.includes(row.recipient)||owner(row.recipient))&&due(row,now)).slice(0,limit)
     if(!rows.length)return
     const tip=await score()
     for(const row of rows){
@@ -203,6 +204,7 @@ export function kaspaStore(db,addresses){
     }
   }
   return {create,verify,view,get,byRequest,watch,sweep,
-    list:(limit=100)=>db.prepare('SELECT * FROM kas_invoices ORDER BY created DESC LIMIT ?').all(limit)
-      .filter(row=>addresses.includes(row.recipient)).map(view)}
+    list:(limit=100,pool=addresses)=>db.prepare(`SELECT * FROM kas_invoices
+      WHERE recipient IN (SELECT value FROM json_each(?)) ORDER BY created DESC LIMIT ?`)
+      .all(JSON.stringify(pool),limit).map(view)}
 }

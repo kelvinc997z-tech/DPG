@@ -1,3 +1,4 @@
+import {merchants} from './merchants.js'
 import {kaspaStore} from './kaspa.js'
 import {calldata,hasProof,validateDeployment,stable} from './stable.js'
 import {checkoutGuard,sessions} from './sessions.js'
@@ -39,10 +40,12 @@ function publicOrigin(value,chain){
   check(origin&&chain!==LOCAL,500,'Set PUBLIC_URL to an https:// origin, not used with Anvil')
   return origin
 }
-export function gateway({url,key,address,chain=SEPOLIA,file='gateway.sqlite',localPayer,contract='',tokens={},kaspa=[],publicUrl=''}){
-  const checkoutOrigin=publicOrigin(publicUrl,chain)
+export function gateway({url,key,address,chain=SEPOLIA,file='gateway.sqlite',localPayer,contract='',tokens={},kaspa=[],publicUrl='',merchantUrl='',registration=false}){
+  const checkoutOrigin=publicOrigin(publicUrl,chain),merchantOrigin=publicOrigin(merchantUrl,chain)
+  check(!merchantOrigin||(checkoutOrigin&&merchantOrigin!==checkoutOrigin),500,'Use separate merchant and checkout origins')
+  check(!registration||(chain===SEPOLIA&&file!==':memory:'),500,'Registration requires persistent Kaspa storage')
   check(typeof key==='string'&&key.length>=32,500,'Set MERCHANT_KEY (32+ characters)')
-  const kasOnly=kaspa.length&&!contract&&!url&&!address
+  const kasOnly=(registration||merchantOrigin||kaspa.length)&&!contract&&!url&&!address
   if(!kasOnly)check(/^0x[a-fA-F0-9]{40}$/.test(address)&&BigInt(address)>0n,500,'Set RECEIVER')
   if(!kasOnly)check(chain===LOCAL?new URL(url).hostname==='127.0.0.1':chain===SEPOLIA&&new URL(url).protocol==='https:',500,'Invalid network')
   if(kaspa.length)check(file!==':memory:'&&chain===SEPOLIA,500,'Use persistent storage for KAS')
@@ -62,8 +65,8 @@ export function gateway({url,key,address,chain=SEPOLIA,file='gateway.sqlite',loc
     invoice TEXT NOT NULL, hash TEXT PRIMARY KEY, added INTEGER NOT NULL)`)
   if(!db.prepare('PRAGMA table_info(stable_invoices)').all().some(c=>c.name==='orderRef'))
     db.exec('ALTER TABLE stable_invoices ADD COLUMN orderRef TEXT')
-  const kas=kaspaStore(db,kaspa)
-  const report=merchantReport({db,chain,address,contract,kas,kaspa})
+  const accounts=merchants(db,kaspa,check)
+  const kas=kaspaStore(db,kaspa,accounts.owner)
   const call=(m,...args)=>rpc(url,m,args)
   const network=async()=>check(await call('eth_chainId')===chain,503,'Wrong RPC network')
   const get=id=>db.prepare('SELECT * FROM stable_invoices WHERE id=? AND chain=? AND recipient=? AND contract=?').get(id,chain,address,contract)
@@ -112,28 +115,43 @@ export function gateway({url,key,address,chain=SEPOLIA,file='gateway.sqlite',loc
     return hash
   }
   const busy=new Set()
-  const inspect=sessions(key,check,json)
+  const inspect=sessions(key,check,json,accounts,merchantOrigin)
   const invoicePath=/^\/api\/invoices\/(0x[a-f0-9]{64})(?:\/(verify|local-pay))?$/
   async function api(req,session){
     const path=req.url
     const match=path.match(invoicePath)
     if(path==='/api/login'||path==='/api/logout')return session.handle()
-    if(!match||match[2]==='local-pay')session.authorize()
-    if(req.method==='GET'&&/^\/api\/report[/?]/.test(path+'?'))return report(path)
-    if(path==='/api/methods')return {kaspa:kaspa.length>0,stable:!!contract,checkout:checkoutOrigin||null}
+    if(path==='/api/registration'&&req.method==='GET')return {enabled:registration}
+    if(registration&&['/api/register','/api/register/message'].includes(path))return session.handle()
+    const localCheckout=!checkoutOrigin&&!session.authenticated&&!req.headers.authorization
+    const customer=match&&match[2]!=='local-pay'&&(session.public||localCheckout)
+    const merchant=customer?null:session.authorize()
+    const legacy=merchant==='legacy'
+    const pool=merchant?accounts.addresses(merchant):[]
+    if(path==='/api/wallets'||path==='/api/wallets/message'){
+      check(!legacy&&req.method==='POST',405,'Method not allowed')
+      const data=await json(req)
+      return path.endsWith('/message')?accounts.challenge(merchant,data):accounts.add(merchant,data)
+    }
+    if(req.method==='GET'&&/^\/api\/report[/?]/.test(path+'?'))
+      return merchantReport({db,chain,address,contract:legacy?contract:'',kas,kaspa:pool,owner:accounts.owner,merchant:!legacy})(path)
+    if(path==='/api/methods')return {kaspa:pool.length>0,stable:legacy&&!!contract,checkout:checkoutOrigin||null,
+      shop:accounts.name(merchant),nextAddress:legacy?undefined:pool.find(a=>!db.prepare('SELECT 1 FROM kas_invoices WHERE recipient=?').get(a))||null}
     if(path==='/api/invoices'){
-      if(req.method==='GET')return kas.list().concat(db.prepare('SELECT * FROM stable_invoices WHERE chain=? AND recipient=? AND contract=? ORDER BY created DESC LIMIT 100').all(chain,address,contract).map(view)).sort((a,b)=>b.created-a.created).slice(0,100)
+      if(req.method==='GET')return kas.list(100,pool).concat(!legacy?[]:db.prepare('SELECT * FROM stable_invoices WHERE chain=? AND recipient=? AND contract=? ORDER BY created DESC LIMIT 100').all(chain,address,contract).map(view)).sort((a,b)=>b.created-a.created).slice(0,100)
       check(req.method==='POST',405,'Method not allowed')
-      const body=await json(req),rid=req.headers['idempotency-key']
-      check(typeof rid==='string'&&/^[a-zA-Z0-9_-]{8,80}$/.test(rid),400,'Missing idempotency key')
+      const body=await json(req),raw=req.headers['idempotency-key']
+      check(typeof raw==='string'&&/^[a-zA-Z0-9_-]{8,80}$/.test(raw),400,'Missing idempotency key')
+      const rid=legacy?raw:merchant+":"+raw
       const orderRef=body.orderRef===undefined?null:body.orderRef
       check(orderRef===null||typeof orderRef==='string'&&/^[A-Za-z0-9][A-Za-z0-9._-]{0,47}$/.test(orderRef),400,'Invalid order reference')
       check(Object.keys(body).every(k=>['units','token','orderRef'].includes(k))&&['USDT','USDC','KAS'].includes(body.token)&&
         typeof body.units==='string'&&/^[1-9][0-9]{0,11}$/.test(body.units),400,'Expected token and integer units (6 decimals)')
       if(body.token==='KAS'){
         check(!db.prepare('SELECT 1 FROM stable_invoices WHERE requestId=?').get(rid),409,'Idempotency conflict')
-        return kas.create(rid,body.units,orderRef)
+        return kas.create(rid,body.units,orderRef,pool,req.headers['x-expected-recipient'])
       }
+      check(legacy,403,"KAS only")
       check(!kas.byRequest(rid),409,'Idempotency conflict')
       check(contract,503,'Configure testnet contract and tokens')
       await network()
@@ -155,14 +173,16 @@ export function gateway({url,key,address,chain=SEPOLIA,file='gateway.sqlite',loc
     check(match,404,'Not found')
     const k=kas.get(match[1])
     if(k){
+      check(!merchant||pool.includes(k.recipient),404,'Invoice not found')
+      const shop=accounts.name(accounts.owner(k.recipient)||'legacy')
       if(!match[2]&&req.method==='GET'){
         kas.watch(k.id)
-        return kas.view(k)
+        return {...kas.view(k),shop}
       }
       check(req.method==='POST'&&match[2]==='verify',405,'Verification only')
-      return kas.verify(k,(await json(req)).hash)
+      return {...await kas.verify(k,(await json(req)).hash),shop}
     }
-    const row=get(match[1])
+    const row=(!merchant||legacy)&&get(match[1])
     check(row,404,'Invoice not found')
     if(!match[2]&&req.method==='GET')return view(row)
     check(req.method==='POST'&&match[2],405,'Method not allowed')
@@ -178,7 +198,7 @@ export function gateway({url,key,address,chain=SEPOLIA,file='gateway.sqlite',loc
     }finally{busy.delete(row.id)}
   }
   const checkoutFiles=[['/checkout','gateway.html'],['/gateway.js','gateway.js'],['/style.css','style.css'],['/assets/logo.png','assets/logo.png'],['/assets/Onest-var.woff2','assets/Onest-var.woff2']]
-  const files=new Map([['/login','login.html'],['/login.js','login.js'],['/dashboard','dashboard.html'],['/dashboard.js','dashboard.js'],['/dashboard.css','dashboard.css'],['/demo','demo.html'],...checkoutFiles])
+  const files=new Map([['/wallet.js','wallet.js'],['/login','login.html'],['/login.js','login.js'],['/dashboard','dashboard.html'],['/dashboard.js','dashboard.js'],['/dashboard.css','dashboard.css'],['/demo','demo.html'],...checkoutFiles])
   function secureHeaders(res){
     res.setHeader('Cache-Control','no-store')
     res.setHeader('Referrer-Policy','no-referrer')
@@ -200,6 +220,7 @@ export function gateway({url,key,address,chain=SEPOLIA,file='gateway.sqlite',loc
     const nonce=secureHeaders(res)
     try{
       const session=inspect(req,res)
+      if(merchantOrigin)res.setHeader('Strict-Transport-Security','max-age=31536000')
       if(req.url==='/'||(!session.authenticated&&['/dashboard','/demo'].includes(req.url))){
         res.writeHead(303,{Location:session.authenticated?'/dashboard':'/login'})
         return res.end()
@@ -234,7 +255,7 @@ export function gateway({url,key,address,chain=SEPOLIA,file='gateway.sqlite',loc
         check(kas.get(match[1])||get(match[1]),404,'Invoice not found')
         if(match[2])guard.limit(match[1])
         // No session: a merchant route reached from here has nothing to authorize it.
-        const result=await api(req,{authorize(){check(false,404,'Not found')}})
+        const result=await api(req,{public:true,authorize(){check(false,404,'Not found')}})
         res.setHeader('Content-Type','application/json')
         res.end(JSON.stringify(result))
       }catch(err){fail(res,err)}
@@ -273,7 +294,7 @@ export function gateway({url,key,address,chain=SEPOLIA,file='gateway.sqlite',loc
   // Kaspa addresses are read on their own, so payments are found with every page closed.
   let sweeping=false
   const kasTimer=setInterval(async()=>{
-    if(sweeping||!kaspa.length)return
+    if(sweeping||chain===LOCAL)return
     sweeping=true
     try{await kas.sweep()}catch{}finally{sweeping=false}
   },20000)
@@ -290,8 +311,9 @@ if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
   const {RPC_URL:url,MERCHANT_KEY:key,RECEIVER:address,PORT=3000,PUBLIC_URL:publicUrl,CHECKOUT_PORT=3001}=process.env
   const {TEST_CONTRACT:contract,TEST_USDT:USDT,TEST_USDC:USDC}=process.env
   const kaspa=(process.env.KASPA_ADDRESSES||'').split(',').map(a=>a.trim()).filter(Boolean)
-  check((kaspa.length&&!contract&&!url&&!address)||(contract&&USDT&&USDC),500,'Set TEST_CONTRACT, TEST_USDT and TEST_USDC')
-  const server=gateway({url,key,address,contract,kaspa,publicUrl,tokens:{USDT,USDC}})
+  const registration=process.env.MERCHANT_REGISTRATION==='1',merchantUrl=process.env.MERCHANT_URL
+  check(((registration||merchantUrl||kaspa.length)&&!contract&&!url&&!address)||(contract&&USDT&&USDC),500,'Set TEST_CONTRACT, TEST_USDT and TEST_USDC')
+  const server=gateway({url,key,address,contract,kaspa,publicUrl,registration,merchantUrl,tokens:{USDT,USDC}})
   server.listen(Number(PORT),'127.0.0.1',()=>console.log('DRACK Pay http://127.0.0.1:'+PORT))
   // Stays on loopback too: a TLS proxy on this machine forwards PUBLIC_URL to it.
   server.checkout?.listen(Number(CHECKOUT_PORT),'127.0.0.1',()=>console.log('Checkout '+new URL(publicUrl).origin+' -> 127.0.0.1:'+CHECKOUT_PORT))

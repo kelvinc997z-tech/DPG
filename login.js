@@ -16,3 +16,6 @@ form.onsubmit=async event=>{
     document.querySelector('[role=alert]').textContent=en?'Connection failed.':'Koneksi gagal.'
   }finally{form.reset();button.disabled=false}
 }
+fetch('/api/registration').then(r=>r.json()).then(({enabled})=>{
+  if(enabled)walletForm(document.getElementById('signup'),true)
+}).catch(()=>{})

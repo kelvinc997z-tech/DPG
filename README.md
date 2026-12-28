@@ -88,6 +88,27 @@ Status lunas menunggu 1.200 blue score, sekitar dua menit pada 10 blok per detik
 
 api.kaspa.org membatasi pemakaian per alamat IP. Satu pemeriksaan biasa memakai sekitar 21 dari 1.500 unit per jendela waktu, dan server berhenti sementara saat diminta. Server memeriksa paling banyak lima alamat tiap 20 detik, jadi pada puluhan tagihan aktif sekaligus pembayaran muncul lebih lambat. Untuk volume lebih besar gunakan node atau pengindeks sendiri. Implementasi bergantung pada satu pengindeks eksternal. Verifikasi independen diperlukan sebelum menyerahkan barang bernilai tinggi. Kode ini belum diaudit. Landing page hanya simulasi. USDT dan USDC tetap di jaringan uji EVM.
 
+## Registrasi merchant KAS
+
+Jalankan satu proses Node 24 dengan volume persisten untuk gateway.sqlite. Buat MERCHANT_KEY acak berentropi tinggi khusus operator. Merchant baru memperoleh kunci masing-masing. KASPA_ADDRESSES hanya untuk operator dan boleh kosong saat registrasi aktif.
+
+Contoh pengaturan untuk dua host HTTPS terpisah di belakang proxy TLS yang mempertahankan Host dan Origin. Nama host ini contoh konfigurasi.
+
+```dotenv
+MERCHANT_REGISTRATION=1
+MERCHANT_URL=https://merchant.drackpay.online
+PUBLIC_URL=https://pay.drackpay.online
+```
+
+Muat variabel dan MERCHANT_KEY dari penyimpanan rahasia, lalu jalankan `npm start`. Tanpa MERCHANT_URL, login dan registrasi hanya tersedia secara lokal. Nonaktifkan pendaftaran baru dengan MERCHANT_REGISTRATION=0. Biarkan MERCHANT_URL dan PUBLIC_URL terpasang untuk akun yang sudah ada.
+
+1. Di /login pilih Daftar sebagai merchant. Isi nama toko dan alamat Kaspa Mainnet baru. Nama toko diisi sendiri dan belum diverifikasi sebagai identitas bisnis.
+2. Salin pesan persis seperti ditampilkan. Tanda tangani di wallet yang mendukung Kaspa signMessage. Pesan berlaku 10 menit atau sampai server dimulai ulang. Masukkan public key hex 64 atau 66 karakter dan tanda tangan Schnorr hex 128 karakter. Jangan kirim seed atau private key.
+3. Simpan merchant key sekali tampil di pengelola kata sandi. Server menyimpan hash kunci. Belum ada pemulihan mandiri. Login, cek alamat tujuan di Ringkasan, lalu pilih Terima pembayaran.
+4. Bagikan tautan checkout kepada pelanggan. Setiap alamat dipakai satu kali. Tambahkan alamat baru dengan bukti kepemilikan lewat Ringkasan. KAS dikirim langsung ke alamat tersebut. USDT dan USDC uji tetap khusus konfigurasi lama.
+
+Proxy merchant meneruskan hanya host MERCHANT_URL ke 127.0.0.1:3000. Proxy checkout memakai port 3001. Jangan buka port Node langsung atau cache respons API. Terapkan pembatasan permintaan per klien di proxy karena batas login server dibagi oleh klien di balik proxy yang sama.
+
 ## Checkout publik
 
 Mati secara bawaan. Tanpa PUBLIC_URL, semua rute hanya terbuka di komputer yang menjalankan server.
@@ -102,7 +123,7 @@ pay.contoh.com {
 }
 ```
 
-Jangan pernah meneruskan port 3000. Buka port 80, 443, dan SSH saja di firewall. Akses dasbor dari komputer lain lewat `ssh -L 3000:127.0.0.1:3000 user@server`, lalu buka http://127.0.0.1:3000. Cadangkan gateway.sqlite secara berkala.
+Tanpa MERCHANT_URL jangan meneruskan port 3000 ke internet. Buka port 80, 443, dan SSH saja di firewall. Akses dasbor dari komputer lain lewat `ssh -L 3000:127.0.0.1:3000 user@server`, lalu buka http://127.0.0.1:3000. Cadangkan gateway.sqlite secara berkala.
 
 Sebelum menerima pembayaran pelanggan sungguhan, selesaikan tinjauan regulasi di [TESTNET.md](TESTNET.md). Untuk pembayaran domestik Indonesia, dokumen itu mempertahankan jalur rupiah dengan mitra berizin.
 

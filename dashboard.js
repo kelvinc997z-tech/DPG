@@ -82,7 +82,8 @@ const state=row=>el('span',{class:'states'},
 // ---- requests
 
 const translations={
-  'No unused Kaspa addresses':'Semua alamat KAS sudah terpakai. Tambahkan alamat baru di KASPA_ADDRESSES, lalu mulai ulang gateway.',
+  'Receiving address changed':'Alamat penerima berubah. Muat ulang halaman dan periksa alamat.',
+  'No unused Kaspa addresses':'Semua alamat KAS sudah terpakai. Tambahkan alamat penerima baru.',
   'Kaspa indexer unavailable':'Data Kaspa sedang tidak bisa dibaca. Coba lagi sebentar lagi.',
   'Service unavailable':'Gateway tidak bisa menghubungi jaringan. Coba lagi sebentar lagi.',
   'RPC unavailable':'Jaringan Ethereum uji tidak bisa dihubungi. Coba lagi sebentar lagi.',
@@ -98,11 +99,11 @@ const translations={
   'Local payment disabled':'Pembayaran uji tidak tersedia untuk tagihan ini.',
   'Invoice not found':'Tagihan tidak ditemukan.'
 }
-async function call(path,{body,key}={}){
+async function call(path,{body,key,expected}={}){
   let response
   try{
     response=await fetch(path,{method:body?'POST':'GET',body:body&&JSON.stringify(body),
-      headers:{...(body&&{'Content-Type':'application/json'}),...(key&&{'Idempotency-Key':key})}})
+      headers:{...(body&&{'Content-Type':'application/json'}),...(key&&{'Idempotency-Key':key}),...(expected&&{'X-Expected-Recipient':expected})}})
   }catch{throw Error(t('Gateway tidak bisa dihubungi. Pastikan gateway masih berjalan.','The gateway cannot be reached. Check that it is still running.'))}
   if(response.status===401){
     location.replace('/login')
@@ -404,6 +405,7 @@ function describe(){
 const assetOf=token=>figures?.assets.find(asset=>asset.token===token)
 function openCreate(){
   if(!figures)return
+  if(methods.shop&&!methods.nextAddress){location.hash='overview';$('wallet').open=true;$('wallet').querySelector("input").focus();return}
   form.reset()
   requestId=null
   createError.textContent=''
@@ -432,11 +434,12 @@ form.onsubmit=run(async()=>{
     throw Error(t('Awali nomor pesanan dengan huruf atau angka. Gunakan huruf A–Z, angka, titik, garis bawah, atau tanda hubung.','Start with a letter or digit. Use letters A–Z, numbers, dots, underscores or hyphens.'))
   if(ref)body.orderRef=ref
   requestId??=crypto.randomUUID()
-  const row=await call('/api/invoices',{body,key:requestId})
+  const row=await call('/api/invoices',{body,key:requestId,expected:methods.nextAddress})
   requestId=null
   $('create').close()
   load()
   openInvoice(row.id)
+  profile().catch(problem)
 },createError)
 
 // ---- one invoice
@@ -572,5 +575,12 @@ async function register(row,status){
   throw Error(t('Belum terkonfirmasi. Periksa dompet sebelum mencoba lagi.','Not confirmed yet. Check your wallet before trying again.'))
 }
 
-call('/api/methods').then(data=>{methods=data}).catch(()=>{}) // Without it, links stay local and say so.
-show()
+async function profile(){
+  methods=await call("/api/methods")
+  if(!methods.shop)return
+  document.querySelector(".brand span").textContent=methods.shop
+  $("receiver").hidden=false
+  $("receiver").textContent=methods.nextAddress?t("Alamat berikutnya ","Next address ")+methods.nextAddress:t("Tambahkan alamat sebelum membuat tagihan berikutnya.","Add an address before creating another invoice.")
+  if(!$('wallet').childElementCount)walletForm($('wallet'),false)
+}
+profile().then(show).catch(problem)
