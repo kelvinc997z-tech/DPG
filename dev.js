@@ -14,8 +14,10 @@ export async function local(port=18545){
     if(child.exitCode!==null)break
     try{
       const [localPayer,address]=await rpc(url,'eth_accounts')
-      return {url,localPayer,address,key:randomBytes(32).toString('hex'),chain:LOCAL,file:':memory:',stop}
-    }catch{}
+      const {deployStable}=await import('./stable-deploy.js')
+      const deployment=await deployStable(url,address,localPayer)
+      return {...deployment,url,localPayer,address,key:randomBytes(32).toString('hex'),chain:LOCAL,file:':memory:',stop}
+    }catch(e){if(!e.cause?.code){stop();throw e}}
   }
   stop()
   throw Error('Anvil startup failed')

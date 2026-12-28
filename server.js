@@ -1,6 +1,8 @@
+import {calldata,hasProof,validateDeployment,stable} from './stable.js'
+import {sessions} from './sessions.js'
 import {createServer} from 'node:http'
 import {DatabaseSync} from 'node:sqlite'
-import {randomBytes,timingSafeEqual} from 'node:crypto'
+import {randomBytes} from 'node:crypto'
 import {readFileSync} from 'node:fs'
 import {pathToFileURL} from 'node:url'
 
@@ -26,24 +28,30 @@ async function json(req){
   }catch{}
   check(false,400,'Invalid JSON')
 }
-export function gateway({url,key,address,chain=SEPOLIA,file='gateway.sqlite',localPayer}){
+export function gateway({url,key,address,chain=SEPOLIA,file='gateway.sqlite',localPayer,contract='',tokens={}}){
   check(typeof key==='string'&&key.length>=32,500,'Set MERCHANT_KEY (32+ characters)')
   check(/^0x[a-fA-F0-9]{40}$/.test(address)&&BigInt(address)>0n,500,'Set RECEIVER')
   check(chain===LOCAL?new URL(url).hostname==='127.0.0.1':chain===SEPOLIA&&new URL(url).protocol==='https:',500,'Invalid network')
   address=address.toLowerCase()
+  contract=contract.toLowerCase()
+  tokens={USDT:tokens.USDT?.toLowerCase(),USDC:tokens.USDC?.toLowerCase()}
+  if(contract){
+    const addresses=[contract,tokens.USDT,tokens.USDC,address]
+    check(new Set(addresses).size===4&&addresses.every(a=>/^0x[a-f0-9]{40}$/.test(a)&&BigInt(a)>0n),500,'Invalid token configuration')
+  }
   const db=new DatabaseSync(file)
-  db.exec(`CREATE TABLE IF NOT EXISTS invoices(
-    id TEXT PRIMARY KEY, chain TEXT NOT NULL, recipient TEXT NOT NULL, wei TEXT NOT NULL,
+  db.exec(`CREATE TABLE IF NOT EXISTS stable_invoices(
+    id TEXT PRIMARY KEY, chain TEXT NOT NULL, recipient TEXT NOT NULL, contract TEXT NOT NULL, token TEXT NOT NULL, tokenAddress TEXT NOT NULL, units TEXT NOT NULL,
     created INTEGER NOT NULL, firstBlock INTEGER NOT NULL, requestId TEXT UNIQUE NOT NULL,
     tx TEXT UNIQUE, paidAt INTEGER, blockHash TEXT)`)
-  db.exec(`CREATE TABLE IF NOT EXISTS candidates(
+  db.exec(`CREATE TABLE IF NOT EXISTS stable_candidates(
     invoice TEXT NOT NULL, hash TEXT PRIMARY KEY, added INTEGER NOT NULL)`)
   const call=(m,...args)=>rpc(url,m,args)
   const network=async()=>check(await call('eth_chainId')===chain,503,'Wrong RPC network')
-  const get=id=>db.prepare('SELECT * FROM invoices WHERE id=? AND chain=? AND recipient=?').get(id,chain,address)
+  const get=id=>db.prepare('SELECT * FROM stable_invoices WHERE id=? AND chain=? AND recipient=? AND contract=?').get(id,chain,address,contract)
   function view(row){
     const {requestId,...item}=row
-    return {...item,status:item.paidAt?'paid':'pending',local:!!localPayer&&chain===LOCAL}
+    return {...item,...calldata(row),status:item.paidAt?'paid':'pending',local:!!localPayer&&chain===LOCAL}
   }
   async function verify(row,hash){
     check(typeof hash==='string'&&hex32.test(hash),400,'Invalid hash')
@@ -54,43 +62,60 @@ export function gateway({url,key,address,chain=SEPOLIA,file='gateway.sqlite',loc
     await network()
     const tx=await call('eth_getTransactionByHash',hash)
     check(tx,404,'Transaction not found')
-    check(tx.hash===hash&&tx.chainId===chain&&tx.to?.toLowerCase()===address&&
-      tx.input===row.id&&BigInt(tx.value)===BigInt(row.wei),422,'Payment mismatch')
-    db.prepare('INSERT OR IGNORE INTO candidates VALUES(?,?,?)').run(row.id,hash,Date.now())
+    check(tx.hash===hash&&tx.chainId===chain&&tx.to?.toLowerCase()===row.contract&&
+      tx.input===calldata(row).payData&&BigInt(tx.value)===0n,422,'Payment mismatch')
+    db.prepare('INSERT OR IGNORE INTO stable_candidates VALUES(?,?,?)').run(row.id,hash,Date.now())
     const receipt=await call('eth_getTransactionReceipt',hash)
     if(!receipt)return {...view(row),status:'confirming',tx:hash}
     check(receipt.status==='0x1'&&receipt.transactionHash===hash&&receipt.blockHash===tx.blockHash&&
       receipt.blockNumber===tx.blockNumber&&Number(receipt.blockNumber)>=row.firstBlock,422,'Invalid receipt')
+    check(hasProof(row,tx,receipt),422,'Missing settlement events')
     const final=await call('eth_getBlockByNumber',chain===LOCAL?'latest':'finalized',false)
     if(!final||BigInt(final.number)<BigInt(receipt.blockNumber))return {...view(row),status:'confirming',tx:hash}
     const block=await call('eth_getBlockByNumber',receipt.blockNumber,false)
     check(block?.hash===receipt.blockHash&&block.transactions.includes(hash),409,'Block changed')
-    db.prepare('UPDATE invoices SET tx=?,paidAt=?,blockHash=? WHERE id=? AND tx IS NULL')
+    db.prepare('UPDATE stable_invoices SET tx=?,paidAt=?,blockHash=? WHERE id=? AND tx IS NULL')
       .run(hash,Date.now(),block.hash,row.id)
     const updated=get(row.id)
     check(updated.tx===hash,409,'Already paid')
     return view(updated)
   }
+  async function localSend(from,to,data){
+    check(chain===LOCAL,403,'Local only')
+    const hash=await call('eth_sendTransaction',{from,to,data})
+    const receipt=await call('eth_getTransactionReceipt',hash)
+    check(receipt?.status==='0x1',422,'Contract rejected transaction')
+    return hash
+  }
   const busy=new Set()
-  async function api(req){
+  const inspect=sessions(key,check,json)
+  async function api(req,session){
     const path=req.url
     const match=path.match(/^\/api\/invoices\/(0x[a-f0-9]{64})(?:\/(verify|local-pay))?$/)
-    if(!match||match[2]==='local-pay'){
-      const token=Buffer.from(req.headers.authorization||''),expected=Buffer.from('Bearer '+key)
-      check(token.length===expected.length&&timingSafeEqual(token,expected),401,'Unauthorized')
-    }
+    if(path==='/api/login'||path==='/api/logout')return session.handle()
+    if(!match||match[2]==='local-pay')session.authorize()
     if(path==='/api/invoices'){
-      if(req.method==='GET')return db.prepare('SELECT * FROM invoices WHERE chain=? AND recipient=? ORDER BY created DESC LIMIT 100').all(chain,address).map(view)
+      if(req.method==='GET')return db.prepare('SELECT * FROM stable_invoices WHERE chain=? AND recipient=? AND contract=? ORDER BY created DESC LIMIT 100').all(chain,address,contract).map(view)
       check(req.method==='POST',405,'Method not allowed')
       const body=await json(req),rid=req.headers['idempotency-key']
       check(typeof rid==='string'&&/^[a-zA-Z0-9_-]{8,80}$/.test(rid),400,'Missing idempotency key')
-      check(Object.keys(body).length===1&&typeof body.wei==='string'&&/^[1-9][0-9]{0,17}$/.test(body.wei),400,'Expected wei string below 1 ETH')
+      check(Object.keys(body).length===2&&['USDT','USDC'].includes(body.token)&&
+        typeof body.units==='string'&&/^[1-9][0-9]{0,11}$/.test(body.units),400,'Expected token and integer units (6 decimals)')
+      check(contract,503,'Configure testnet contract and tokens')
       await network()
+      await validateDeployment(call,contract,tokens,address)
       const first=Number(await call('eth_blockNumber'))+1
-      db.prepare('INSERT INTO invoices(id,chain,recipient,wei,created,firstBlock,requestId) VALUES(?,?,?,?,?,?,?) ON CONFLICT(requestId) DO NOTHING')
-        .run('0x'+randomBytes(32).toString('hex'),chain,address,body.wei,Date.now(),first,rid)
-      const row=db.prepare('SELECT * FROM invoices WHERE requestId=?').get(rid)
-      check(row.chain===chain&&row.recipient===address&&row.wei===body.wei,409,'Idempotency conflict')
+      db.prepare(`INSERT INTO stable_invoices(id,chain,recipient,contract,token,tokenAddress,units,created,firstBlock,requestId)
+        VALUES(?,?,?,?,?,?,?,?,?,?) ON CONFLICT(requestId) DO NOTHING`)
+        .run('0x'+randomBytes(32).toString('hex'),chain,address,contract,body.token,tokens[body.token],body.units,Date.now(),first,rid)
+      const row=db.prepare('SELECT * FROM stable_invoices WHERE requestId=?').get(rid)
+      check(row.chain===chain&&row.recipient===address&&row.contract===contract&&row.tokenAddress===tokens[body.token]&&row.units===body.units,409,'Idempotency conflict')
+      if(chain===LOCAL&&!row.tx){
+        const data=stable.encodeFunctionData('invoices',[row.id])
+        const current=await call('eth_call',{to:contract,data},'latest')
+        if(stable.decodeFunctionResult('invoices',current)[1]===0n)
+          await localSend(address,contract,calldata(row).registerData)
+      }
       return view(row)
     }
     check(match,404,'Not found')
@@ -104,24 +129,33 @@ export function gateway({url,key,address,chain=SEPOLIA,file='gateway.sqlite',loc
     busy.add(row.id)
     try{
       await network()
-      const hash=await call('eth_sendTransaction',{from:localPayer,to:address,data:row.id,value:'0x'+BigInt(row.wei).toString(16)})
+      await localSend(localPayer,row.tokenAddress,calldata(row).approveData)
+      const hash=await localSend(localPayer,contract,calldata(row).payData)
       return await verify(row,hash)
     }finally{busy.delete(row.id)}
   }
-  const files=new Map([['/','gateway.html'],['/checkout','gateway.html'],['/demo','index.html'],['/gateway.js','gateway.js'],['/style.css','style.css'],['/assets/logo.png','assets/logo.png'],['/assets/Onest-var.woff2','assets/Onest-var.woff2']])
+  const files=new Map([['/login','login.html'],['/login.js','login.js'],['/dashboard','gateway.html'],['/checkout','gateway.html'],['/demo','demo.html'],['/gateway.js','gateway.js'],['/style.css','style.css'],['/assets/logo.png','assets/logo.png'],['/assets/Onest-var.woff2','assets/Onest-var.woff2']])
   const server=createServer(async(req,res)=>{
     res.setHeader('Cache-Control','no-store')
     res.setHeader('Referrer-Policy','no-referrer')
     res.setHeader('X-Content-Type-Options','nosniff')
-    res.setHeader('Content-Security-Policy',"default-src 'self'; frame-ancestors 'none'; base-uri 'none'; object-src 'none'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data:; script-src 'self'"+(req.url==='/demo'?" 'unsafe-inline'":""))
+    const nonce=randomBytes(18).toString('base64')
+    res.setHeader('Content-Security-Policy',"default-src 'self'; frame-ancestors 'none'; base-uri 'none'; object-src 'none'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data:; script-src 'self'"+" 'nonce-"+nonce+"'; form-action 'self'")
     try{
+      const session=inspect(req,res)
+      if(req.url==='/'||(!session.authenticated&&['/dashboard','/demo'].includes(req.url))){
+        res.writeHead(303,{Location:session.authenticated?'/dashboard':'/login'})
+        return res.end()
+      }
       if(files.has(req.url)){
         const file=files.get(req.url)
         res.setHeader('Content-Type',({html:'text/html; charset=utf-8',js:'text/javascript',css:'text/css',png:'image/png',woff2:'font/woff2'})[file.split('.').pop()])
-        return res.end(readFileSync(new URL(file,import.meta.url)))
+        const contents=readFileSync(new URL(file,import.meta.url))
+        if(req.url==='/demo')return res.end(contents.toString().replace('<script>', '<script nonce="'+nonce+'">'))
+        return res.end(contents)
       }
       res.setHeader('Content-Type','application/json')
-      res.end(JSON.stringify(await api(req)))
+      res.end(JSON.stringify(await api(req,session)))
     }catch(err){
       res.statusCode=err.status||503
       res.end(JSON.stringify({error:err.status?err.message:'Service unavailable'}))
@@ -133,23 +167,23 @@ export function gateway({url,key,address,chain=SEPOLIA,file='gateway.sqlite',loc
     if(running)return
     running=true
     try{
-      const batch=db.prepare(`SELECT hash,invoice FROM candidates JOIN invoices ON invoice=id
-        WHERE chain=? AND recipient=? ORDER BY added LIMIT 10`).all(chain,address)
+      const batch=db.prepare(`SELECT hash,invoice FROM stable_candidates JOIN stable_invoices ON invoice=id
+        WHERE chain=? AND recipient=? AND contract=? ORDER BY added LIMIT 10`).all(chain,address,contract)
       for(const {hash,invoice} of batch){
         if(!server.listening)break
         const row=get(invoice)
         try{
           if(!row.tx && (await verify(row,hash)).status!=='paid'){
-            db.prepare('UPDATE candidates SET added=? WHERE hash=?').run(Date.now(),hash)
+            db.prepare('UPDATE stable_candidates SET added=? WHERE hash=?').run(Date.now(),hash)
             continue
           }
         }catch(error){
           if(error.status!==422){
-            db.prepare('UPDATE candidates SET added=? WHERE hash=?').run(Date.now(),hash)
+            db.prepare('UPDATE stable_candidates SET added=? WHERE hash=?').run(Date.now(),hash)
             continue
           }
         }
-        db.prepare('DELETE FROM candidates WHERE hash=?').run(hash)
+        db.prepare('DELETE FROM stable_candidates WHERE hash=?').run(hash)
       }
     }finally{running=false}
   },20000)
@@ -159,5 +193,7 @@ export function gateway({url,key,address,chain=SEPOLIA,file='gateway.sqlite',loc
 }
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
   const {RPC_URL:url,MERCHANT_KEY:key,RECEIVER:address,PORT=3000}=process.env
-  gateway({url,key,address}).listen(Number(PORT),'127.0.0.1',()=>console.log('Sepolia http://127.0.0.1:'+PORT))
+  const {TEST_CONTRACT:contract,TEST_USDT:USDT,TEST_USDC:USDC}=process.env
+  check(contract&&USDT&&USDC,500,'Set TEST_CONTRACT, TEST_USDT and TEST_USDC')
+  gateway({url,key,address,contract,tokens:{USDT,USDC}}).listen(Number(PORT),'127.0.0.1',()=>console.log('Sepolia http://127.0.0.1:'+PORT))
 }

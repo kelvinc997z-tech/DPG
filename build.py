@@ -8,4 +8,4 @@ s=P('source.html').read_text()
 s=s.replace('/*styles*/',P('style.css').read_text()).replace('/*code*/',P('app.js').read_text())
 for icon in P("assets").glob("*.svg"):
  s=s.replace(f'<i data-i="{icon.stem}"></i>',icon.read_text())
-P('index.html').write_text(re.sub(r'assets/([\w.-]+)',embed,s))
+P('demo.html').write_text(re.sub(r'assets/([\w.-]+)',embed,s))
