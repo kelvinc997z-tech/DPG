@@ -28,9 +28,10 @@ small,span{background:#d5efc3;color:#23412b;font-size:13px;padding:8px 14px;bord
 span{background:var(--paper);color:var(--sub);letter-spacing:0}
 #tokens{min-width:0;border:0;display:flex;gap:8px;padding:0;margin:20px auto}
 #tokens legend{font-size:14px;color:var(--sub);margin:0 auto 8px}
+.kas{display:grid;place-items:center;background:#71c9ba;color:#102f2d;width:24px;height:24px;border-radius:50%;font-size:16px}
 #tokens label{flex:1;position:relative;cursor:pointer}
 #tokens input{position:absolute;opacity:0}
-#tokens span{display:flex;align-items:center;justify-content:center;gap:7px;padding:10px 4px;border:2px solid transparent;font-size:15px}
+#tokens span{display:flex;align-items:center;justify-content:center;gap:4px;padding:10px 3px;border:2px solid transparent;font-size:14px}
 #tokens :checked+span{border-color:var(--ink);color:var(--ink)}
 #tokens :focus-visible+span{outline:3px solid #5789da;outline-offset:2px}
 #tokens:disabled label{cursor:default}
@@ -64,4 +65,10 @@ footer{font-size:13px}
  h2{font-size:34px}
  .links,footer{flex-wrap:wrap;gap:14px}
  .cta{padding:14px;font-size:15px}
+}
+
+@media(max-width:370px),(min-width:821px) and (max-width:940px){
+ #tokens span{flex-direction:column;gap:3px;border-radius:18px;font-size:13px}
+ #amount{font-size:20px}
+ .sum b{font-size:16px}
 }

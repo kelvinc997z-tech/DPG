@@ -2,8 +2,12 @@ const $=id=>document.getElementById(id)
 const input=$('amount')
 let en=false,step=0,ref=1048
 
+const asset=()=>document.querySelector('input[name="token"]:checked').value
+const decimals=()=>asset()==='KAS'?8:6
+
 function validAmount(value){
- return /^[0-9]+(?:[.,][0-9]{1,6})?$/.test(value)&&/[1-9]/.test(value)
+ return /^[0-9]+(?:[.,][0-9]+)?$/.test(value)&&/[1-9]/.test(value)
+   &&(value.split(/[.,]/)[1]||'').length<=decimals()
 }
 
 function render(){
@@ -16,7 +20,10 @@ function render(){
  $('pay').textContent=(en?['Simulate payment','Show result','Try again']:['Simulasikan pembayaran','Lihat hasil','Ulangi simulasi'])[step]
  $('state').textContent=(en?['Pending','Processing','Paid']:['Menunggu','Diproses','Lunas'])[step]
  $('tokens').disabled=input.readOnly=step!==0
- $('unit').textContent=document.querySelector('input[name="token"]:checked').value
+ $('unit').textContent=asset()
+ $('network').textContent=asset()==='KAS'?'Kaspa Mainnet':'Anvil'
+ $('hint').textContent=en?`Use up to ${decimals()} decimal places.`:`Gunakan maksimal ${decimals()} angka desimal.`
+ if(asset()==='KAS')$('hint').textContent+=en?' No KAS will be sent.':' Tidak ada KAS yang dikirim.'
  $('ref').textContent='DP-'+ref
  input.setCustomValidity('')
 }
@@ -27,7 +34,7 @@ $('tokens').onchange=render
 $('start').onclick=()=>{if(step)$('pay').focus();else input.select()}
 $('pay').onclick=()=>{
  if(!validAmount(input.value)){
-  input.setCustomValidity(en?'Enter a positive amount with up to 6 decimal places.':'Masukkan nominal di atas nol dengan maksimal 6 angka desimal.')
+  input.setCustomValidity(en?`Enter a positive amount with up to ${decimals()} decimal places.`:`Masukkan nominal di atas nol dengan maksimal ${decimals()} angka desimal.`)
   input.reportValidity()
   return
  }

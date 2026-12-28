@@ -1,42 +1,45 @@
 <!doctype html><html lang="id"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>DRACK Pay — Demo Pembayaran USDT dan USDC</title>
-<meta name="description" content="Coba bayar tagihan dengan USDT atau USDC di browser tanpa dompet. Pelajari cara kontrak pintar DRACK Pay memeriksa tagihan dalam pengujian lokal.">
+<title>DRACK Pay — Demo Pembayaran USDT, USDC, dan KAS</title>
+<meta name="description" content="Coba bayar tagihan dengan USDT, USDC, atau KAS di browser tanpa dompet. Pelajari perbedaan token uji di Anvil dan transfer KAS di jaringan utama Kaspa.">
 <link rel="icon" href="logo.png"><link rel="stylesheet" href="main.css">
 <header><a href="#" class="brand"><img src="logo.png" width="40" alt="">DRACK Pay</a><nav><a href="#how" data-en="How it works">Cara kerja</a><a href="#faq">FAQ</a></nav><div class="controls"><button id="theme" aria-label="Tema / Theme">◐</button><button id="lang">EN</button></div></header>
 <main>
 <section class="hero"><div>
 <small data-en="Browser demo">Demo di browser</small>
-<h1 data-en="Try a payment with USDT or USDC">Coba bayar dengan USDT atau USDC</h1>
-<p data-en="Choose a token, enter an amount and follow the invoice from pending to paid. The demo runs without a wallet and sends no funds.">Pilih token, masukkan nominal, lalu ikuti perubahan status tagihan hingga lunas. Simulasi ini berjalan tanpa dompet dan tidak mengirim dana.</p>
+<h1 data-en="Try a payment with USDT, USDC or KAS">Coba bayar dengan USDT, USDC, atau KAS</h1>
+<p data-en="Choose an asset, enter an amount and follow the invoice from pending to paid. The demo runs without a wallet and sends no funds.">Pilih aset, masukkan nominal, lalu ikuti perubahan status tagihan hingga lunas. Simulasi ini berjalan tanpa dompet dan tidak mengirim dana.</p>
 <div class="links"><a class="cta" href="#try" id="start" data-en="View demo ↗">Lihat simulasi ↗</a><a href="#how" data-en="How it works ↓">Cara kerja ↓</a></div>
 </div>
 <div class="stage" id="try">
 <div class="slip">
 <div class="line"><b>DRACK Pay</b><span data-en="Simulation">Simulasi</span></div>
 <fieldset id="tokens">
-<legend data-en="Payment token">Token pembayaran</legend>
+<legend data-en="Payment asset">Aset pembayaran</legend>
 <label><input type="radio" name="token" value="USDT" checked><span><img src="usdt.svg" width="24" height="24" alt="">USDT</span></label>
 <label><input type="radio" name="token" value="USDC"><span><img src="usdc.svg" width="24" height="24" alt="">USDC</span></label>
+<label><input type="radio" name="token" value="KAS"><span><b class="kas" aria-hidden="true">K</b>KAS</span></label>
 </fieldset>
 <label for="amount" data-en="Invoice amount">Nominal tagihan</label>
 <div class="sum"><input id="amount" inputmode="decimal" value="25.00" aria-describedby="unit hint"><b id="unit">USDT</b></div>
+<div class="line"><label data-en="Example network">Contoh jaringan</label><b id="network">Anvil</b></div>
 <div class="line"><label data-en="Recipient">Penerima</label><b>Toko Demo</b></div>
 <div class="line"><label data-en="Reference">Referensi</label><b id="ref">DP-1048</b></div>
 <div class="line"><label>Status</label><b id="state" aria-live="polite"></b></div>
 <button class="cta" id="pay"></button>
-<label id="hint" data-en="Use up to 6 decimal places.">Gunakan maksimal 6 angka desimal.</label>
+<label id="hint" aria-live="polite">Gunakan maksimal 6 angka desimal.</label>
 </div></div></section>
-<section id="how"><h2 data-en="How the smart contract works">Cara kerja kontrak pintar</h2>
-<p data-en="Developers test the contract separately on Anvil, a local blockchain, using mock USDT and USDC.">Pengembang menguji kontrak secara terpisah di Anvil, jaringan blockchain lokal, dengan token tiruan USDT dan USDC.</p>
+<section id="how"><h2 data-en="How the gateway works">Cara kerja DRACK Pay</h2>
+<p data-en="The demo above only simulates payments. In a configured gateway, USDT and USDC are test tokens on Anvil. KAS transfers on Kaspa Mainnet use real funds.">Demo di atas hanya menyimulasikan pembayaran. Pada gateway yang sudah dikonfigurasi, USDT dan USDC menggunakan token uji di Anvil. Transfer KAS di jaringan utama Kaspa menggunakan dana nyata.</p>
 <div class="steps">
-<article><small>01</small><h3 data-en="Register the invoice">Daftarkan tagihan</h3><p data-en="The merchant registers an invoice with a unique reference, a token and an exact amount.">Penjual mendaftarkan tagihan dengan referensi unik, jenis token, dan nominal yang harus dibayar.</p></article>
-<article><small>02</small><h3 data-en="Check the details">Periksa rincian</h3><p data-en="The contract checks that the invoice is registered and that the token and amount match.">Kontrak memeriksa apakah tagihan sudah terdaftar serta apakah token dan nominalnya sesuai.</p></article>
-<article><small>03</small><h3 data-en="Transfer the tokens">Kirim token</h3><p data-en="If the checks pass, the contract transfers the test tokens directly from the customer’s wallet to the merchant’s wallet.">Jika semua rincian cocok, kontrak memindahkan token uji langsung dari dompet pembeli ke dompet penjual.</p></article>
+<article><small>01</small><h3 data-en="Create an invoice">Buat tagihan</h3><p data-en="For mock USDT or USDC, the merchant registers an invoice with the smart contract. Each KAS invoice gets a single-use merchant address.">Untuk token tiruan USDT atau USDC, penjual mendaftarkan tagihan di kontrak pintar. Setiap tagihan KAS mendapat alamat penjual sekali pakai.</p></article>
+<article><small>02</small><h3 data-en="Send the payment">Kirim pembayaran</h3><p data-en="The contract checks the invoice, token and amount before transferring test tokens to the merchant. On Kaspa Mainnet, the payer sends KAS directly to the merchant’s address.">Kontrak memeriksa tagihan, token, dan nominal sebelum mengirim token uji ke penjual. Di jaringan utama Kaspa, pembeli mengirim KAS langsung ke alamat penjual.</p></article>
+<article><small>03</small><h3 data-en="Check the status">Periksa status</h3><p data-en="DRACK Pay checks the contract’s payment record on Anvil. For KAS, it queries the configured Kaspa Mainnet indexer to check the transaction status.">DRACK Pay memeriksa catatan pembayaran kontrak di Anvil. Untuk KAS, DRACK Pay mengecek status transaksi melalui layanan pengindeks jaringan utama Kaspa yang sudah dikonfigurasi.</p></article>
 </div></section>
 <section id="faq"><h2>FAQ</h2>
 <details><summary data-en="Does this demo use a blockchain?">Apakah demo ini terhubung ke blockchain?</summary><p data-en="No. The status changes only in your browser. A paid invoice here is a sample, so you cannot use it as proof of payment.">Tidak. Status hanya berubah di browser Anda. Tagihan yang berstatus lunas di sini tidak bisa digunakan sebagai bukti pembayaran.</p></details>
-<details><summary data-en="Do I need ETH?">Apakah saya perlu ETH?</summary><p data-en="The browser demo is free. On Anvil, test ETH covers only the network fee (gas). The invoice itself uses mock USDT or USDC.">Demo di browser gratis. Di Anvil, ETH uji hanya digunakan untuk biaya jaringan (gas). Tagihan dibayar dengan token tiruan USDT atau USDC.</p></details>
-<details><summary data-en="Can I accept real payments?">Bisakah saya menerima pembayaran sungguhan?</summary><p data-en="No. DRACK Pay is still in testing. Live payments are unavailable in all markets, including Indonesia.">Belum. DRACK Pay masih dalam tahap uji coba. Pembayaran nyata belum tersedia di negara mana pun, termasuk Indonesia.</p></details>
+<details><summary data-en="Can I pay with USDT or USDC on Kaspa?">Apakah saya bisa membayar dengan USDT atau USDC di Kaspa?</summary><p data-en="No. DRACK Pay uses only KAS, Kaspa’s native coin, on Kaspa Mainnet. You can enter up to eight decimal places for KAS and six for USDT or USDC.">Tidak. Di jaringan utama Kaspa, DRACK Pay hanya menggunakan KAS, koin asli Kaspa. Anda bisa memasukkan hingga delapan angka desimal untuk KAS dan enam untuk USDT atau USDC.</p></details>
+<details><summary data-en="Do I need ETH?">Apakah saya perlu ETH?</summary><p data-en="The browser demo is free. On Anvil, test ETH covers only the network fee (gas). Kaspa uses KAS for network fees.">Demo di browser gratis. Di Anvil, ETH uji hanya digunakan untuk biaya jaringan (gas). Di Kaspa, biaya jaringan dibayar dalam KAS.</p></details>
+<details><summary data-en="Can I send real KAS from this page?">Bisakah saya mengirim KAS asli dari halaman ini?</summary><p data-en="No. This demo never requests a transfer. A real Kaspa Mainnet transfer is irreversible. Always check the network, address and amount before sending funds from a wallet.">Tidak. Demo ini tidak meminta Anda mengirim dana. Transfer di jaringan utama Kaspa tidak bisa dibatalkan. Selalu periksa jaringan, alamat, dan nominal sebelum mengirim dana dari dompet.</p></details>
 </section></main>
 <footer><div>PT Drack Things Indonesia<br>drackpay.online</div> <a href="#" data-en="Back to top ↑">Kembali ke atas ↑</a></footer>
 <script src="demo.js"></script></html>
