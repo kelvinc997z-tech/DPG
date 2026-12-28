@@ -129,7 +129,7 @@ Sebelum menerima pembayaran pelanggan sungguhan, selesaikan tinjauan regulasi di
 
 ## Cloudflare Workers
 
-Landing page diterbitkan sebagai Worker bernama `drackpay` yang hanya berisi aset statis. Pengaturannya ada di `wrangler.jsonc`: nama Worker dan direktori `landing`. Tidak ada kode server, jadi hanya isi `landing/` yang terbit. Jangan tambahkan kredensial merchant atau dompet ke Worker ini.
+Worker `drackpay` memisahkan landing page di domain utama, portal di `merchant.drackpay.online` dan checkout di `pay.drackpay.online`. Worker hanya menerima KAS mainnet. Data disimpan dalam SQLite Durable Object GATEWAY. Database ini terpisah dari gateway.sqlite lokal. Tidak ada kunci operator bawaan. Setiap merchant mendaftar dengan bukti kepemilikan alamat dan menerima kunci sendiri. Alarm memeriksa pembayaran meskipun checkout ditutup. Jangan menghapus binding atau namespace saat memperbarui Worker.
 
 Di Workers & Pages, buka Worker `drackpay`, lalu Settings > Build. Hubungkan GitHub `kelvinc997z-tech/DPG` dan batasi izinnya ke repo ini. Isi pengaturannya:
 
@@ -137,6 +137,6 @@ Di Workers & Pages, buka Worker `drackpay`, lalu Settings > Build. Hubungkan Git
 - Build command: kosong
 - Deploy command: `npx wrangler deploy`
 - Root directory: root repo
-- Build variable `SKIP_DEPENDENCY_INSTALL`: `1`, karena halaman ini tidak memakai paket npm
+- Build variable `SKIP_DEPENDENCY_INSTALL`: `1`, opsional karena edge/build.js menjalankan npm ci bila dependensi belum terpasang
 
 Setiap perubahan di `main` lalu terbit otomatis. Setelah deployment pertama berhasil, periksa alamat workers.dev yang diberikan Cloudflare. Bandingkan konten dengan landing/index.html dan uji kedua bahasa. Domain drackpay.online dipasang lewat `routes` di `wrangler.jsonc`. Zona domainnya harus aktif di akun Cloudflare yang sama, tanpa record CNAME lain di nama itu. Subdomain www belum dipasang.

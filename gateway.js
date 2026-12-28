@@ -1,6 +1,6 @@
 const $=id=>document.getElementById(id)
 const en=localStorage.language==='en',t=(id,english)=>en?english:id
-const checkout=location.pathname==='/checkout'
+const checkout=location.pathname==='/checkout'||location.pathname==='/'
 const api='/api/invoices'
 let current,requestId,timer,shown,checkoutOrigin
 document.documentElement.lang=en?'en':'id'
@@ -99,11 +99,12 @@ async function verify(r,hash){
  if(!checkout)await list()
 }
 if(checkout){
+ if(location.hostname==='pay.drackpay.online')networkNotice(true)
  $('demo').hidden=true
  $('merchant').remove()
  const id=location.hash.slice(1)
  if(/^0x[a-f0-9]{64}$/.test(id))call('/'+id).then(show).catch(e=>$('msg').textContent=e.message)
- else $('msg').textContent='Invalid invoice'
+ else $('msg').textContent=t('Buka tautan pembayaran dari merchant untuk melihat tagihan.','Open the payment link from your merchant to view the invoice.')
 }else{
  fetch('/api/methods').then(async res=>{
    if(!res.ok)return

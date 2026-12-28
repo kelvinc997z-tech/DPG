@@ -7,7 +7,7 @@
   },
   "scripts": {
     "start": "node server.js",
-    "test": "node --test test.js auth.test.js kaspa.test.js checkout.test.js report.test.js",
+    "test": "node --test test.js auth.test.js kaspa.test.js checkout.test.js report.test.js edge/compat.test.js",
     "dev": "node dev.js",
     "build": "python3 build.py",
     "kaspa": "node --use-env-proxy --use-system-ca --env-file=.env.kaspa server.js"
@@ -16,6 +16,8 @@
     "solc": "0.8.30"
   },
   "dependencies": {
+    "@noble/curves": "1.2.0",
+    "@noble/hashes": "1.3.2",
     "@openzeppelin/contracts": "5.4.0",
     "ethers": "6.18.0",
     "kaspa-wasm": "0.13.0"

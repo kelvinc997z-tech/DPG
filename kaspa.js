@@ -1,3 +1,4 @@
+import {atomic} from './atomic.js'
 import {randomBytes} from 'node:crypto'
 import {Address} from 'kaspa-wasm'
 
@@ -23,7 +24,7 @@ function indexer(){
   let blockedUntil=0
   async function request(path){
     requireValue(Date.now()>=blockedUntil,503,'Kaspa indexer is busy, checking resumes shortly')
-    const res=await fetch('https://api.kaspa.org'+path,{redirect:'error',signal:AbortSignal.timeout(8000)})
+    const res=await fetch('https://api.kaspa.org'+path,{redirect:'manual',signal:AbortSignal.timeout(8000)})
     if(res.status===429)blockedUntil=Date.now()+Math.min(Math.max(Number(res.headers.get('retry-after'))||60,1),600)*1000
     requireValue(res.status!==404,404,'Kaspa transaction not found')
     requireValue(res.ok,503,'Kaspa indexer unavailable')
@@ -112,8 +113,7 @@ export function kaspaStore(db,addresses,owner=()=>null){
   async function create(requestId,units,orderRef=null,pool=addresses,expected){
     requireValue(pool.length,503,'KAS mainnet disabled')
     const start=byRequest(requestId)?null:await score()
-    db.exec('BEGIN IMMEDIATE')
-    try{
+    return atomic(db,()=>{
       if(!byRequest(requestId)){
         const recipient=pool.find(a=>!db.prepare('SELECT 1 FROM kas_invoices WHERE recipient=?').get(a))
         requireValue(recipient,409,'No unused Kaspa addresses')
@@ -123,14 +123,12 @@ export function kaspaStore(db,addresses,owner=()=>null){
       }
       const row=byRequest(requestId)
       requireValue(row.units===units&&row.orderRef===orderRef&&pool.includes(row.recipient),409,'Idempotency conflict')
-      db.exec('COMMIT')
       return view(row)
-    }catch(error){db.exec('ROLLBACK');throw error}
+    })
   }
   function record(row,{txs,complete},tip){
     const now=Date.now(), current=new Set()
-    db.exec('BEGIN IMMEDIATE')
-    try{
+    return atomic(db,()=>{
       for(const {tx,amount} of incoming(txs,row.recipient)){
         const accepted=tx.accepting_block_blue_score
         if(tx.is_accepted!==true||!hex.test(tx.accepting_block_hash)||!Number.isSafeInteger(accepted))continue
@@ -150,8 +148,7 @@ export function kaspaStore(db,addresses,owner=()=>null){
       if(sum(counted(row.id).filter(p=>p.confirmedAt))>=BigInt(row.units))
         db.prepare('UPDATE kas_invoices SET paidAt=? WHERE id=? AND paidAt IS NULL').run(now,row.id)
       db.prepare('UPDATE kas_invoices SET checkedAt=? WHERE id=?').run(now,row.id)
-      db.exec('COMMIT')
-    }catch(error){db.exec('ROLLBACK');throw error}
+    })
   }
   const scanning=new Map()
   function scan(row,tip){

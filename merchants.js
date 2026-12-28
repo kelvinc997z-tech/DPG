@@ -1,10 +1,11 @@
+import {atomic} from './atomic.js'
 import {PublicKey,verifyMessage} from 'kaspa-wasm'
 import {createHash,randomBytes,createHmac} from 'node:crypto'
 import {validKaspa} from './kaspa.js'
 
 const digest=key=>createHash('sha256').update(key).digest('hex')
 
-export function merchants(db,legacy,check){
+export function merchants(db,legacy,check,secret=randomBytes(32)){
   db.exec(`CREATE TABLE IF NOT EXISTS merchants(
     id TEXT PRIMARY KEY, name TEXT NOT NULL, credential TEXT UNIQUE NOT NULL);
     CREATE TABLE IF NOT EXISTS wallets(
@@ -13,7 +14,6 @@ export function merchants(db,legacy,check){
   const owner=address=>db.prepare('SELECT owner FROM wallets WHERE recipient=?').get(address)?.owner
   check(!legacy.some(owner),500,'Merchant wallet conflicts with KASPA_ADDRESSES')
   const addresses=id=>id==='legacy'?legacy:db.prepare('SELECT recipient FROM wallets WHERE owner=? ORDER BY rowid').all(id).map(r=>r.recipient)
-  const secret=randomBytes(32)
   function message(id,{address,name},expires){
     if(!id)check(typeof name==='string'&&/^[\p{L}\p{N}][\p{L}\p{M}\p{N} .&'_-]{1,59}$/u.test(name),400,'Invalid shop name')
     check(typeof address==='string'&&validKaspa(address),400,'Invalid Kaspa mainnet address')
@@ -53,13 +53,11 @@ export function merchants(db,legacy,check){
     prove(null,data)
     const {name,address}=data
     const id=randomBytes(16).toString('hex'),key='dp_'+randomBytes(32).toString('hex')
-    db.exec('BEGIN IMMEDIATE')
-    try{
+    return atomic(db,()=>{
       db.prepare('INSERT INTO merchants VALUES(?,?,?)').run(id,name,digest(key))
       add(id,address)
-      db.exec('COMMIT')
       return {key}
-    }catch(error){db.exec('ROLLBACK');throw error}
+    })
   }
   return {addresses,challenge,register,owner,
     add(id,data){prove(id,data);return add(id,data.address)},

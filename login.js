@@ -17,5 +17,9 @@ form.onsubmit=async event=>{
   }finally{form.reset();button.disabled=false}
 }
 fetch('/api/registration').then(r=>r.json()).then(({enabled})=>{
-  if(enabled)walletForm(document.getElementById('signup'),true)
+  if(enabled){
+    const signup=document.getElementById('signup')
+    walletForm(signup,true)
+    if(location.hash==='#register'){signup.open=true;signup.querySelector('input').focus()}
+  }
 }).catch(()=>{})
