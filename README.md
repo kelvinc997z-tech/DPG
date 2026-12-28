@@ -68,4 +68,4 @@ Di Workers & Pages, buka Worker `drackpay`, lalu Settings > Build. Hubungkan Git
 - Root directory: root repo
 - Build variable `SKIP_DEPENDENCY_INSTALL`: `1`, karena halaman ini tidak memakai paket npm
 
-Setiap perubahan di `main` lalu terbit otomatis. Setelah deployment pertama berhasil, periksa alamat workers.dev yang diberikan Cloudflare. Bandingkan konten dengan landing/index.html dan uji kedua bahasa. Domain drackpay.online saat ini memakai ChatGPT Sites. Pindahkan domain melalui Settings > Domains & Routes pada Worker hanya setelah alamat workers.dev berfungsi. Hindari mengubah DNS sebelum Worker siap.
+Setiap perubahan di `main` lalu terbit otomatis. Setelah deployment pertama berhasil, periksa alamat workers.dev yang diberikan Cloudflare. Bandingkan konten dengan landing/index.html dan uji kedua bahasa. Domain drackpay.online dipasang lewat `routes` di `wrangler.jsonc`. Zona domainnya harus aktif di akun Cloudflare yang sama, tanpa record CNAME lain di nama itu. Subdomain www belum dipasang.
