@@ -16,7 +16,7 @@ function api(origin, authorization, fetcher) {
       ...(data && {method:'POST',body:JSON.stringify(data)}),
       headers:{Authorization:authorization,Accept:'application/json',
         ...(data && {'Content-Type':'application/json'}),...headers},
-      redirect:'error',signal:AbortSignal.timeout(8500),
+      redirect:'manual',signal:AbortSignal.timeout(8500),
     })
     if (!response.ok) throw new Error('Liquidity provider unavailable')
     return response.json()
