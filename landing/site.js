@@ -62,3 +62,21 @@ if(topMenus.length){
   addEventListener('hashchange',showLinkedMenu)
   showLinkedMenu()
 }
+
+const ribbon=document.querySelector('.ribbon')
+if(ribbon){
+  const brands=[...ribbon.children]
+  for(let i=0;i<Math.ceil(Math.max(screen.width,innerWidth)/840)+1;i++){
+    for(const brand of brands){
+      const copy=brand.cloneNode(true)
+      copy.setAttribute('aria-hidden','true')
+      copy.querySelectorAll('a').forEach(link=>link.tabIndex=-1)
+      ribbon.append(copy)
+    }
+  }
+  ribbon.classList.add('loop')
+  $('pause-ribbon').onclick=event=>{
+    const paused=$('drack-wallet').classList.toggle('paused')
+    event.currentTarget.setAttribute('aria-pressed',String(paused))
+  }
+}

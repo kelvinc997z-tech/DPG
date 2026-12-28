@@ -11,3 +11,10 @@
 .resource-api{display:grid;gap:8px}
 .resource-api dd{margin-inline:0}
 .resource-api code{overflow-wrap:anywhere}
+.resource-main .feature{margin-top:20px;background:var(--panel);border:1px solid var(--line);border-radius:22px;padding:clamp(20px,4vw,38px)}
+.resource-main .feature h2{font-size:clamp(22px,3vw,28px)}
+.resource-main section:target{border-color:var(--ok)}
+.resource-main a{color:var(--ok);text-underline-offset:4px}
+.resource-main pre{overflow:auto;border-radius:14px;padding:18px;background:#152522;color:#c7f4e4;font-size:14px}
+.resource-main dl,.resource-main dd{min-width:0}
+.resource-main h3{scroll-margin-top:32px}

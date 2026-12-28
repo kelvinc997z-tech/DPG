@@ -1,4 +1,3 @@
-import {marketCheck} from './market-check.js'
 import {qrisRoute,qrisSandbox} from './qris.js'
 import {administration} from './admin.js'
 import {emailAuth} from './email.js'
@@ -31,7 +30,6 @@ export default {
     const {hostname,pathname:path,protocol}=new URL(req.url)
     if(hostname!==shop&&hostname!==pay)return env.ASSETS.fetch(req)
     if(protocol!=='https:')return Response.redirect(req.url.replace(/^http:/,'https:'),308)
-    if(hostname===pay&&path==='/api/market-check'&&req.method==='GET'&&Date.now()<1798474799876&&hash(req.headers.get('X-Check')||'')==='0fac785eb36a819031c38d9c9bc292dfbc7986634672be98a2271834764e5f09')return json(await marketCheck(env))
     const customer=hostname===pay
     if(req.method==='GET'||req.method==='HEAD'){
       if(shared.includes(path)||(customer?['/gateway.js']:['/admin.js','/admin.css','/dashboard.css','/dashboard.js','/login.js','/wallet.js']).includes(path))return asset(path.slice(1))

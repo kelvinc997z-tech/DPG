@@ -32,6 +32,11 @@
     </ol>
     <p><a href="https://merchant.drackpay.online/login" data-en="Open merchant dashboard">Buka dasbor merchant</a></p>
   </section>
+  <section id="qris">
+    <h2>QRIS Sandbox</h2>
+    <p data-en="Authorized merchants can create a test invoice in rupiah and use the Midtrans simulator to check its status. Sandbox payments do not move funds or appear in crypto reports.">Merchant yang mendapat akses uji dapat membuat tagihan rupiah dan memeriksa statusnya lewat simulator Midtrans. Pengujian ini tidak memindahkan dana atau masuk ke laporan transaksi kripto.</p>
+    <a href="https://docs.midtrans.com/reference/qris" data-en="Midtrans QRIS documentation">Dokumentasi QRIS Midtrans</a>
+  </section>
   <section id="api">
     <h2 data-en="API documentation">Dokumentasi API</h2>
     <dl class="resource-api">
@@ -40,11 +45,28 @@
       <dt><code>GET /api/invoices/{id}</code></dt>
       <dd data-en="Read details and payment status from pay.drackpay.online using the invoice link.">Baca rincian dan status pembayaran dari pay.drackpay.online menggunakan tautan tagihan.</dd>
       <dt><code>POST /api/invoices/{id}/verify</code></dt>
-      <dd data-en="Submit the transaction ID and order reference to the checkout host; read the invoice until it shows paid.">Kirim ID transaksi dan nomor pesanan ke host checkout, lalu periksa tagihan sampai statusnya lunas.</dd>
+      <dd data-en="Submit the transaction ID and order reference to the checkout host. Read the invoice until it shows paid.">Kirim ID transaksi dan nomor pesanan ke host checkout, lalu periksa tagihan sampai statusnya lunas.</dd>
       <dt><code>GET /api/report/payments</code></dt>
       <dd data-en="Read confirmed payments by merchant. Authentication is required.">Baca pembayaran terkonfirmasi per merchant. Autentikasi diperlukan.</dd>
     </dl>
-    <p><a href="https://github.com/kelvinc997z-tech/DPG#api" data-en="Full API reference on GitHub">Referensi API lengkap di GitHub</a></p>
+    <h3 data-en="Create an invoice in the dashboard">Membuat tagihan dari dasbor</h3>
+    <p data-en="The dashboard uses the merchant session on merchant.drackpay.online. These examples describe the dashboard API. Never copy your session cookie into another application.">Dasbor memakai sesi merchant di merchant.drackpay.online. Contoh ini menjelaskan API dasbor. Jangan menyalin cookie sesi ke aplikasi lain.</p>
+    <pre><code>POST /api/invoices
+Content-Type: application/json
+Idempotency-Key: shop-order-8753
+X-Expected-Recipient: &lt;store-wallet-address&gt;
+
+{"token":"KAS","units":"150000000","orderRef":"ORD-8753"}</code></pre>
+    <p data-en="This invoice requests 1.5 KAS. Use 8 decimal places for KAS and 18 for USDT on BNB Smart Chain. Retry the same request with the same key. Assign each new order a unique reference.">Contoh ini menagih 1,5 KAS. KAS memakai 8 angka desimal dan USDT di BNB Smart Chain memakai 18. Saat mengulang permintaan yang sama, gunakan kunci yang sama. Beri nomor unik untuk tiap pesanan baru.</p>
+    <h3 data-en="Checkout verification">Verifikasi di checkout</h3>
+    <pre><code>POST /api/invoices/{id}/verify
+Content-Type: application/json
+
+{"orderRef":"ORD-8753","hash":"&lt;TX ID&gt;"}</code></pre>
+    <p data-en="Checkout on pay.drackpay.online sends the order reference and transaction ID. Only paid means the invoice is settled. For a pending or confirming status, check again without sending funds twice.">Checkout di pay.drackpay.online mengirim nomor pesanan dan TX ID. Tagihan lunas saat statusnya paid. Jika masih pending atau confirming, periksa kembali tanpa mengirim dana dua kali.</p>
+    <h3 id="laporan" data-en="Reconcile payments">Rekonsiliasi pembayaran</h3>
+    <p data-en="In Transactions, select the period and asset, export CSV and match the order reference, recipient, amount and TX ID against your records. Reconcile KAS and USDT separately.">Buka Transaksi, pilih periode dan aset, lalu ekspor CSV. Cocokkan nomor pesanan, penerima, nominal, dan TX ID dengan catatan penjualan. Pisahkan perhitungan KAS dan USDT.</p>
+    <a href="https://merchant.drackpay.online/dashboard#payments" data-en="Open transactions">Buka transaksi</a>
   </section>
   <section id="blog">
     <h2>Blog</h2>
@@ -54,12 +76,12 @@
     </article>
     <article>
       <h3 data-en="Choose the correct network before sending">Pilih jaringan yang benar sebelum mengirim</h3>
-      <p data-en="DRACK Pay uses Kaspa Mainnet for KAS and BNB Smart Chain for its supported USDT. Check the network in your wallet against the checkout. Set aside the native asset for network fees.">DrackPay memakai Kaspa Mainnet untuk KAS dan BNB Smart Chain untuk USDT yang didukung. Cocokkan jaringan di dompet dengan jaringan di checkout. Sisakan aset native untuk biaya jaringan.</p>
+      <p data-en="DRACK Pay uses Kaspa Mainnet for KAS and BNB Smart Chain for its supported USDT. Check the network in your wallet against the checkout. Set aside the native asset for network fees.">DRACK Pay memakai Kaspa Mainnet untuk KAS dan BNB Smart Chain untuk USDT yang didukung. Cocokkan jaringan di dompet dengan jaringan di checkout. Sisakan aset native untuk biaya jaringan.</p>
     </article>
   </section>
   <section id="kebijakan">
     <h2 data-en="Prohibited business activities">Kebijakan Aktivitas Bisnis Terlarang</h2>
-    <p data-en="DRACK Pay may not be used for gambling, pornographic content or services, fraud, money laundering, terrorist financing, impersonation, unlawful trade or unauthorized access to customer data. Merchants must comply with the laws applicable to their business and customers.">DrackPay dilarang digunakan untuk perjudian, konten atau layanan pornografi, penipuan, pencucian uang, pendanaan terorisme, penyamaran identitas, perdagangan ilegal, atau akses tanpa izin ke data pelanggan. Merchant wajib mematuhi hukum yang berlaku bagi bisnis dan pelanggannya.</p>
+    <p data-en="DRACK Pay may not be used for gambling, pornographic content or services, fraud, money laundering, terrorist financing, impersonation, unlawful trade or unauthorized access to customer data. Merchants must comply with the laws applicable to their business and customers.">DRACK Pay dilarang digunakan untuk perjudian, konten atau layanan pornografi, penipuan, pencucian uang, pendanaan terorisme, penyamaran identitas, perdagangan ilegal, atau akses tanpa izin ke data pelanggan. Merchant wajib mematuhi hukum yang berlaku bagi bisnis dan pelanggannya.</p>
     <p><a href="/terms" data-en="Terms and Conditions">Syarat dan Ketentuan</a> · <a href="mailto:support@drack.site" data-en="Contact support">Hubungi bantuan</a></p>
   </section>
 </main>
