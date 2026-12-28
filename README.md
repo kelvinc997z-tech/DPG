@@ -18,7 +18,7 @@ Sebelum produksi, tetapkan negara yang dilayani, validasi aturan dan izin setemp
 
 ## Gateway USDT dan USDC untuk pengembangan
 
-Node.js 24 di Linux x64. Jalankan dari direktori drack-pay.
+Node.js 24 di Linux x64 atau Windows x64. Jalankan dari direktori drack-pay.
 
 ```sh
 npm ci
