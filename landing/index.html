@@ -1,53 +1,223 @@
-<!doctype html><html lang="id"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>DRACK Pay — Demo Pembayaran USDT, USDC, dan KAS</title>
-<meta name="description" content="Coba bayar tagihan dengan USDT, USDC, atau KAS di browser tanpa dompet. Pelajari perbedaan token uji di Anvil dan transfer KAS di jaringan utama Kaspa.">
-<link rel="icon" href="logo.png"><link rel="stylesheet" href="main.css">
-<header><a href="#" class="brand"><img src="logo.png" width="40" alt="">DRACK Pay</a><nav><a href="#how" data-en="How it works">Cara kerja</a><a href="#faq">FAQ</a></nav><div class="controls"><button id="theme" aria-label="Tema / Theme">◐</button><button id="lang">EN</button></div></header>
-<main>
-<section class="hero"><div>
-<h1 data-en="Try a payment with USDT, USDC or KAS">Coba bayar dengan USDT, USDC, atau KAS</h1>
-<p data-en="Choose an asset, enter an amount and follow the invoice from pending to paid. The demo runs without a wallet and sends no funds.">Pilih aset, masukkan nominal, lalu ikuti perubahan status tagihan hingga lunas. Simulasi ini berjalan tanpa dompet dan tidak mengirim dana.</p>
-<div class="links"><a class="cta" href="#try" id="start" data-en="View demo ↗">Lihat simulasi ↗</a><a href="#how" data-en="How it works ↓">Cara kerja ↓</a></div>
-</div>
-<div class="stage" id="try">
-<div class="slip">
-<div class="line"><b>DRACK Pay</b><span data-en="Simulation">Simulasi</span></div>
-<fieldset id="tokens">
-<legend data-en="Payment asset">Aset pembayaran</legend>
-<label><input type="radio" name="token" value="USDT" checked><span><img src="usdt.svg" width="24" height="24" alt="">USDT</span></label>
-<label><input type="radio" name="token" value="USDC"><span><img src="usdc.svg" width="24" height="24" alt="">USDC</span></label>
-<label><input type="radio" name="token" value="KAS"><span><b class="kas" aria-hidden="true">K</b>KAS</span></label>
-</fieldset>
-<label for="amount" data-en="Invoice amount">Nominal tagihan</label>
-<div class="sum"><input id="amount" inputmode="decimal" value="25.00" aria-describedby="unit hint"><b id="unit">USDT</b></div>
-<div class="line"><label data-en="Example network">Contoh jaringan</label><b id="network">Anvil</b></div>
-<div class="line"><label data-en="Recipient">Penerima</label><b>Toko Demo</b></div>
-<div class="line"><label data-en="Reference">Referensi</label><b id="ref">DP-1048</b></div>
-<div class="line"><label>Status</label><b id="state" aria-live="polite"></b></div>
-<button class="cta" id="pay"></button>
-<label id="hint" aria-live="polite">Gunakan maksimal 6 angka desimal.</label>
-</div></div></section>
-<section id="how" aria-labelledby="how-title">
-  <div>
-    <h2 id="how-title" data-en="How DRACK Pay verifies payments">Cara DRACK Pay memeriksa pembayaran</h2>
-    <p data-en="This page simulates the checks. No funds move when you try the demo.">Di halaman ini, Anda bisa mencoba alurnya tanpa mengirim dana.</p>
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>DRACK Pay: verifikasi pembayaran aset digital tanpa menampung dana</title>
+<meta name="description" content="DRACK Pay menerbitkan tagihan USDT, USDC, dan KAS, lalu mencocokkan transaksi pelanggan dengan tagihannya. Layanan masih dalam pengembangan dan belum dibuka untuk umum.">
+<meta name="color-scheme" content="light dark">
+<link rel="icon" href="logo-96.png">
+<link rel="preload" href="Onest-var.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="main.css">
+<script>try{const t=localStorage.getItem('theme');if(t==='light'||t==='dark')document.documentElement.dataset.theme=t}catch{}</script>
+</head>
+<body>
+<a class="skip" href="#isi" data-en="Skip to content">Langsung ke isi</a>
+
+<header class="wrap top">
+  <a href="#" class="brand"><img src="logo-96.png" width="36" height="36" alt="">DRACK Pay</a>
+  <nav aria-label="Menu utama" data-en-label="Main menu">
+    <a href="#simulasi" data-en="Simulation">Simulasi</a>
+    <a href="#dana" data-en="Flow of funds">Alur dana</a>
+    <a href="#status" data-en="Status">Status</a>
+    <a href="#risiko" data-en="Risk">Risiko</a>
+    <a href="#faq">FAQ</a>
+  </nav>
+  <div class="controls">
+    <div class="langs" role="group" aria-label="Bahasa" data-en-label="Language">
+      <button type="button" data-lang="id" aria-pressed="true" lang="id" aria-label="ID, Bahasa Indonesia">ID</button>
+      <button type="button" data-lang="en" aria-pressed="false" lang="en" aria-label="EN, English">EN</button>
+    </div>
+    <button type="button" id="theme" aria-label="Mode gelap" data-en-label="Dark mode" aria-pressed="false">
+      <svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="7.25" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M10 2.75a7.25 7.25 0 0 1 0 14.5z" fill="currentColor"/></svg>
+    </button>
   </div>
-  <div class="methods">
-    <article>
-      <h3><img src="usdt.svg" width="26" height="26" alt=""><img src="usdc.svg" width="26" height="26" alt="">USDT &amp; USDC</h3>
-      <p data-en="On Anvil, a smart contract checks the token and amount against the invoice. If both match, it transfers the test tokens directly to the merchant.">Di jaringan lokal Anvil, kontrak pintar mencocokkan jenis token dan nominal dengan tagihan. Jika keduanya sesuai, token uji langsung masuk ke dompet penjual.</p>
-    </article>
-    <article>
-      <h3><b class="kas" aria-hidden="true">K</b>Kaspa (KAS)</h3>
-      <p data-en="On Kaspa Mainnet, each invoice has its own payment address. DRACK Pay checks the recipient, amount and confirmations using the transaction ID. Real transfers are irreversible.">Di Kaspa Mainnet, setiap tagihan punya alamat pembayaran sendiri. DRACK Pay memakai ID transaksi untuk memeriksa alamat penerima, nominal, dan konfirmasi jaringan. Transfer KAS asli tidak bisa dibatalkan.</p>
-    </article>
+</header>
+
+<main id="isi" tabindex="-1">
+<section class="wrap hero">
+  <h1 data-en="Digital asset payment verification without custody of funds">Verifikasi pembayaran aset digital tanpa menampung dana</h1>
+  <div class="lead">
+    <p data-en="DRACK Pay issues invoices in USDT, USDC and KAS, then matches the customer’s transaction against the invoice. Funds move from the customer’s wallet to the merchant’s address.">DRACK Pay menerbitkan tagihan USDT, USDC, dan KAS, lalu mencocokkan transaksi pelanggan dengan tagihannya. Dana berpindah dari dompet pelanggan ke alamat merchant.</p>
+    <p data-en="The service is in development and is not open to the public.">Layanan masih dalam pengembangan dan belum dibuka untuk umum.</p>
+    <div class="links">
+      <a class="cta" id="start" href="#simulasi" data-en="Run the simulation">Jalankan simulasi</a>
+      <a class="plain" href="#status" data-en="View service status">Lihat status layanan</a>
+    </div>
   </div>
 </section>
-<section id="faq"><h2>FAQ</h2>
-<details><summary data-en="Does this demo use a blockchain?">Apakah demo ini terhubung ke blockchain?</summary><p data-en="No. The status changes only in your browser. A paid invoice here is a sample, so you cannot use it as proof of payment.">Tidak. Status hanya berubah di browser Anda. Tagihan yang berstatus lunas di sini tidak bisa digunakan sebagai bukti pembayaran.</p></details>
-<details><summary data-en="Can I pay with USDT or USDC on Kaspa?">Apakah saya bisa membayar dengan USDT atau USDC di Kaspa?</summary><p data-en="No. DRACK Pay uses only KAS, Kaspa’s native coin, on Kaspa Mainnet. You can enter up to eight decimal places for KAS and six for USDT or USDC.">Tidak. Di jaringan utama Kaspa, DRACK Pay hanya menggunakan KAS, koin asli Kaspa. Anda bisa memasukkan hingga delapan angka desimal untuk KAS dan enam untuk USDT atau USDC.</p></details>
-<details><summary data-en="Do I need ETH?">Apakah saya perlu ETH?</summary><p data-en="The browser demo is free. On Anvil, test ETH covers only the network fee (gas). Kaspa uses KAS for network fees.">Demo di browser gratis. Di Anvil, ETH uji hanya digunakan untuk biaya jaringan (gas). Di Kaspa, biaya jaringan dibayar dalam KAS.</p></details>
-<details><summary data-en="Can I send real KAS from this page?">Bisakah saya mengirim KAS asli dari halaman ini?</summary><p data-en="No. This demo never requests a transfer. A real Kaspa Mainnet transfer is irreversible. Always check the network, address and amount before sending funds from a wallet.">Tidak. Demo ini tidak meminta Anda mengirim dana. Transfer di jaringan utama Kaspa tidak bisa dibatalkan. Selalu periksa jaringan, alamat, dan nominal sebelum mengirim dana dari dompet.</p></details>
-</section></main>
-<footer><div>PT Drack Things Indonesia<br>drackpay.online</div> <a href="#" data-en="Back to top ↑">Kembali ke atas ↑</a></footer>
-<script src="demo.js"></script></html>
+
+<section class="wrap" id="simulasi" aria-labelledby="sim-title">
+  <div class="console">
+    <form id="setup" novalidate>
+      <h2 id="sim-title" data-en="Payment check simulation">Simulasi pemeriksaan pembayaran</h2>
+      <p class="note" data-en="Runs in your browser. No wallet is used and no funds are sent.">Berjalan di browser Anda, tanpa dompet dan tanpa pengiriman dana.</p>
+
+      <fieldset class="assets">
+        <legend data-en="Invoice asset">Aset tagihan</legend>
+        <label><input type="radio" name="token" value="USDT" checked><span><img src="usdt.svg" width="22" height="22" alt="">USDT</span></label>
+        <label><input type="radio" name="token" value="USDC"><span><img src="usdc.svg" width="22" height="22" alt="">USDC</span></label>
+        <label><input type="radio" name="token" value="KAS"><span><b class="kas" aria-hidden="true">K</b>KAS</span></label>
+      </fieldset>
+
+      <div class="field">
+        <label for="amount" data-en="Invoice amount">Nominal tagihan</label>
+        <div class="sum"><input id="amount" inputmode="decimal" autocomplete="off" maxlength="16" value="25,00" aria-describedby="hint"><b id="unit">USDT</b></div>
+        <p id="hint" class="hint">Maksimal 6 angka desimal.</p>
+      </div>
+
+      <fieldset class="cases">
+        <legend data-en="Customer’s transaction">Transaksi pelanggan</legend>
+        <label><input type="radio" name="case" value="ok" checked><span data-en="Matches the invoice">Sesuai tagihan</span></label>
+        <label><input type="radio" name="case" value="amount"><span data-en="Amount too low">Nominal kurang</span></label>
+        <label><input type="radio" name="case" value="payee"><span data-en="Different recipient">Penerima berbeda</span></label>
+      </fieldset>
+
+      <button class="cta" id="run" data-en="Check the transaction">Periksa transaksi</button>
+    </form>
+
+    <div class="record">
+      <div class="verdict" id="verdict" data-state="idle">
+        <div><span data-en="Invoice DP-1048">Tagihan DP-1048</span><strong id="state">Menunggu pembayaran</strong></div>
+        <p id="detail">Transaksi belum diperiksa.</p>
+      </div>
+      <p class="sr" id="live" role="status"></p>
+      <table role="table" id="checks">
+        <caption class="sr" data-en="Invoice details compared with the transaction">Perbandingan data tagihan dengan transaksi</caption>
+        <thead role="rowgroup"><tr role="row">
+          <th role="columnheader" scope="col" data-en="Check">Pemeriksaan</th>
+          <th role="columnheader" scope="col" data-en="Invoice">Tagihan</th>
+          <th role="columnheader" scope="col" data-en="Transaction">Transaksi</th>
+          <th role="columnheader" scope="col" data-en="Result">Hasil</th>
+        </tr></thead>
+        <tbody role="rowgroup"></tbody>
+      </table>
+    </div>
+  </div>
+</section>
+
+<section class="wrap" id="dana" aria-labelledby="dana-title">
+  <div class="split">
+    <div>
+      <h2 id="dana-title" data-en="Funds go directly to the merchant">Dana langsung menuju merchant</h2>
+      <p data-en="The merchant sets the receiving address. For USDT and USDC, a smart contract moves the tokens from customer to merchant in a single transaction. For KAS, the customer sends directly to an address reserved for that invoice.">Merchant menentukan alamat penerimanya sendiri. Untuk USDT dan USDC, kontrak pintar memindahkan token dari pelanggan ke merchant dalam satu transaksi. Untuk KAS, pelanggan mengirim langsung ke alamat khusus tagihan tersebut.</p>
+    </div>
+    <div class="flow">
+      <div class="node" data-en="Customer’s wallet">Dompet pelanggan</div>
+      <div class="wire"><span data-en="Funds">Dana</span></div>
+      <div class="node" data-en="Merchant’s address">Alamat merchant</div>
+      <div class="tap"><span data-en="Reads the transaction">Membaca transaksi</span></div>
+      <div class="node ink">DRACK Pay</div>
+    </div>
+  </div>
+  <div class="duties">
+    <div>
+      <h3 data-en="What DRACK Pay does">Yang dilakukan DRACK Pay</h3>
+      <ul>
+        <li data-en="Issues an invoice with its asset, amount and recipient">Menerbitkan tagihan berisi aset, nominal, dan penerima</li>
+        <li data-en="Matches the transaction on the network against the invoice">Mencocokkan transaksi di jaringan dengan tagihan</li>
+        <li data-en="Marks the invoice paid once every check passes">Menandai tagihan lunas setelah semua pemeriksaan sesuai</li>
+      </ul>
+    </div>
+    <div>
+      <h3 data-en="What DRACK Pay does not do">Yang tidak dilakukan DRACK Pay</h3>
+      <ul>
+        <li data-en="Hold customer funds or wallet private keys">Menampung dana pelanggan atau kunci privat dompet</li>
+        <li data-en="Advance payments, exchange assets or guarantee rates">Menalangi pembayaran, menukar aset, atau menjamin kurs</li>
+        <li data-en="Pay out to bank accounts">Mencairkan dana ke rekening bank</li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<section class="wrap" id="status" aria-labelledby="status-title">
+  <div class="headline">
+    <h2 id="status-title" data-en="Service status">Status layanan</h2>
+    <p data-en="As of 28 December 2026">Per 28 Desember 2026</p>
+  </div>
+  <table role="table" class="ledger">
+    <caption class="sr" data-en="Status of each payment method">Status setiap metode pembayaran</caption>
+    <thead role="rowgroup"><tr role="row">
+      <th role="columnheader" scope="col" data-en="Method">Metode</th>
+      <th role="columnheader" scope="col" data-en="Network">Jaringan</th>
+      <th role="columnheader" scope="col" data-en="Funds">Dana</th>
+      <th role="columnheader" scope="col" data-en="Status">Status</th>
+    </tr></thead>
+    <tbody role="rowgroup">
+      <tr role="row">
+        <th role="rowheader" scope="row" data-en="USDT and USDC">USDT dan USDC</th>
+        <td role="cell" data-th="Jaringan" data-en-th="Network" data-en="Anvil, a local test chain">Anvil, rantai uji lokal</td>
+        <td role="cell" data-th="Dana" data-en-th="Funds" data-en="Test tokens with no value">Token uji tanpa nilai</td>
+        <td role="cell" data-th="Status" data-en-th="Status" data-en="Local testing. Not yet deployed to the Sepolia test network.">Pengujian lokal. Belum tersedia di jaringan uji Sepolia.</td>
+      </tr>
+      <tr role="row">
+        <th role="rowheader" scope="row">Kaspa (KAS)</th>
+        <td role="cell" data-th="Jaringan" data-en-th="Network">Kaspa Mainnet</td>
+        <td role="cell" data-th="Dana" data-en-th="Funds" data-en="Real funds">Dana asli</td>
+        <td role="cell" data-th="Status" data-en-th="Status" data-en="Prototype for one merchant. Not open to the public.">Prototipe untuk satu merchant. Belum dibuka untuk umum.</td>
+      </tr>
+      <tr role="row">
+        <th role="rowheader" scope="row" data-en="Rupiah via QRIS">Rupiah melalui QRIS</th>
+        <td role="cell" data-th="Jaringan" data-en-th="Network" data-en="Not connected">Belum tersambung</td>
+        <td role="cell" data-th="Dana" data-en-th="Funds" data-en="None">Tidak ada</td>
+        <td role="cell" data-th="Status" data-en-th="Status" data-en="Simulation only. Requires a licensed payment partner.">Hanya simulasi. Memerlukan mitra pembayaran berizin.</td>
+      </tr>
+    </tbody>
+  </table>
+</section>
+
+<section class="wrap" id="risiko" aria-labelledby="risk-title">
+  <h2 id="risk-title" data-en="Risks and limitations">Risiko dan batasan</h2>
+  <dl class="risks">
+    <div><dt data-en="Transfers cannot be reversed">Transfer tidak dapat dibatalkan</dt>
+      <dd data-en="KAS sent on Kaspa Mainnet cannot be recalled. Check the network, address and amount before sending.">KAS yang dikirim di Kaspa Mainnet tidak dapat ditarik kembali. Periksa jaringan, alamat, dan nominal sebelum mengirim.</dd></div>
+    <div><dt data-en="Confirmations are not a guarantee">Konfirmasi bukan jaminan</dt>
+      <dd data-en="The KAS confirmation threshold is a prototype setting. The check also relies on a single external data source.">Ambang konfirmasi KAS adalah pengaturan prototipe. Pemeriksaannya juga bergantung pada satu sumber data eksternal.</dd></div>
+    <div><dt data-en="The software has not been audited">Perangkat lunak belum diaudit</dt>
+      <dd data-en="Merchants need to verify a payment independently before handing over goods.">Merchant perlu memeriksa pembayaran secara mandiri sebelum menyerahkan barang.</dd></div>
+    <div><dt data-en="Payments within Indonesia">Pembayaran domestik di Indonesia</dt>
+      <dd data-en="Domestic payments are planned to stay in rupiah through a licensed payment partner. Digital assets require a regulatory review for each region first.">Pembayaran domestik direncanakan tetap dalam rupiah melalui mitra pembayaran berizin. Penggunaan aset digital memerlukan tinjauan regulasi di tiap wilayah terlebih dahulu.</dd></div>
+  </dl>
+</section>
+
+<section class="wrap split" id="faq" aria-labelledby="faq-title">
+  <h2 id="faq-title" data-en="Frequently asked questions">Pertanyaan umum</h2>
+  <div>
+    <details><summary data-en="Does the simulation use a blockchain?">Apakah simulasi ini terhubung ke blockchain?</summary><p data-en="No. The result is calculated in your browser. An invoice marked paid here is a sample and is not proof of payment.">Tidak. Hasilnya dihitung di browser Anda. Tagihan yang berstatus lunas di sini hanya contoh dan bukan bukti pembayaran.</p></details>
+    <details><summary data-en="What happens when the amount or recipient does not match?">Apa yang terjadi jika nominal atau penerimanya tidak sesuai?</summary><p data-en="On Anvil, the contract rejects a different amount and the test tokens do not move. On Kaspa, the invoice stays unpaid while the amount received is too low. Excess KAS, or KAS sent to the wrong address, cannot be recalled, so a refund depends on whoever owns the receiving address.">Di Anvil, kontrak menolak nominal yang berbeda dan token uji tidak berpindah. Di Kaspa, tagihan tetap belum lunas selama jumlah yang diterima kurang. Kelebihan KAS, atau KAS yang terkirim ke alamat yang salah, tidak dapat ditarik kembali, sehingga pengembaliannya bergantung pada pemilik alamat penerima.</p></details>
+    <details><summary data-en="Can USDT or USDC be paid over Kaspa?">Apakah USDT atau USDC dapat dibayar melalui Kaspa?</summary><p data-en="No. On Kaspa, DRACK Pay accepts only KAS, the network’s native coin. Amounts support up to eight decimal places for KAS and six for USDT and USDC.">Tidak. Di Kaspa, DRACK Pay hanya menerima KAS, koin asli jaringan tersebut. Nominal KAS mendukung hingga delapan angka desimal, sedangkan USDT dan USDC enam.</p></details>
+    <details><summary data-en="Is ETH required?">Apakah ETH diperlukan?</summary><p data-en="Not for this simulation. On Anvil, test ETH covers the network fee (gas). On Kaspa, network fees are paid in KAS.">Tidak untuk simulasi ini. Di Anvil, ETH uji dipakai untuk biaya jaringan (gas). Di Kaspa, biaya jaringan dibayar dalam KAS.</p></details>
+  </div>
+</section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <div class="foot">
+      <div class="identity">
+        <a href="#" class="mark"><img src="logo-96.png" width="56" height="56" alt="">DRACK Pay</a>
+        <p data-en="Digital asset payment verification without custody of funds.">Verifikasi pembayaran aset digital tanpa menampung dana.</p>
+      </div>
+      <dl class="facts">
+        <div><dt data-en="Operator">Pengelola</dt><dd>PT Drack Things Indonesia</dd></div>
+        <div><dt data-en="Contact">Kontak</dt><dd><a href="mailto:support@drackpay.online">support@<wbr>drackpay.online</a></dd></div>
+        <div><dt data-en="Service status">Status layanan</dt><dd data-en="In development, not open to the public">Dalam pengembangan, belum dibuka untuk umum</dd></div>
+      </dl>
+      <nav aria-label="Menu bawah" data-en-label="Footer menu">
+        <a href="#simulasi" data-en="Simulation">Simulasi</a>
+        <a href="#dana" data-en="Flow of funds">Alur dana</a>
+        <a href="#status" data-en="Status">Status</a>
+        <a href="#risiko" data-en="Risk">Risiko</a>
+        <a href="#faq">FAQ</a>
+      </nav>
+    </div>
+    <div class="legal">
+      <p data-en="© 2026 PT Drack Things Indonesia. All rights reserved.">© 2026 PT Drack Things Indonesia. Seluruh hak dilindungi.</p>
+      <p data-en="USDT and USDC on this page refer to test tokens. DRACK Pay is not affiliated with their issuers or with Kaspa.">USDT dan USDC di halaman ini merujuk pada token uji. DRACK Pay tidak berafiliasi dengan penerbitnya maupun dengan Kaspa.</p>
+      <a href="#" data-en="Back to top">Kembali ke atas</a>
+    </div>
+  </div>
+</footer>
+<script src="demo.js"></script>
+</body>
+</html>
