@@ -2,35 +2,247 @@ import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {DatabaseSync} from 'node:sqlite'
 import {PublicKey} from 'kaspa-wasm'
-import {kaspaStore} from './kaspa.js'
+import {CONFIRMATIONS,kaspaStore} from './kaspa.js'
 
-test('KAS mainnet: single-use recipient, timestamps, exact amount and acceptance depth',async t=>{
-  const db=new DatabaseSync(':memory:')
+const keys=['0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798',
+  '02c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee5']
+const [address,other]=keys.map(key=>new PublicKey(key).toAddress(0).toString())
+const id=letter=>letter.repeat(64)
+const KAS=100000000
+
+// A stand-in for the two api.kaspa.org views the gateway reads.
+function setup(t,{pool=[address],db=new DatabaseSync(':memory:')}={}){
   t.after(()=>db.close())
-  const address=new PublicKey('0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798').toAddress(0).toString()
-  const store=kaspaStore(db,[address])
-  const hash='a'.repeat(64)
-  const tx={transaction_id:hash,is_accepted:true,subnetwork_id:'0'.repeat(40),inputs:[{}],
-    accepting_block_hash:'b'.repeat(64),accepting_block_blue_score:101,
-    outputs:[{script_public_key_address:address,amount:100000001}]}
-  let blueScore=100
-  t.mock.method(globalThis,'fetch',async url=>Response.json(url.endsWith('blue-score')?{blueScore}:tx))
-  const row=await store.create('order-01','100000001')
-  const verify=()=>store.verify(store.get(row.id),hash)
-  assert.deepEqual(await store.create('order-01','100000001'),row)
-  await assert.rejects(store.create('order-02','100000001'),/unused/)
-  tx.block_time=row.created-1
-  await assert.rejects(verify(),/predates/)
-  tx.block_time=row.created+1000
-  tx.outputs[0].amount--
-  await assert.rejects(verify(),/amount/)
-  tx.outputs[0].amount++
-  tx.is_accepted=false
-  await assert.rejects(verify(),/accepted/)
-  tx.is_accepted=true
-  blueScore=200
-  assert.equal((await verify()).status,'confirming')
-  blueScore++
-  assert.equal((await verify()).status,'paid')
-  assert.equal((await verify()).tx,hash)
+  const chain={tip:1000,txs:[],down:false,calls:0}
+  t.mock.method(globalThis,'fetch',async url=>{
+    chain.calls++
+    const {origin,pathname,searchParams}=new URL(url)
+    assert.equal(origin,'https://api.kaspa.org')
+    if(chain.down)return new Response('',{status:500})
+    if(pathname==='/info/virtual-chain-blue-score')return Response.json({blueScore:chain.tip})
+    const one=pathname.match(/^\/transactions\/(.+)$/)?.[1]
+    if(one){
+      const tx=chain.txs.find(x=>x.transaction_id===one)
+      return tx?Response.json(tx):new Response('',{status:404})
+    }
+    const target=pathname.match(/^\/addresses\/(.+)\/full-transactions$/)[1]
+    const touches=chain.txs.filter(tx=>tx.outputs.some(o=>o.script_public_key_address===target)||
+      tx.inputs.some(i=>i.previous_outpoint_address===target))
+    const from=Number(searchParams.get('offset'))
+    return Response.json(touches.slice(from,from+Number(searchParams.get('limit'))))
+  })
+  function pay(name,amount,{to=address,score=chain.tip+1,...rest}={}){
+    const tx={transaction_id:id(name),is_accepted:true,subnetwork_id:'0'.repeat(40),
+      inputs:[{previous_outpoint_hash:id('0'),previous_outpoint_index:'0',previous_outpoint_address:'kaspa:customer'}],
+      accepting_block_hash:id('e'),accepting_block_blue_score:score,
+      outputs:[{index:0,script_public_key_address:to,amount},{index:1,script_public_key_address:'kaspa:customer',amount:5}],...rest}
+    chain.txs.unshift(tx)
+    return tx
+  }
+  const store=kaspaStore(db,pool)
+  const read=row=>store.view(store.get(row.id))
+  // Moves the clock as well, because a sweep leaves recently read invoices alone.
+  let clock=Date.now()
+  t.mock.method(Date,'now',()=>clock)
+  const sweep=async(ms=20000)=>{clock+=ms;await store.sweep()}
+  return {chain,db,store,pay,read,sweep}
+}
+
+test('KAS is paid at 1200 confirmations, not one block earlier',async t=>{
+  const {chain,store,pay,read,sweep}=setup(t)
+  assert.equal(CONFIRMATIONS,1200)
+  const row=await store.create('order-01',String(KAS))
+  assert.deepEqual(await store.create('order-01',String(KAS)),row)
+  await assert.rejects(store.create('order-01','5'),/Idempotency/)
+  await assert.rejects(store.create('order-02',String(KAS)),/unused/)
+  await sweep()
+  assert.equal(read(row).status,'pending')
+  pay('a',KAS)
+  await sweep()
+  assert.equal(read(row).status,'confirming')
+  chain.tip=1001+1199
+  await sweep()
+  assert.equal(read(row).status,'confirming')
+  assert.equal(read(row).payments[0].confirmations,1199)
+  chain.tip++
+  await sweep()
+  const paid=read(row)
+  assert.equal(paid.status,'paid')
+  assert.equal(paid.tx,id('a'))
+  assert.equal(paid.missing+paid.excess,'00')
+})
+
+test('A short payment is recorded and the remainder completes the invoice',async t=>{
+  const {chain,store,pay,read,sweep}=setup(t)
+  const row=await store.create('order-01',String(KAS))
+  pay('a',0.4*KAS)
+  await sweep()
+  assert.equal(read(row).status,'underpaid')
+  assert.equal(read(row).received,String(0.4*KAS))
+  assert.equal(read(row).missing,String(0.6*KAS))
+  chain.tip+=5000
+  await sweep()
+  assert.equal(read(row).status,'underpaid','confirmations never turn a short payment into a paid invoice')
+  pay('b',0.6*KAS)
+  await sweep()
+  assert.equal(read(row).status,'confirming')
+  chain.tip+=1201
+  await sweep()
+  assert.equal(read(row).status,'paid')
+  assert.equal(read(row).payments.length,2)
+})
+
+test('Overpayment and a second payment after paid are shown as excess',async t=>{
+  const {chain,store,pay,read,sweep}=setup(t)
+  const row=await store.create('order-01',String(KAS))
+  pay('a',1.5*KAS)
+  chain.tip+=1201
+  await sweep()
+  assert.equal(read(row).status,'paid')
+  assert.equal(read(row).excess,String(0.5*KAS))
+  const {paidAt}=read(row)
+  pay('b',KAS)
+  await sweep()
+  assert.equal(read(row).status,'paid')
+  assert.equal(read(row).excess,String(1.5*KAS))
+  assert.equal(read(row).payments[1].status,'confirming')
+  assert.equal(read(row).paidAt,paidAt)
+})
+
+test('Several outputs in one transaction count together, and one transaction can pay two invoices',async t=>{
+  const {store,pay,read,sweep}=setup(t,{pool:[address,other]})
+  const a=await store.create('order-01',String(KAS)), b=await store.create('order-02','7')
+  pay('a',0,{outputs:[{index:0,script_public_key_address:address,amount:KAS/2},
+    {index:1,script_public_key_address:address,amount:KAS/2},{index:2,script_public_key_address:other,amount:7}]})
+  await sweep()
+  assert.equal(read(a).received,String(KAS))
+  assert.equal(read(b).received,'7')
+})
+
+test('Change returned to the invoice address is not a customer payment',async t=>{
+  const {chain,store,pay,read,sweep}=setup(t)
+  const row=await store.create('order-01',String(KAS))
+  pay('a',0.6*KAS)
+  chain.tip+=1300
+  await sweep()
+  const input={previous_outpoint_hash:id('a'),previous_outpoint_index:'0'}
+  pay('b',0.5*KAS,{inputs:[{...input,previous_outpoint_address:address}]})
+  // The indexer may leave the address of an input out. The outpoint still gives it away.
+  pay('c',0.5*KAS,{inputs:[{...input,previous_outpoint_address:null}]})
+  chain.tip+=1300
+  await sweep()
+  assert.equal(read(row).status,'underpaid')
+  assert.equal(read(row).received,String(0.6*KAS))
+})
+
+test('Transactions that are not accepted, not native or older than the invoice do not count',async t=>{
+  const {chain,store,pay,read,sweep}=setup(t)
+  pay('d',KAS,{score:1000})
+  const row=await store.create('order-01',String(KAS))
+  pay('a',KAS,{is_accepted:false,accepting_block_hash:null,accepting_block_blue_score:null})
+  pay('b',KAS,{subnetwork_id:'01'+'0'.repeat(38)})
+  pay('c',KAS,{inputs:[]})
+  chain.tip+=5000
+  await sweep()
+  assert.equal(read(row).status,'pending')
+  await assert.rejects(store.verify(store.get(row.id),id('a')),/not accepted/)
+  await assert.rejects(store.verify(store.get(row.id),id('d')),/predates/)
+})
+
+test('A reorganisation removes an unconfirmed payment and allows a replacement',async t=>{
+  const {chain,store,pay,read,sweep}=setup(t)
+  const row=await store.create('order-01',String(KAS))
+  const lost=pay('a',KAS)
+  await sweep()
+  assert.equal(read(row).status,'confirming')
+  Object.assign(lost,{is_accepted:false,accepting_block_hash:null,accepting_block_blue_score:null})
+  await sweep()
+  assert.equal(read(row).status,'pending')
+  assert.equal(read(row).received,'0')
+  pay('b',KAS)
+  chain.tip+=1201
+  await sweep()
+  assert.equal(read(row).status,'paid')
+  assert.equal(read(row).tx,id('b'))
+  // Accepted again in a later block: depth restarts from that block.
+  Object.assign(lost,{is_accepted:true,accepting_block_hash:id('f'),accepting_block_blue_score:chain.tip})
+  await sweep()
+  assert.equal(read(row).payments.find(p=>p.tx===id('a')).confirmations,0)
+})
+
+test('An indexer outage changes nothing and the next check catches up',async t=>{
+  const {chain,store,pay,read,sweep}=setup(t)
+  const row=await store.create('order-01',String(KAS))
+  pay('a',KAS)
+  await sweep()
+  const before=read(row)
+  chain.down=true
+  chain.tip+=1300
+  await sweep().catch(()=>{})
+  assert.deepEqual(read(row),before)
+  chain.down=false
+  await sweep(90000)
+  assert.equal(read(row).status,'paid')
+})
+
+test('Old invoices are read less often, but late payments are still found',async t=>{
+  const {chain,store,pay,read,sweep}=setup(t)
+  const row=await store.create('order-01',String(KAS))
+  await sweep(30*86400000)
+  const calls=chain.calls
+  await sweep()
+  assert.equal(chain.calls,calls,'not read again after 20 seconds')
+  pay('a',KAS)
+  store.watch(row.id)
+  await sweep()
+  assert.equal(read(row).status,'confirming','an open checkout brings it back to every 20 seconds')
+  chain.tip+=1300
+  await sweep()
+  pay('b',1)
+  await sweep(86400000)
+  assert.equal(read(row).excess,'1')
+})
+
+test('Submitting a transaction ID checks at once and explains a refusal',async t=>{
+  const {store,pay}=setup(t)
+  const row=await store.create('order-01',String(KAS))
+  const verify=hash=>store.verify(store.get(row.id),hash)
+  await assert.rejects(verify('0x'+id('a')),{status:400})
+  await assert.rejects(verify(id('a')),{status:404})
+  pay('b',KAS,{to:other})
+  await assert.rejects(verify(id('b')),{status:422})
+  pay('a',KAS-1)
+  const result=await verify(id('a'))
+  assert.equal(result.status,'underpaid')
+  assert.equal(result.missing,'1')
+})
+
+test('More than one page of address history is read',async t=>{
+  const {store,pay,read,sweep}=setup(t)
+  const row=await store.create('order-01',String(KAS))
+  const first=pay('a',KAS)
+  for(let i=0;i<600;i++)pay('b',1,{transaction_id:(i+1).toString(16).padStart(64,'0')})
+  assert.ok(first)
+  await sweep()
+  assert.equal(read(row).received,String(KAS+600))
+})
+
+test('An older database keeps its paid invoice and resumes a confirming one',async t=>{
+  const db=new DatabaseSync(':memory:')
+  db.exec(`CREATE TABLE kas_invoices(
+    id TEXT PRIMARY KEY, requestId TEXT UNIQUE NOT NULL, recipient TEXT UNIQUE NOT NULL,
+    units TEXT NOT NULL, created INTEGER NOT NULL, startScore INTEGER NOT NULL,
+    tx TEXT UNIQUE, blockHash TEXT, paidAt INTEGER)`)
+  const add=db.prepare('INSERT INTO kas_invoices VALUES(?,?,?,?,?,?,?,?,?)')
+  add.run('0x1','old-paid',address,'9',1,1,id('c'),id('e'),5)
+  add.run('0x2','old-open',other,'9',1,1,id('d'),id('e'),null)
+  const {store,pay,read,sweep}=setup(t,{pool:[address,other],db})
+  assert.equal(read({id:'0x1'}).status,'paid')
+  assert.equal(read({id:'0x1'}).tx,id('c'))
+  kaspaStore(db,[address,other])
+  assert.equal(read({id:'0x1'}).payments.length,1)
+  pay('d',9,{to:other,score:900})
+  await sweep()
+  assert.equal(read({id:'0x2'}).status,'confirming')
+  assert.equal(read({id:'0x2'}).payments[0].confirmations,100)
 })
