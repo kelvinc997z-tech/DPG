@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Tukar USDT ke KAS · DRACK Pay</title>
+<link rel="stylesheet" href="/style.css">
+<link rel="stylesheet" href="/swap.css">
+<script src="/swap-ui.js" defer></script>
+</head>
+<body>
+<main class="swap-wrap">
+  <a href="https://drackpay.online/" class="swap-brand"><img src="/assets/logo.png" width="34" height="34" alt=""> DRACK Pay</a>
+  <h1>Tukar USDT ke KAS</h1>
+  <section id="calculator">
+    <form id="estimate">
+      <label>USDT · BNB Smart Chain (BEP-20)
+        <input name="amount" inputmode="decimal" placeholder="100" maxlength="17" required autocomplete="off">
+      </label>
+      <div class="output">KAS · Kaspa Mainnet<output id="receive" aria-live="polite">—</output></div>
+      <button>Cek estimasi</button>
+    </form>
+    <p>Estimasi dari StealthEX. Order hanya tersedia untuk peserta pilot.</p>
+    <button type="button" id="pilot">Masuk dengan kode pilot</button>
+  </section>
+  <form id="access" hidden>
+    <label>Kode akses pilot <input name="code" type="password" autocomplete="off" required maxlength="256"></label>
+    <button>Masuk</button> <a href="/swap">Kembali ke estimasi</a>
+  </form>
+  <form id="quote" hidden>
+    <label>Jaringan asal USDT <select name="network" required></select></label>
+    <label>Jumlah USDT <input name="amount" type="text" inputmode="decimal" placeholder="100" maxlength="18" required></label>
+    <label>Alamat penerima Kaspa Mainnet <input name="recipient" spellcheck="false" autocapitalize="off" maxlength="100" required></label>
+    <label>Alamat pengembalian pada jaringan asal <input name="refund" spellcheck="false" autocapitalize="off" maxlength="100" required></label>
+    <button>Lihat kuotasi</button>
+  </form>
+  <p id="status" role="status" aria-live="polite"></p>
+  <section id="offers" aria-label="Kuotasi" hidden></section>
+  <section id="review" hidden>
+    <h2>Konfirmasi penukaran</h2>
+    <p id="review-details"></p>
+    <p>Kuotasi menggunakan nilai tetap. Saldo gas dibayar terpisah dari dompet pengirim.</p>
+    <p>Data transaksi dan informasi koneksi dikirim ke penyedia untuk memproses penukaran.</p>
+    <a id="provider-terms" rel="noopener noreferrer" target="_blank">Ketentuan penyedia</a>
+    <button type="button" id="confirm">Setujui dan buat order</button>
+  </section>
+  <section id="order" hidden>
+    <h2>Order penukaran</h2>
+    <dl id="details"></dl>
+    <button type="button" id="refresh">Perbarui status</button>
+  </section>
+</main>
+</body>
+</html>

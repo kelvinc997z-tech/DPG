@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <title>Drack Terminal</title>
+  <defs>
+    <linearGradient id="silver" x1="580" y1="342" x2="728" y2="818" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#fff"/><stop offset="1" stop-color="#99a3ae"/>
+    </linearGradient>
+  </defs>
+  <path fill="#0c0d0f" d="M0 0h1024v1024H0z"/>
+  <path fill="url(#silver)" d="M575 180C738 218 864 352 864 514C864 697 716 844 536 844Q441 844 375 799L359 785L360 781Q411 795 460 795C608 795 737 681 737 543C737 438 673 356 580 324L609 288L543 285L579 206L534 214Z"/>
+  <path fill="#fff" fill-rule="evenodd" d="M599 145L493 233L559 221L525 295L586 298L505 400L419 391L337 394L292 338L380 321L285 308L248 280L260 240L379 173L437 178ZM333 254L387 264L412 230ZM262 385H301V460H351V754H301V840H262V754H212V460H262Z"/>
+</svg>
