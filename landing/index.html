@@ -11,6 +11,7 @@
 <link rel="stylesheet" href="main.css">
 <link rel="stylesheet" href="/home.css">
 <script type="module" src="/globe.js"></script>
+<script type="module" src="/market.js"></script>
 </head>
 <body>
 <a class="skip" href="#isi" data-en="Skip to content">Langsung ke isi</a>
@@ -21,9 +22,40 @@
   <a href="#" class="brand"><img src="mark.svg" width="36" height="36" alt="">DRACK Pay</a>
   <nav aria-label="Menu utama" data-en-label="Main menu">
     <a href="#dana" data-en="How it works">Cara kerja</a>
-    <a href="#status" data-en="Networks">Jaringan</a>
-    <a href="#platform" data-en="Platform">Platform</a>
-    <a href="/sumber" data-en="Resources">Sumber daya</a>
+    <details class="head-menu" id="platform" name="top-nav">
+      <summary><span data-en="Platform">Platform</span></summary>
+      <div class="head-panel head-platform">
+        <div class="head-panel-group">
+          <h2 data-en="Accept payments">Terima pembayaran</h2>
+          <p data-en="Receive KAS or USDT and track transfers in the merchant dashboard.">Terima KAS atau USDT dan pantau transfer di dasbor merchant.</p>
+          <a href="#status" data-en="Payment methods">Metode pembayaran</a>
+          <a href="#market" data-en="Market calculator">Kalkulator pasar</a>
+          <a href="/sumber#produk" data-en="Payment links">Tautan pembayaran</a>
+          <p data-en="Recurring payments and early payouts are planned.">Pembayaran berulang dan pencairan lebih awal masih direncanakan.</p>
+        </div>
+        <div class="head-panel-group">
+          <h2 data-en="Send funds">Kirim dana</h2>
+          <p data-en="Bank, e-wallet, batch, automatic and cross-border payouts require payment partners.">Pencairan bank, e-wallet, massal, otomatis, dan lintas negara memerlukan mitra pembayaran.</p>
+          <h2 data-en="Platform extensions">Ekstensi platform</h2>
+          <p data-en="Identity and risk checks, financial services and digital products are planned.">Pemeriksaan identitas dan risiko, layanan keuangan, serta produk digital masih direncanakan.</p>
+        </div>
+        <div class="head-panel-group">
+          <h2 data-en="Official information">Informasi resmi</h2>
+          <p data-en="PT Drack Things Indonesia operates DRACK Pay. QRIS testing uses Midtrans Sandbox.">DrackPay dioperasikan oleh PT Drack Things Indonesia. Pengujian QRIS memakai Midtrans Sandbox.</p>
+          <a href="https://docs.midtrans.com/reference/qris" data-en="Midtrans QRIS documentation">Dokumentasi QRIS Midtrans</a>
+          <a href="/terms" data-en="Terms and conditions">Syarat dan Ketentuan</a>
+        </div>
+      </div>
+    </details>
+    <details class="head-menu" id="sumber" name="top-nav">
+      <summary><span data-en="Resources">Sumber daya</span></summary>
+      <div class="head-panel head-resources">
+        <a href="/sumber#produk" data-en="Product documentation">Dokumentasi Produk</a>
+        <a href="/sumber#api" data-en="API documentation">Dokumentasi API</a>
+        <a href="/sumber#blog">Blog</a>
+        <a href="/sumber#kebijakan" data-en="Prohibited business activities">Kebijakan Aktivitas Bisnis Terlarang</a>
+      </div>
+    </details>
     <a href="#faq">FAQ</a>
   </nav>
   <div class="controls">
@@ -83,47 +115,48 @@
   </table>
 </section>
 
-<section class="wrap" id="platform" aria-labelledby="platform-title">
-  <h2 id="platform-title" data-en="DRACK Pay platform">Platform DrackPay</h2>
-  <div class="platform-grid">
-    <article class="platform-block">
-      <h3 data-en="Accept payments">Terima pembayaran</h3>
-      <p data-en="Create payment links for KAS or USDT and check each transfer in the merchant dashboard.">Buat tautan pembayaran KAS atau USDT dan periksa setiap transfer di dasbor merchant.</p>
-      <ul><li><a href="#status" data-en="Payment methods">Metode pembayaran</a></li><li><a href="/sumber#produk" data-en="Payment links">Tautan pembayaran</a></li></ul>
-      <p data-en="Recurring payments and early payouts are planned.">Pembayaran berulang dan pencairan lebih awal masih direncanakan.</p>
-    </article>
-    <article class="platform-block">
-      <h3 data-en="Send funds">Kirim dana</h3>
-      <p data-en="Bank and e-wallet payouts, batch payouts, automatic payouts and cross-border transfers require payment partners.">Pencairan bank dan e-wallet, pencairan massal, pencairan otomatis, dan transfer lintas negara memerlukan mitra pembayaran.</p>
-    </article>
-    <article class="platform-block">
-      <h3 data-en="Platform extensions">Ekstensi platform</h3>
-      <p data-en="Identity verification, risk screening, financial services and digital products are planned.">Verifikasi identitas, penyaringan risiko, layanan keuangan, dan produk digital masih direncanakan.</p>
-    </article>
-    <article class="platform-block" id="drack-wallet">
-      <h3 data-en="Collaboration with DRACK Wallet">Kolaborasi dengan Drack Wallet</h3>
-      <p data-en="Two products from PT Drack Things Indonesia. An Android integration is in development to pay DRACK Pay invoices with KAS and view their status in DRACK Wallet.">Dua produk dari PT Drack Things Indonesia. Integrasi Android sedang dikembangkan untuk membayar tagihan DrackPay dengan KAS dan melihat statusnya di Drack Wallet.</p>
-      <a href="https://drack.site/" data-en="Explore DRACK Wallet">Lihat Drack Wallet</a>
-    </article>
+<section class="wrap market" id="market" aria-labelledby="market-title">
+  <div class="market-heading">
+    <h2 id="market-title" data-en="Market calculator">Kalkulator pasar</h2>
+    <a href="https://api.kraken.com/0/public/Ticker?pair=XBTUSDT,ETHUSDT,SOLUSDT" rel="noopener" data-en="Kraken market data">Data pasar Kraken</a>
   </div>
-  <div class="platform-facts">
-    <h3 data-en="Official information">Informasi resmi</h3>
-    <p data-en="PT Drack Things Indonesia operates DRACK Pay. Midtrans is the provider selected for QRIS sandbox testing. QRIS is not available for real payments on DRACK Pay.">PT Drack Things Indonesia mengoperasikan DrackPay. Midtrans dipilih untuk pengujian QRIS Sandbox. Pembayaran QRIS sungguhan belum tersedia di DrackPay.</p>
-    <ul>
-      <li><a href="https://docs.midtrans.com/reference/qris" data-en="Official Midtrans QRIS documentation">Dokumentasi QRIS resmi Midtrans</a></li>
-      <li><a href="/terms" data-en="DRACK Pay Terms and Conditions">Syarat dan Ketentuan DrackPay</a></li>
-    </ul>
-  </div>
+  <form id="market-form">
+    <div class="market-controls">
+      <label><span data-en="Market pair">Pasangan aset</span><select name="pair"><option value="XBTUSDT">BTC / USDT</option><option value="ETHUSDT">ETH / USDT</option><option value="SOLUSDT">SOL / USDT</option></select></label>
+      <label><span data-en="Amount per trade (base asset)">Jumlah per transaksi (aset dasar)</span><input name="amount" type="number" min="0.00000001" max="1000000" step="any" value="0.1" required></label>
+    </div>
+    <dl class="market-prices">
+      <div><dt data-en="Best bid">Harga beli tertinggi</dt><dd id="market-bid">—</dd></div>
+      <div><dt data-en="Best ask">Harga jual terendah</dt><dd id="market-ask">—</dd></div>
+      <div><dt data-en="Bid/ask spread">Selisih beli/jual</dt><dd id="market-spread">—</dd></div>
+    </dl>
+    <div class="market-meta">
+      <p id="market-status" role="status"></p>
+      <button type="button" id="market-refresh" data-en="Refresh prices">Perbarui harga</button>
+    </div>
+    <fieldset>
+      <legend data-en="Capital cost estimate">Estimasi biaya modal</legend>
+      <div class="market-controls market-cost-inputs">
+        <label><span data-en="Annual cost of capital (%)">Biaya modal tahunan (%)</span><input name="annualRate" type="number" min="0" max="100" step="any" value="8.5" required></label>
+        <label><span data-en="Days funds are held">Hari dana tertahan</span><input name="days" type="number" min="0" max="365" step="1" value="2" required></label>
+        <label><span data-en="Trades per month">Transaksi per bulan</span><input name="trades" type="number" min="0" max="100000" step="1" value="30" required></label>
+      </div>
+      <dl class="market-estimates">
+        <div><dt data-en="Cost per trade">Biaya per transaksi</dt><dd id="market-per-trade">—</dd></div>
+        <div><dt data-en="Estimated monthly volume">Estimasi volume bulanan</dt><dd id="market-volume">—</dd></div>
+        <div><dt data-en="Estimated monthly capital cost">Estimasi biaya modal bulanan</dt><dd id="market-monthly">—</dd></div>
+      </dl>
+      <p class="market-note" data-en="Estimates use the midpoint between bid and ask and exclude trading and network fees. Quotes are for reference.">Estimasi memakai harga tengah antara bid dan ask, di luar biaya perdagangan dan biaya jaringan. Harga ini untuk referensi.</p>
+    </fieldset>
+  </form>
 </section>
 
-<section class="wrap" id="sumber" aria-labelledby="resources-title">
-  <h2 id="resources-title" data-en="Resources">Sumber daya</h2>
-  <div class="resource-links">
-    <a href="/sumber#produk" data-en="Product documentation">Dokumentasi Produk</a>
-    <a href="/sumber#api" data-en="API documentation">Dokumentasi API</a>
-    <a href="/sumber#blog">Blog</a>
-    <a href="/sumber#kebijakan" data-en="Prohibited business activities">Kebijakan Aktivitas Bisnis Terlarang</a>
-  </div>
+<section class="wrap partner-strip" id="drack-wallet" aria-labelledby="partner-title">
+  <h2 id="partner-title" data-en="Integrated with">Terintegrasi dengan</h2>
+  <a class="partner-tile" href="https://drack.site/">
+    <img src="/drack-wallet-logo.png" width="48" height="48" alt="" loading="lazy">
+    <strong>Drack Wallet</strong>
+  </a>
 </section>
 
 <section class="wrap" id="risiko" aria-labelledby="risk-title">
