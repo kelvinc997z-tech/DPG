@@ -6,9 +6,24 @@ let current,requestId,timer
 document.documentElement.lang=en?'en':'id'
 $('language').textContent=t('EN','ID')
 $('language').onclick=()=>{localStorage.language=t('en','id');location.reload()}
-$('title').textContent=checkout?t('Pembayaran token','Token checkout'):t('Tagihan token','Token invoices')
-$('notice').textContent=t('USDT dan USDC uji saja. Gunakan dompet uji dan ETH uji untuk biaya gas.','Test USDT and USDC only. Use a test wallet and test ETH for gas.')
-$('amountLabel').textContent=t('Nominal · hingga 6 desimal','Amount · up to 6 decimal places')
+$('title').textContent=checkout?t('Pembayaran','Checkout'):t('Tagihan','Invoices')
+function networkNotice(kas){
+ $('mode').textContent=kas?'KAS · Mainnet':'Testnet'
+ $('notice').classList.toggle('real',kas)
+ $('notice').textContent=kas
+   ?t('Kaspa Mainnet menggunakan dana NYATA. Transfer tidak dapat dibatalkan. Periksa alamat penerima dan nominal. Jangan kirim koin testnet.','Kaspa Mainnet uses REAL funds. Transfers are irreversible. Verify the recipient address and amount. Never send testnet coins.')
+   :t('USDT dan USDC hanya untuk jaringan uji. Jangan kirim dana nyata.','USDT and USDC are testnet only. Never send real funds.')
+}
+$('assetLabel').textContent=t('Aset','Asset')
+const decimals=token=>token==='KAS'?8:6
+function updateAmount(){
+ networkNotice($('token').value==='KAS')
+ const digits=decimals($('token').value)
+ $('amountLabel').textContent=t('Nominal · hingga '+digits+' desimal','Amount · up to '+digits+' decimal places')
+ $('units').pattern='[0-9]{1,'+(12-digits)+'}([.,][0-9]{1,'+digits+'})?'
+}
+$('token').onchange=updateAmount
+updateAmount()
 $('new').textContent=t('Tagihan baru','New invoice')
 $('logout').textContent=t('Keluar','Sign out')
 $('submit').textContent=t('Buat tagihan','Create invoice')
@@ -39,9 +54,10 @@ async function call(path='',body,rid){
  return data
 }
 function amount(r){
- const units=String(r.units).padStart(7,'0')
- const fraction=units.slice(-6).replace(/0+$/,'')
- return units.slice(0,-6)+(fraction?'.'+fraction:'')+' '+r.token
+ const digits=decimals(r.token)
+ const units=String(r.units).padStart(digits+1,'0')
+ const fraction=units.slice(-digits).replace(/0+$/,'')
+ return units.slice(0,-digits)+(fraction?'.'+fraction:'')+' '+r.token
 }
 const status=r=>r.status==='paid'?t('Lunas','Paid'):r.status==='confirming'?t('Menunggu finalisasi','Confirming'):t('Menunggu','Pending')
 async function list(){
@@ -59,13 +75,15 @@ $('refresh').onclick=action(list)
 $('create').oninput=()=>requestId=null
 $('create').onsubmit=action(async e=>{
  const [whole,fraction='']=$('units').value.split(/[.,]/)
- const units=BigInt(whole+fraction.padEnd(6,'0')).toString()
- if(units==='0')throw Error(t('Nominal harus positif','Enter a positive amount'))
  const token=$('token').value
+ const units=BigInt(whole+fraction.padEnd(decimals(token),'0')).toString()
+ if(units==='0')throw Error(t('Nominal harus positif','Enter a positive amount'))
  requestId??=crypto.randomUUID()
  const r=await call('',{units,token},requestId)
  requestId=null
  e.target.reset()
+ $('token').value=token
+ updateAmount()
  show(r)
  await list()
 })
@@ -83,6 +101,13 @@ if(checkout){
  if(/^0x[a-f0-9]{64}$/.test(id))call('/'+id).then(show).catch(e=>$('msg').textContent=e.message)
  else $('msg').textContent='Invalid invoice'
 }else{
+ fetch('/api/methods').then(async res=>{
+   if(!res.ok)return
+   const methods=await res.json()
+   if(methods.stable===false)$('token').replaceChildren()
+   if(methods.kaspa)$('token').add(new Option('KAS · Mainnet','KAS'))
+   updateAmount()
+ }).catch(()=>{}) // A missing capability endpoint leaves Kaspa disabled.
  list().catch(e=>$('msg').textContent=e.message)
  window.addEventListener('pageshow',e=>{if(e.persisted)location.reload()})
 }
@@ -154,21 +179,42 @@ function show(r){
  clearTimeout(timer)
  current=r.id
  const paid=r.status==='paid',local=r.chain==='0x7a69',sepolia=r.chain==='0xaa36a7'
- const pending=!paid&&!r.tx&&!!r.contract
+ const kas=r.token==='KAS'
+ if(kas&&(r.chain!=='kaspa-mainnet'||!/^kaspa:[a-z0-9]+$/.test(r.recipient))){
+   $('detail').hidden=true
+   throw Error(t('Jaringan atau alamat Kaspa tidak valid','Invalid Kaspa network or address'))
+ }
+ if(checkout)networkNotice(kas)
+ $('invoiceWarning').hidden=!kas||checkout
+ $('invoiceWarning').textContent=kas&&!checkout?t('Dana NYATA · Transfer tidak dapat dibatalkan. Verifikasi alamat penerima. Jangan gunakan koin testnet.','REAL funds · Transfers are irreversible. Check the recipient address. Do not use testnet coins.'):''
+ const pending=!kas&&!paid&&!r.tx&&!!r.contract
  const box=$('detail')
  box.hidden=false
  $('amount').textContent=amount(r)
  $('status').textContent=status(r)
- $('network').textContent=local?t('Anvil · Token simulasi lokal','Anvil · Local mock tokens'):sepolia?'Ethereum Sepolia':t('Jaringan tidak didukung','Unsupported network')
+ $('network').textContent=kas?'Kaspa · Mainnet':local?t('Anvil · Token simulasi lokal','Anvil · Local mock tokens'):sepolia?'Ethereum Sepolia':t('Jaringan tidak didukung','Unsupported network')
  $('proof').replaceChildren()
- proof(t('Penerima','Recipient'),r.recipient)
+ proof(kas?t('Alamat sekali pakai','Single-use address'):t('Penerima','Recipient'),r.recipient)
  proof(t('Referensi tagihan','Invoice reference'),r.id)
- proof(t('Kontrak pembayaran','Payment contract'),r.contract)
- proof(t('Alamat token','Token address'),r.tokenAddress)
+ if(!kas){
+   proof(t('Kontrak pembayaran','Payment contract'),r.contract)
+   proof(t('Alamat token','Token address'),r.tokenAddress)
+ }
  proof(t('Hash transaksi','Transaction hash'),r.tx)
  proof(t('Bukti blok · hash','Block proof · hash'),r.blockHash)
  $('progress').textContent=''
  $('instructions').textContent=''
+ $('copyRecipient').hidden=!kas||paid||!!r.tx
+ $('copyRecipient').textContent=t('Salin alamat','Copy address')
+ $('copyRecipient').onclick=action(async()=>{
+   await navigator.clipboard.writeText(r.recipient)
+   if(current===r.id)$('copyRecipient').textContent=t('Disalin','Copied')
+ })
+ if(kas&&!paid){
+   $('instructions').textContent=r.tx
+     ?t('Menunggu konfirmasi. Jangan kirim ulang.','Awaiting confirmation. Do not pay again.')
+     :t('Gunakan dompet Kaspa Mainnet. Kirim tepat '+amount(r)+' satu kali ke alamat di atas. Bayar biaya jaringan terpisah. Tempel ID transaksi 64 digit heksadesimal tanpa 0x untuk verifikasi.','Use a Kaspa Mainnet wallet. Send exactly '+amount(r)+' once to the address above. Pay network fees separately. Paste the 64-digit hexadecimal transaction ID without 0x to verify.')
+ }
  const link=location.origin+'/checkout#'+r.id
  $('copy').hidden=$('link').hidden=checkout
  $('link').href=link
@@ -201,6 +247,8 @@ function show(r){
  box.scrollIntoView({block:'nearest'})
  if(paid){localStorage.removeItem(r.id);return}
  const input=$('verify').elements[0]
+ input.pattern=kas?'[a-fA-F0-9]{64}':'0x[a-fA-F0-9]{64}'
+ input.placeholder=kas?'Kaspa Tx ID':'0x… Tx hash'
  input.value=r.tx||localStorage[r.id]||''
  $('verify').onsubmit=action(()=>verify(r,input.value.toLowerCase()))
  if(r.tx)timer=setTimeout(()=>verify(r,r.tx).catch(e=>$('msg').textContent=e.message),15000)

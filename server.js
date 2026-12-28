@@ -1,3 +1,4 @@
+import {kaspaStore} from './kaspa.js'
 import {calldata,hasProof,validateDeployment,stable} from './stable.js'
 import {sessions} from './sessions.js'
 import {createServer} from 'node:http'
@@ -28,11 +29,13 @@ async function json(req){
   }catch{}
   check(false,400,'Invalid JSON')
 }
-export function gateway({url,key,address,chain=SEPOLIA,file='gateway.sqlite',localPayer,contract='',tokens={}}){
+export function gateway({url,key,address,chain=SEPOLIA,file='gateway.sqlite',localPayer,contract='',tokens={},kaspa=[]}){
   check(typeof key==='string'&&key.length>=32,500,'Set MERCHANT_KEY (32+ characters)')
-  check(/^0x[a-fA-F0-9]{40}$/.test(address)&&BigInt(address)>0n,500,'Set RECEIVER')
-  check(chain===LOCAL?new URL(url).hostname==='127.0.0.1':chain===SEPOLIA&&new URL(url).protocol==='https:',500,'Invalid network')
-  address=address.toLowerCase()
+  const kasOnly=kaspa.length&&!contract&&!url&&!address
+  if(!kasOnly)check(/^0x[a-fA-F0-9]{40}$/.test(address)&&BigInt(address)>0n,500,'Set RECEIVER')
+  if(!kasOnly)check(chain===LOCAL?new URL(url).hostname==='127.0.0.1':chain===SEPOLIA&&new URL(url).protocol==='https:',500,'Invalid network')
+  if(kaspa.length)check(file!==':memory:'&&chain===SEPOLIA,500,'Use persistent storage for KAS')
+  address=address?.toLowerCase()||''
   contract=contract.toLowerCase()
   tokens={USDT:tokens.USDT?.toLowerCase(),USDC:tokens.USDC?.toLowerCase()}
   if(contract){
@@ -46,6 +49,7 @@ export function gateway({url,key,address,chain=SEPOLIA,file='gateway.sqlite',loc
     tx TEXT UNIQUE, paidAt INTEGER, blockHash TEXT)`)
   db.exec(`CREATE TABLE IF NOT EXISTS stable_candidates(
     invoice TEXT NOT NULL, hash TEXT PRIMARY KEY, added INTEGER NOT NULL)`)
+  const kas=kaspaStore(db,kaspa)
   const call=(m,...args)=>rpc(url,m,args)
   const network=async()=>check(await call('eth_chainId')===chain,503,'Wrong RPC network')
   const get=id=>db.prepare('SELECT * FROM stable_invoices WHERE id=? AND chain=? AND recipient=? AND contract=?').get(id,chain,address,contract)
@@ -94,13 +98,19 @@ export function gateway({url,key,address,chain=SEPOLIA,file='gateway.sqlite',loc
     const match=path.match(/^\/api\/invoices\/(0x[a-f0-9]{64})(?:\/(verify|local-pay))?$/)
     if(path==='/api/login'||path==='/api/logout')return session.handle()
     if(!match||match[2]==='local-pay')session.authorize()
+    if(path==='/api/methods')return {kaspa:kaspa.length>0,stable:!!contract}
     if(path==='/api/invoices'){
-      if(req.method==='GET')return db.prepare('SELECT * FROM stable_invoices WHERE chain=? AND recipient=? AND contract=? ORDER BY created DESC LIMIT 100').all(chain,address,contract).map(view)
+      if(req.method==='GET')return kas.list().concat(db.prepare('SELECT * FROM stable_invoices WHERE chain=? AND recipient=? AND contract=? ORDER BY created DESC LIMIT 100').all(chain,address,contract).map(view)).sort((a,b)=>b.created-a.created).slice(0,100)
       check(req.method==='POST',405,'Method not allowed')
       const body=await json(req),rid=req.headers['idempotency-key']
       check(typeof rid==='string'&&/^[a-zA-Z0-9_-]{8,80}$/.test(rid),400,'Missing idempotency key')
-      check(Object.keys(body).length===2&&['USDT','USDC'].includes(body.token)&&
+      check(Object.keys(body).length===2&&['USDT','USDC','KAS'].includes(body.token)&&
         typeof body.units==='string'&&/^[1-9][0-9]{0,11}$/.test(body.units),400,'Expected token and integer units (6 decimals)')
+      if(body.token==='KAS'){
+        check(!db.prepare('SELECT 1 FROM stable_invoices WHERE requestId=?').get(rid),409,'Idempotency conflict')
+        return kas.create(rid,body.units)
+      }
+      check(!kas.byRequest(rid),409,'Idempotency conflict')
       check(contract,503,'Configure testnet contract and tokens')
       await network()
       await validateDeployment(call,contract,tokens,address)
@@ -119,6 +129,12 @@ export function gateway({url,key,address,chain=SEPOLIA,file='gateway.sqlite',loc
       return view(row)
     }
     check(match,404,'Not found')
+    const k=kas.get(match[1])
+    if(k){
+      if(!match[2]&&req.method==='GET')return kas.view(k)
+      check(req.method==='POST'&&match[2]==='verify',405,'Verification only')
+      return kas.verify(k,(await json(req)).hash)
+    }
     const row=get(match[1])
     check(row,404,'Invoice not found')
     if(!match[2]&&req.method==='GET')return view(row)
@@ -194,6 +210,7 @@ export function gateway({url,key,address,chain=SEPOLIA,file='gateway.sqlite',loc
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
   const {RPC_URL:url,MERCHANT_KEY:key,RECEIVER:address,PORT=3000}=process.env
   const {TEST_CONTRACT:contract,TEST_USDT:USDT,TEST_USDC:USDC}=process.env
-  check(contract&&USDT&&USDC,500,'Set TEST_CONTRACT, TEST_USDT and TEST_USDC')
-  gateway({url,key,address,contract,tokens:{USDT,USDC}}).listen(Number(PORT),'127.0.0.1',()=>console.log('Sepolia http://127.0.0.1:'+PORT))
+  const kaspa=(process.env.KASPA_ADDRESSES||'').split(',').map(a=>a.trim()).filter(Boolean)
+  check((kaspa.length&&!contract&&!url&&!address)||(contract&&USDT&&USDC),500,'Set TEST_CONTRACT, TEST_USDT and TEST_USDC')
+  gateway({url,key,address,contract,kaspa,tokens:{USDT,USDC}}).listen(Number(PORT),'127.0.0.1',()=>console.log('DRACK Pay http://127.0.0.1:'+PORT))
 }

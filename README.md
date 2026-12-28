@@ -47,3 +47,11 @@ Kontrak meneruskan token dari pembayar ke merchant tanpa menahan dana. Server me
 Rujukan agency-agents revisi 589a1bb mencakup Backend Architect untuk skema dan validasi, Solidity Smart Contract Engineer untuk batas kepercayaan EVM, dan API Tester untuk kasus negatif serta pengulangan transaksi. Landing page terpisah di `landing/` hanya menjalankan simulasi browser.
 
 Lihat [rencana pilot testnet tanpa cadangan likuiditas](TESTNET.md).
+
+## Kaspa mainnet · dana nyata
+
+KAS native memakai 8 desimal. Jalankan Node 24.5+ dengan `npm run kaspa` untuk mode KAS lokal. File lokal `.env.kaspa` memuat MERCHANT_KEY acak minimal 32 karakter dan KASPA_ADDRESSES berupa daftar alamat publik kaspa: milik merchant, dipisahkan koma. Jangan menyimpan seed atau kunci privat. Jangan memakai ulang alamat antartagihan, aplikasi atau database. Cadangkan gateway.sqlite dan pertahankan alamat terdahulu di konfigurasi agar tagihan bisa dibuka. Alamat tidak terikat ke identitas pembayar. Gunakan alamat baru yang tidak menerima transfer lain untuk menghindari kecocokan yang salah.
+
+Gunakan POST /api/invoices dengan `{"token":"KAS","units":"100000000"}` untuk 1 KAS. Pelanggan mengirim sendiri melalui dompet dan mengajukan ID transaksi 64 digit heksadesimal tanpa 0x. Backend membaca api.kaspa.org dan memeriksa transaksi native yang diterima, waktu, blue score, satu output dengan alamat dan nominal yang cocok, serta ID unik. Saat menunggu, halaman mengulang pemeriksaan setiap 15 detik. Setelah menutup halaman, buka lagi atau kirim ulang ID untuk melanjutkan pemeriksaan.
+
+Ambang 100 blue score dipilih untuk prototipe. Ini bukan jaminan finalitas. Implementasi bergantung pada satu pengindeks eksternal dan belum mendeteksi reorganisasi setelah status paid. Verifikasi independen diperlukan sebelum menyerahkan barang. Belum diaudit atau disediakan untuk pembayaran publik. Landing page hanya simulasi. USDT dan USDC tetap di jaringan uji EVM.
