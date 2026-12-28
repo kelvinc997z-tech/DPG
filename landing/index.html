@@ -114,7 +114,7 @@
   <form id="market-form">
     <div class="market-controls">
       <label><span data-en="Market pair">Pasangan aset</span><select name="pair"><option value="XBTUSDT">BTC / USDT</option><option value="ETHUSDT">ETH / USDT</option><option value="SOLUSDT">SOL / USDT</option></select></label>
-      <label><span data-en="Amount per trade (base asset)">Jumlah per transaksi (aset dasar)</span><input name="amount" type="number" min="0.00000001" max="1000000" step="any" value="0.1" required></label>
+      <label><span data-en="Asset amount">Jumlah aset</span><input name="amount" type="number" min="0.00000001" max="1000000" step="any" value="0.1" required></label>
     </div>
     <dl class="market-prices">
       <div><dt data-en="Best bid">Harga beli tertinggi</dt><dd id="market-bid">—</dd></div>
@@ -125,8 +125,8 @@
       <p id="market-status" role="status"></p>
       <button type="button" id="market-refresh" data-en="Refresh prices">Perbarui harga</button>
     </div>
-    <fieldset>
-      <legend data-en="Capital cost estimate">Estimasi biaya modal</legend>
+    <details>
+      <summary data-en="Capital cost estimate">Estimasi biaya modal</summary>
       <div class="market-controls market-cost-inputs">
         <label><span data-en="Annual cost of capital (%)">Biaya modal tahunan (%)</span><input name="annualRate" type="number" min="0" max="100" step="any" value="8.5" required></label>
         <label><span data-en="Days funds are held">Hari dana tertahan</span><input name="days" type="number" min="0" max="365" step="1" value="2" required></label>
@@ -138,7 +138,7 @@
         <div><dt data-en="Estimated monthly capital cost">Estimasi biaya modal bulanan</dt><dd id="market-monthly">—</dd></div>
       </dl>
       <p class="market-note" data-en="Estimates use the midpoint between bid and ask and exclude trading and network fees. Quotes are for reference.">Estimasi memakai harga tengah antara bid dan ask, di luar biaya perdagangan dan biaya jaringan. Harga ini untuk referensi.</p>
-    </fieldset>
+    </details>
   </form>
 </section>
 
