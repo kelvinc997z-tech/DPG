@@ -56,3 +56,16 @@ h2{font-size:clamp(32px,4vw,54px);font-weight:450;letter-spacing:-.05em}
  .brand{font-size:14px}
  h1{font-size:35px}
 }
+
+.platform-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;margin-top:28px}
+.platform-block{padding:clamp(20px,3vw,36px);background:var(--panel);border:1px solid var(--line);border-radius:8px 28px 28px 28px}
+.platform-block h3,.platform-facts h3{font-size:clamp(20px,2.2vw,28px);margin-bottom:10px}
+.platform-block p,.platform-facts p{color:var(--sub);line-height:1.65}
+.platform-block ul,.platform-facts ul{display:flex;flex-wrap:wrap;gap:8px 22px;margin-block:14px;padding-inline-start:20px}
+.platform-block a,.platform-facts a{color:inherit;text-underline-offset:4px}
+.platform-facts{margin-top:24px;padding:24px 0;border-block:1px solid var(--line)}
+.resource-links{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));margin-top:20px;border-top:1px solid var(--line)}
+.resource-links a{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:19px 16px;border-bottom:1px solid var(--line);font-weight:600;text-decoration:none}
+.resource-links a:after{content:"↗"}
+.resource-links a:hover{text-decoration:underline;text-underline-offset:4px}
+@media(max-width:640px){.platform-grid,.resource-links{grid-template-columns:1fr}}
