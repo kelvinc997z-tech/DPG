@@ -113,7 +113,7 @@ test('Public verification reports payments, refuses other origins and is rate li
   assert.equal(result.json.missing,'60000000')
   assert.equal((await verify(origin,'x'.repeat(5000))).status,413)
   const codes=[]
-  for(let i=0;i<14;i++)codes.push((await verify()).status)
+  for(let i=0;i<8;i++)codes.push((await verify()).status)
   assert.equal(codes[0],200)
   assert.equal(codes.at(-1),429)
   assert.equal((await open('/api/invoices/'+invoice.id)).status,200,'reading the invoice still works')

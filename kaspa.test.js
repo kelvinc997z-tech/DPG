@@ -13,26 +13,31 @@ const KAS=100000000
 // A stand-in for the two api.kaspa.org views the gateway reads.
 function setup(t,{pool=[address],db=new DatabaseSync(':memory:')}={}){
   t.after(()=>db.close())
-  const chain={tip:1000,txs:[],down:false,calls:0}
+  const chain={tip:1000,txs:[],down:false,busy:false,calls:0,spent:0}
   t.mock.method(globalThis,'fetch',async url=>{
     chain.calls++
     const {origin,pathname,searchParams}=new URL(url)
     assert.equal(origin,'https://api.kaspa.org')
     if(chain.down)return new Response('',{status:500})
+    if(chain.busy)return new Response('',{status:429,headers:{'retry-after':'94'}})
     if(pathname==='/info/virtual-chain-blue-score')return Response.json({blueScore:chain.tip})
     const one=pathname.match(/^\/transactions\/(.+)$/)?.[1]
     if(one){
       const tx=chain.txs.find(x=>x.transaction_id===one)
       return tx?Response.json(tx):new Response('',{status:404})
     }
-    const target=pathname.match(/^\/addresses\/(.+)\/full-transactions$/)[1]
+    const target=pathname.match(/^\/addresses\/(.+)\/full-transactions-page$/)[1]
     const touches=chain.txs.filter(tx=>tx.outputs.some(o=>o.script_public_key_address===target)||
       tx.inputs.some(i=>i.previous_outpoint_address===target))
-    const from=Number(searchParams.get('offset'))
-    return Response.json(touches.slice(from,from+Number(searchParams.get('limit'))))
+    const limit=Number(searchParams.get('limit')), before=Number(searchParams.get('before')||Infinity)
+    chain.spent+=limit+1
+    const rest=touches.filter(tx=>tx.block_time<before), page=rest.slice(0,limit)
+    return Response.json(page,{headers:rest.length>limit?{'x-next-page-before':String(page.at(-1).block_time)}:{}})
   })
+  let clock=Date.now()
+  let sent=0
   function pay(name,amount,{to=address,score=chain.tip+1,...rest}={}){
-    const tx={transaction_id:id(name),is_accepted:true,subnetwork_id:'0'.repeat(40),
+    const tx={transaction_id:id(name),block_time:clock+ ++sent,is_accepted:true,subnetwork_id:'0'.repeat(40),
       inputs:[{previous_outpoint_hash:id('0'),previous_outpoint_index:'0',previous_outpoint_address:'kaspa:customer'}],
       accepting_block_hash:id('e'),accepting_block_blue_score:score,
       outputs:[{index:0,script_public_key_address:to,amount},{index:1,script_public_key_address:'kaspa:customer',amount:5}],...rest}
@@ -42,7 +47,6 @@ function setup(t,{pool=[address],db=new DatabaseSync(':memory:')}={}){
   const store=kaspaStore(db,pool)
   const read=row=>store.view(store.get(row.id))
   // Moves the clock as well, because a sweep leaves recently read invoices alone.
-  let clock=Date.now()
   t.mock.method(Date,'now',()=>clock)
   const sweep=async(ms=20000)=>{clock+=ms;await store.sweep()}
   return {chain,db,store,pay,read,sweep}
@@ -185,6 +189,29 @@ test('An indexer outage changes nothing and the next check catches up',async t=>
   assert.equal(read(row).status,'paid')
 })
 
+test('A refusal for too many requests pauses every check until the time it names',async t=>{
+  const {chain,store,pay,read,sweep}=setup(t)
+  const row=await store.create('order-01',String(KAS))
+  pay('a',KAS)
+  chain.busy=true
+  await sweep().catch(()=>{})
+  const calls=chain.calls
+  chain.busy=false
+  await sweep(60000)
+  await assert.rejects(store.verify(store.get(row.id),id('a')),{status:503})
+  assert.equal(chain.calls,calls)
+  await sweep(60000)
+  assert.equal(read(row).status,'confirming')
+})
+
+test('A check of an ordinary address costs 21 units of the indexer allowance',async t=>{
+  const {chain,store,pay,sweep}=setup(t)
+  await store.create('order-01',String(KAS))
+  pay('a',KAS)
+  await sweep()
+  assert.equal(chain.spent,21)
+})
+
 test('Old invoices are read less often, but late payments are still found',async t=>{
   const {chain,store,pay,read,sweep}=setup(t)
   const row=await store.create('order-01',String(KAS))
@@ -221,10 +248,10 @@ test('More than one page of address history is read',async t=>{
   const {store,pay,read,sweep}=setup(t)
   const row=await store.create('order-01',String(KAS))
   const first=pay('a',KAS)
-  for(let i=0;i<600;i++)pay('b',1,{transaction_id:(i+1).toString(16).padStart(64,'0')})
+  for(let i=0;i<300;i++)pay('b',1,{transaction_id:(i+1).toString(16).padStart(64,'0')})
   assert.ok(first)
   await sweep()
-  assert.equal(read(row).received,String(KAS+600))
+  assert.equal(read(row).received,String(KAS+300))
 })
 
 test('An older database keeps its paid invoice and resumes a confirming one',async t=>{

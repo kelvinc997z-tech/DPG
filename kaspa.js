@@ -9,13 +9,9 @@ const native='0'.repeat(40)
 // About two minutes at 10 blocks per second, the wait Kraken lists for KAS deposits.
 // A local risk threshold, not a network finality guarantee.
 export const CONFIRMATIONS=1200
-const PAGE=500, MAX_PAGES=4
-async function mainnet(path){
-  const res=await fetch('https://api.kaspa.org'+path,{redirect:'error',signal:AbortSignal.timeout(8000)})
-  requireValue(res.status!==404,404,'Kaspa transaction not found')
-  requireValue(res.ok,503,'Kaspa indexer unavailable')
-  return res.json()
-}
+// api.kaspa.org charges a listing by its page size against a shared allowance, so
+// ask for little first. A single-use address rarely needs a second page.
+const PAGES=[20,100,200,200]
 function validate(address){
   try{
     if(!/^kaspa:[a-z0-9]{60,65}$/.test(address))return false
@@ -23,22 +19,41 @@ function validate(address){
     try{return parsed.toString()===address}finally{parsed.free()}
   }catch{return false}
 }
-const score=async()=>{
-  const {blueScore}=await mainnet('/info/virtual-chain-blue-score')
-  requireValue(Number.isSafeInteger(blueScore)&&blueScore>0,503,'Invalid blue score')
-  return blueScore
-}
-async function history(address){
-  const fields='transaction_id,subnetwork_id,is_accepted,accepting_block_hash,accepting_block_blue_score,inputs,outputs'
-  const found=new Map()
-  for(let page=0;page<MAX_PAGES;page++){
-    const rows=await mainnet('/addresses/'+address+'/full-transactions?limit='+PAGE+'&offset='+page*PAGE+
-      '&resolve_previous_outpoints=light&fields='+fields)
-    requireValue(Array.isArray(rows),503,'Kaspa indexer unavailable')
-    for(const tx of rows)found.set(tx.transaction_id,tx)
-    if(rows.length<PAGE)return {txs:[...found.values()],complete:true}
+function indexer(){
+  let blockedUntil=0
+  async function request(path){
+    requireValue(Date.now()>=blockedUntil,503,'Kaspa indexer is busy, checking resumes shortly')
+    const res=await fetch('https://api.kaspa.org'+path,{redirect:'error',signal:AbortSignal.timeout(8000)})
+    if(res.status===429)blockedUntil=Date.now()+Math.min(Math.max(Number(res.headers.get('retry-after'))||60,1),600)*1000
+    requireValue(res.status!==404,404,'Kaspa transaction not found')
+    requireValue(res.ok,503,'Kaspa indexer unavailable')
+    return res
   }
-  return {txs:[...found.values()],complete:false}
+  const mainnet=async path=>(await request(path)).json()
+  const score=async()=>{
+    const {blueScore}=await mainnet('/info/virtual-chain-blue-score')
+    requireValue(Number.isSafeInteger(blueScore)&&blueScore>0,503,'Invalid blue score')
+    return blueScore
+  }
+  // Newest first, back to an hour before the invoice. complete says nothing newer was left out.
+  async function history(address,created){
+    const query='&resolve_previous_outpoints=light&fields=transaction_id,subnetwork_id,block_time,is_accepted,'+
+      'accepting_block_hash,accepting_block_blue_score,inputs,outputs'
+    const found=new Map()
+    let before='', complete=false
+    for(const limit of PAGES){
+      const res=await request('/addresses/'+address+'/full-transactions-page?limit='+limit+before+query)
+      const rows=await res.json(), next=res.headers.get('x-next-page-before')
+      requireValue(Array.isArray(rows),503,'Kaspa indexer unavailable')
+      for(const tx of rows)found.set(tx.transaction_id,tx)
+      complete=!next||Number(next)<created-3600000
+      if(complete)break
+      requireValue(/^[0-9]+$/.test(next),503,'Kaspa indexer unavailable')
+      before='&before='+next
+    }
+    return {txs:[...found.values()],complete}
+  }
+  return {mainnet,score,history,busy:()=>Date.now()<blockedUntil}
 }
 const paysTo=(tx,address)=>(tx.outputs||[]).filter(o=>o.script_public_key_address===address&&
   Number.isInteger(o.amount)&&o.amount>0)
@@ -54,6 +69,7 @@ function incoming(txs,address){
 }
 
 export function kaspaStore(db,addresses){
+  const {mainnet,score,history,busy}=indexer()
   requireValue(addresses.every(validate)&&new Set(addresses).size===addresses.length,500,'Invalid or duplicate Kaspa mainnet address')
   db.exec(`CREATE TABLE IF NOT EXISTS kas_invoices(
     id TEXT PRIMARY KEY, requestId TEXT UNIQUE NOT NULL, recipient TEXT UNIQUE NOT NULL,
@@ -139,7 +155,7 @@ export function kaspaStore(db,addresses){
     if(!scanning.has(row.id))scanning.set(row.id,(async()=>{
       // Read the tip first, so a slow history call can only understate the depth.
       const blueScore=tip??await score()
-      record(row,await history(row.recipient),blueScore)
+      record(row,await history(row.recipient,row.created),blueScore)
     })().finally(()=>scanning.delete(row.id)))
     return scanning.get(row.id)
   }
@@ -148,7 +164,7 @@ export function kaspaStore(db,addresses){
   async function verify(row,hash){
     requireValue(typeof hash==='string'&&hex.test(hash),400,'Expected Kaspa transaction ID')
     const known=()=>counted(row.id).some(p=>p.tx===hash)
-    if(!known()||!get(row.id).paidAt)await scan(row)
+    if(!known()||Date.now()-(row.checkedAt||0)>=5000)await scan(row)
     if(!known()){
       const tx=await mainnet('/transactions/'+hash)
       requireValue(tx.transaction_id===hash&&tx.subnetwork_id===native&&paysTo(tx,row.recipient).length,
@@ -170,14 +186,16 @@ export function kaspaStore(db,addresses){
     return now-(row.checkedAt||0)>=Math.max(wait,19000)
   }
   // Called by a server timer, so payments are recorded with every checkout page closed.
-  async function sweep(limit=10){
+  async function sweep(limit=5){
     const now=Date.now()
+    if(busy())return
     for(const [id,at] of watched)if(now-at>=600000)watched.delete(id)
     const rows=db.prepare('SELECT * FROM kas_invoices ORDER BY COALESCE(checkedAt,0)').all()
       .filter(row=>addresses.includes(row.recipient)&&due(row,now)).slice(0,limit)
     if(!rows.length)return
     const tip=await score()
     for(const row of rows){
+      if(busy())return
       try{await scan(row,tip);retry.delete(row.id)}
       catch{retry.set(row.id,now+60000)}
     }

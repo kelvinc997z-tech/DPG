@@ -32,7 +32,7 @@ Buka http://127.0.0.1:3000/ dan gunakan kunci merchant sementara yang dicetak te
 
 Belum ada deployment Sepolia. Untuk menguji sendiri, gunakan dua token ERC-20 uji berbeda dengan enam desimal dan dompet khusus testnet. Verifikasi asal kontrak token secara independen. Nama USDT dan USDC adalah label konfigurasi, bukan bukti penerbit. Deploy kontrak Stable dalam Stable.sol dengan parameter alamat merchant, token USDT uji, token USDC uji. MockStable bawaan hanya bisa dibuat di Anvil.
 
-Set MERCHANT_KEY (acak minimal 32 karakter), RPC_URL (HTTPS Sepolia yang mendukung finalized), RECEIVER (alamat merchant), TEST_CONTRACT (alamat Stable), TEST_USDT dan TEST_USDC lalu jalankan npm start. Jangan masukkan kunci privat ke server. Registrasikan tagihan lewat dompet merchant sebelum membagikan checkout. Pembayar menyetujui jumlah persis lalu memanggil pay. ETH uji untuk gas diperlukan oleh kedua pihak. Jika pembayaran gagal setelah persetujuan, cek dan cabut sisa izin di dompet. Server hanya mendengarkan loopback. Tautan checkout hanya bisa dipakai di perangkat yang sama. SQLite menyimpan tagihan stablecoin secara terpisah dari data ETH versi sebelumnya.
+Set MERCHANT_KEY (acak minimal 32 karakter), RPC_URL (HTTPS Sepolia yang mendukung finalized), RECEIVER (alamat merchant), TEST_CONTRACT (alamat Stable), TEST_USDT dan TEST_USDC lalu jalankan npm start. Jangan masukkan kunci privat ke server. Registrasikan tagihan lewat dompet merchant sebelum membagikan checkout. Pembayar menyetujui jumlah persis lalu memanggil pay. ETH uji untuk gas diperlukan oleh kedua pihak. Jika pembayaran gagal setelah persetujuan, cek dan cabut sisa izin di dompet. Server hanya mendengarkan loopback. Tautan checkout hanya bisa dipakai di perangkat yang sama, kecuali checkout publik dinyalakan (lihat **Checkout publik**). SQLite menyimpan tagihan stablecoin secara terpisah dari data ETH versi sebelumnya.
 
 ### API
 
@@ -42,7 +42,7 @@ Set MERCHANT_KEY (acak minimal 32 karakter), RPC_URL (HTTPS Sepolia yang menduku
 - POST /api/invoices/{id}/verify menerima `{"hash":"0x..."}`. Hash harus diajukan oleh checkout atau pemanggil API. Jika transaksi belum ditemukan RPC, ajukan ulang setelah terlihat. Server mengecek kembali kandidat yang cocok setiap 20 detik. Status confirming bersifat sementara. Baca kembali invoice sampai paid. Tidak ada pemindaian otomatis semua blok.
 - POST /api/invoices/{id}/local-pay hanya untuk merchant pada Anvil lokal.
 
-Kontrak meneruskan token dari pembayar ke merchant tanpa menahan dana. Server memeriksa calldata, event Paid dan Transfer, serta finalitas blok. Belum ada pemrosesan IDR, settlement, webhook, otorisasi multi-merchant, pembatasan wilayah atau proteksi beban produksi. Jangan mengekspos layanan ini ke internet. Pengujian memakai Anvil dan respons tiruan Sepolia. Uji ulang dengan RPC dan dompet Sepolia sebelum integrasi lanjutan.
+Kontrak meneruskan token dari pembayar ke merchant tanpa menahan dana. Server memeriksa calldata, event Paid dan Transfer, serta finalitas blok. Belum ada pemrosesan IDR, settlement, webhook, otorisasi multi-merchant, pembatasan wilayah atau proteksi beban produksi. Jangan mengekspos port dasbor ke internet. Hanya port checkout yang dirancang untuk diteruskan lewat proxy. Pengujian memakai Anvil dan respons tiruan Sepolia. Uji ulang dengan RPC dan dompet Sepolia sebelum integrasi lanjutan.
 
 Rujukan agency-agents revisi 589a1bb mencakup Backend Architect untuk skema dan validasi, Solidity Smart Contract Engineer untuk batas kepercayaan EVM, dan API Tester untuk kasus negatif serta pengulangan transaksi. Landing page terpisah di `landing/` hanya menjalankan simulasi browser.
 
@@ -52,9 +52,38 @@ Lihat [rencana pilot testnet tanpa cadangan likuiditas](TESTNET.md).
 
 KAS native memakai 8 desimal. Jalankan Node 24.5+ dengan `npm run kaspa` untuk mode KAS lokal. File lokal `.env.kaspa` memuat MERCHANT_KEY acak minimal 32 karakter dan KASPA_ADDRESSES berupa daftar alamat publik kaspa: milik merchant, dipisahkan koma. Jangan menyimpan seed atau kunci privat. Jangan memakai ulang alamat antartagihan, aplikasi atau database. Cadangkan gateway.sqlite dan pertahankan alamat terdahulu di konfigurasi agar tagihan bisa dibuka. Alamat tidak terikat ke identitas pembayar. Gunakan alamat baru yang tidak menerima transfer lain untuk menghindari kecocokan yang salah.
 
-Gunakan POST /api/invoices dengan `{"token":"KAS","units":"100000000"}` untuk 1 KAS. Pelanggan mengirim sendiri melalui dompet dan mengajukan ID transaksi 64 digit heksadesimal tanpa 0x. Backend membaca api.kaspa.org dan memeriksa transaksi native yang diterima, waktu, blue score, satu output dengan alamat dan nominal yang cocok, serta ID unik. Saat menunggu, halaman mengulang pemeriksaan setiap 15 detik. Setelah menutup halaman, buka lagi atau kirim ulang ID untuk melanjutkan pemeriksaan.
+Gunakan POST /api/invoices dengan `{"token":"KAS","units":"100000000"}` untuk 1 KAS. Pelanggan mengirim sendiri melalui dompet. Backend membaca riwayat alamat tagihan di api.kaspa.org dan mencatat setiap transfer native yang diterima setelah tagihan dibuat, berapa pun nominalnya. Pemeriksaan berjalan di server, jadi halaman boleh ditutup. Tagihan yang sedang dibuka atau menunggu konfirmasi dibaca sekitar tiap 20 detik. Tagihan lama dibaca makin jarang, paling lambat sekali sehari. POST /api/invoices/{id}/verify dengan ID transaksi 64 digit heksadesimal tanpa 0x meminta pemeriksaan saat itu juga dan menjelaskan alasan jika transaksi tidak dihitung.
 
-Ambang 100 blue score dipilih untuk prototipe. Ini bukan jaminan finalitas. Implementasi bergantung pada satu pengindeks eksternal dan belum mendeteksi reorganisasi setelah status paid. Verifikasi independen diperlukan sebelum menyerahkan barang. Belum diaudit atau disediakan untuk pembayaran publik. Landing page hanya simulasi. USDT dan USDC tetap di jaringan uji EVM.
+| Status | Arti |
+|---|---|
+| `pending` | Belum ada dana masuk |
+| `underpaid` | Dana masuk kurang dari tagihan. `missing` berisi kekurangannya. Sisanya bisa dikirim ke alamat yang sama |
+| `confirming` | Dana cukup, menunggu konfirmasi |
+| `paid` | Pembayaran terkonfirmasi menutup tagihan |
+
+`received` menjumlahkan semua pembayaran, `payments` merinci tiap transaksi, dan `excess` berisi kelebihannya. Kelebihan atau pembayaran kedua bisa muncul setelah status `paid`. DRACK Pay tidak memegang dana, jadi pengembalian diselesaikan merchant langsung dengan pembayar. Kembalian yang masuk lagi ke alamat tagihan saat merchant memindahkan dananya tidak dihitung sebagai pembayaran.
+
+Status lunas menunggu 1.200 blue score, sekitar dua menit pada 10 blok per detik. Waktu itu setara dengan yang dicantumkan [Kraken](https://support.kraken.com/articles/203325283-cryptocurrency-deposit-processing-times) untuk deposit KAS (dua menit), dan angkanya sama dengan [panduan integrasi bursa KasPXA](https://kaffinpx.gitbook.io/kaspxa/integrating/add-kaspa-to-your-exchange). Ini ambang risiko, bukan jaminan finalitas. Transaksi yang dibatalkan reorganisasi sebelum ambang itu tidak lagi dihitung. Reorganisasi setelah status paid belum terdeteksi.
+
+api.kaspa.org membatasi pemakaian per alamat IP. Satu pemeriksaan biasa memakai sekitar 21 dari 1.500 unit per jendela waktu, dan server berhenti sementara saat diminta. Server memeriksa paling banyak lima alamat tiap 20 detik, jadi pada puluhan tagihan aktif sekaligus pembayaran muncul lebih lambat. Untuk volume lebih besar gunakan node atau pengindeks sendiri. Implementasi bergantung pada satu pengindeks eksternal. Verifikasi independen diperlukan sebelum menyerahkan barang bernilai tinggi. Kode ini belum diaudit. Landing page hanya simulasi. USDT dan USDC tetap di jaringan uji EVM.
+
+## Checkout publik
+
+Mati secara bawaan. Tanpa PUBLIC_URL, semua rute hanya terbuka di komputer yang menjalankan server.
+
+Set `PUBLIC_URL=https://pay.contoh.com` di file env untuk menyalakan server kedua di 127.0.0.1:3001 (ganti dengan CHECKOUT_PORT). Server kedua hanya melayani /checkout, asetnya, GET /api/invoices/{id}, dan /verify, hanya untuk nama host di PUBLIC_URL. Login, dasbor, dan API merchant tidak ada di sana, juga dengan merchant key. Tombol salin tautan di dasbor otomatis memakai PUBLIC_URL. Verifikasi dibatasi enam kali per menit per tagihan dan 30 kali per menit secara keseluruhan.
+
+Kedua port tetap di loopback. Proxy TLS di mesin yang sama meneruskan PUBLIC_URL ke port checkout. Contoh Caddyfile, dengan sertifikat yang diurus Caddy:
+
+```
+pay.contoh.com {
+  reverse_proxy 127.0.0.1:3001
+}
+```
+
+Jangan pernah meneruskan port 3000. Buka port 80, 443, dan SSH saja di firewall. Akses dasbor dari komputer lain lewat `ssh -L 3000:127.0.0.1:3000 user@server`, lalu buka http://127.0.0.1:3000. Cadangkan gateway.sqlite secara berkala.
+
+Sebelum menerima pembayaran pelanggan sungguhan, selesaikan tinjauan regulasi di [TESTNET.md](TESTNET.md). Untuk pembayaran domestik Indonesia, dokumen itu mempertahankan jalur rupiah dengan mitra berizin.
 
 ## Cloudflare Pages
 

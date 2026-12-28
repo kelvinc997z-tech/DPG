@@ -75,7 +75,7 @@ export function checkoutGuard(origin,check){
     limit(id){
       const now=Date.now()
       recent=recent.filter(call=>now-call.at<60000)
-      check(recent.filter(call=>call.id===id).length<12&&recent.length<120,429,'Try again in one minute')
+      check(recent.filter(call=>call.id===id).length<6&&recent.length<30,429,'Try again in one minute')
       recent.push({id,at:now})
     }
   }
