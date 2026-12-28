@@ -60,6 +60,14 @@ export function merchants(db,legacy,check,secret=randomBytes(32)){
     })
   }
   return {addresses,challenge,register,owner,
+    enroll(name,address){
+      message(null,{name,address},0)
+      const id=randomBytes(16).toString('hex')
+      db.prepare('INSERT INTO merchants VALUES(?,?,?)').run(id,name,digest(randomBytes(32)))
+      add(id,address)
+      return id
+    },
+    addAfterOtp:add,
     add(id,data){prove(id,data);return add(id,data.address)},
     name:id=>db.prepare('SELECT name FROM merchants WHERE id=?').get(id)?.name,
     identify:key=>typeof key==='string'&&db.prepare('SELECT id FROM merchants WHERE credential=?').get(digest(key))?.id}

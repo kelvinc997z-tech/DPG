@@ -581,6 +581,6 @@ async function profile(){
   document.querySelector(".brand span").textContent=methods.shop
   $("receiver").hidden=false
   $("receiver").textContent=methods.nextAddress?t("Alamat berikutnya ","Next address ")+methods.nextAddress:t("Tambahkan alamat sebelum membuat tagihan berikutnya.","Add an address before creating another invoice.")
-  if(!$('wallet').childElementCount)walletForm($('wallet'),false)
+  if(!$('wallet').childElementCount)walletForm($('wallet'),false,methods.emailAccount)
 }
 profile().then(show).catch(problem)

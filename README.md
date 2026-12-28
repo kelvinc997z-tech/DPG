@@ -88,7 +88,7 @@ Status lunas menunggu 1.200 blue score, sekitar dua menit pada 10 blok per detik
 
 api.kaspa.org membatasi pemakaian per alamat IP. Satu pemeriksaan biasa memakai sekitar 21 dari 1.500 unit per jendela waktu, dan server berhenti sementara saat diminta. Server memeriksa paling banyak lima alamat tiap 20 detik, jadi pada puluhan tagihan aktif sekaligus pembayaran muncul lebih lambat. Untuk volume lebih besar gunakan node atau pengindeks sendiri. Implementasi bergantung pada satu pengindeks eksternal. Verifikasi independen diperlukan sebelum menyerahkan barang bernilai tinggi. Kode ini belum diaudit. Landing page hanya simulasi. USDT dan USDC tetap di jaringan uji EVM.
 
-## Registrasi merchant KAS
+## Registrasi merchant KAS lokal
 
 Jalankan satu proses Node 24 dengan volume persisten untuk gateway.sqlite. Buat MERCHANT_KEY acak berentropi tinggi khusus operator. Merchant baru memperoleh kunci masing-masing. KASPA_ADDRESSES hanya untuk operator dan boleh kosong saat registrasi aktif.
 
@@ -129,7 +129,7 @@ Sebelum menerima pembayaran pelanggan sungguhan, selesaikan tinjauan regulasi di
 
 ## Cloudflare Workers
 
-Worker `drackpay` memisahkan landing page di domain utama, portal di `merchant.drackpay.online` dan checkout di `pay.drackpay.online`. Worker hanya menerima KAS mainnet. Data disimpan dalam SQLite Durable Object GATEWAY. Database ini terpisah dari gateway.sqlite lokal. Tidak ada kunci operator bawaan. Setiap merchant mendaftar dengan bukti kepemilikan alamat dan menerima kunci sendiri. Alarm memeriksa pembayaran meskipun checkout ditutup. Jangan menghapus binding atau namespace saat memperbarui Worker.
+Worker `drackpay` memisahkan landing page di domain utama, portal di `merchant.drackpay.online` dan checkout di `pay.drackpay.online`. Worker hanya menerima KAS mainnet. Data disimpan dalam SQLite Durable Object GATEWAY. Database ini terpisah dari gateway.sqlite lokal. Tidak ada kunci operator bawaan. Merchant baru memverifikasi email lewat OTP, lalu mengisi nama bisnis dan alamat Kaspa. Alamat diperiksa formatnya, kepemilikan dinyatakan oleh merchant. Akun lama tetap memakai kunci merchant. Alarm memeriksa pembayaran meskipun checkout ditutup. Jangan menghapus binding atau namespace saat memperbarui Worker.
 
 Di Workers & Pages, buka Worker `drackpay`, lalu Settings > Build. Hubungkan GitHub `kelvinc997z-tech/DPG` dan batasi izinnya ke repo ini. Isi pengaturannya:
 
@@ -140,3 +140,9 @@ Di Workers & Pages, buka Worker `drackpay`, lalu Settings > Build. Hubungkan Git
 - Build variable `SKIP_DEPENDENCY_INSTALL`: `1`, opsional karena edge/build.js menjalankan npm ci bila dependensi belum terpasang
 
 Setiap perubahan di `main` lalu terbit otomatis. Setelah deployment pertama berhasil, periksa alamat workers.dev yang diberikan Cloudflare. Bandingkan konten dengan landing/index.html dan uji kedua bahasa. Domain drackpay.online dipasang lewat `routes` di `wrangler.jsonc`. Zona domainnya harus aktif di akun Cloudflare yang sama, tanpa record CNAME lain di nama itu. Subdomain www belum dipasang.
+
+### OTP merchant di Cloudflare
+
+Verifikasi domain drackpay.online di Resend dan simpan RESEND_API_KEY sebagai secret runtime Worker drackpay dengan akses kirim email. Pengirim memakai noreply@drackpay.online. Jangan menyimpan kunci di repo atau build log. Periksa GET /api/registration untuk melihat apakah binding tersedia. Status enabled tidak menjamin pengiriman ke kotak masuk.
+
+Kode berlaku lima menit untuk maksimal lima percobaan. Pendaftaran harus selesai dalam sepuluh menit setelah email diverifikasi. Untuk masuk lagi gunakan email yang sama. Penambahan alamat memerlukan OTP terpisah yang terikat ke alamat tujuan. Data merchant lama tidak ditautkan otomatis melalui alamat dompet. Server Node lokal tetap memakai formulir tanda tangan untuk pengembangan.

@@ -1,5 +1,6 @@
 // Shared by registration and the signed-in merchant's address form.
-function walletForm(box,register){
+function walletForm(box,register,emailAccount){
+  if(emailAccount)return emailWallet(box)
   const tr=(id,en)=>localStorage.language==='en'?en:id
   const path=register?'/api/register':'/api/wallets'
   box.hidden=false
@@ -85,4 +86,34 @@ function walletForm(box,register){
     }catch(e){error.textContent=e.message}
     finally{submit.disabled=address.readOnly=false;if(shop)shop.readOnly=false}
   }
+}
+
+function emailWallet(box){
+  box.hidden=false
+  const summary=el('summary',{},t('Tambah alamat penerima','Add receiving address'))
+  const form=el('form',{method:'post'})
+  const address=el('input',{required:true,pattern:'kaspa:[a-z0-9]{61}',placeholder:'kaspa:…',autocomplete:'off'})
+  const code=el('input',{pattern:'[0-9]{6}',inputmode:'numeric',autocomplete:'one-time-code',maxlength:6,required:true,disabled:true})
+  const label=el('label',{hidden:true},t('Kode OTP dari email','Code from email'),code)
+  const send=el('button',{class:'primary'},t('Kirim kode OTP','Send code'))
+  const error=el('p',{role:'alert'})
+  const note=el('p',{},t('Pastikan alamat ini milik Anda. Periksa kembali alamat di email sebelum memasukkan kode.','Check the address in your email before entering the code.'))
+  form.append(el('label',{},t('Alamat Kaspa Mainnet baru','New Kaspa Mainnet address'),address),note,label,send,error)
+  box.append(summary,form)
+  let challenge
+  address.oninput=()=>{challenge=null;label.hidden=code.disabled=true;code.value='';send.textContent=t('Kirim kode OTP','Send code')}
+  form.onsubmit=run(async()=>{
+    if(!challenge){
+      const target=address.value
+      const data=await call('/api/wallets/message',{body:{address:target}})
+      if(address.value!==target)return
+      challenge=data.challenge
+      label.hidden=code.disabled=false
+      code.focus()
+      send.textContent=t('Simpan alamat','Save address')
+    }else{
+      await call('/api/wallets',{body:{address:address.value,challenge,code:code.value}})
+      location.reload()
+    }
+  },error)
 }

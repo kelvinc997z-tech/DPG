@@ -1,3 +1,4 @@
+import {emailAuth} from './email.js'
 import {DurableObject} from 'cloudflare:workers'
 import {randomBytes,createHash} from 'node:crypto'
 import {Buffer} from 'node:buffer'
@@ -31,7 +32,7 @@ export default {
       if(shared.includes(path)||(customer?['/gateway.js']:['/dashboard.css','/dashboard.js','/login.js','/wallet.js']).includes(path))return asset(path.slice(1))
       if(customer&&(path==='/'||path==='/checkout'))return asset('gateway.html')
       if(!customer&&path==='/login')return asset('login.html')
-      if(!customer&&path==='/api/registration')return json({enabled:true})
+      if(!customer&&path==='/api/registration')return json({enabled:!!env.RESEND_API_KEY,method:'email'})
     }
     if(customer&&!invoice.test(path))return json({error:'Not found'},404)
     if(!customer&&!['/','/dashboard'].includes(path)&&!path.startsWith('/api/'))return json({error:'Not found'},404)
@@ -55,13 +56,15 @@ export class Gateway extends DurableObject{
     db.exec('CREATE TABLE IF NOT EXISTS limits (id TEXT PRIMARY KEY, hits INTEGER, expires INTEGER)')
     db.exec('CREATE TABLE IF NOT EXISTS config (id INTEGER PRIMARY KEY, secret TEXT)')
     db.exec('INSERT OR IGNORE INTO config VALUES(1,?)',randomBytes(32).toString('hex'))
-    this.accounts=merchants(db,[],check,db.prepare('SELECT secret FROM config WHERE id=1').get().secret)
+    const secret=db.prepare('SELECT secret FROM config WHERE id=1').get().secret
+    this.accounts=merchants(db,[],check,secret)
+    this.mail=emailAuth(db,secret,env)
     this.kas=kaspaStore(db,[],this.accounts.owner)
   }
-  limit(id,max){
+  limit(id,max,ttl=60000){
     const now=Date.now()
     this.db.exec('DELETE FROM limits WHERE expires<=?',now)
-    const row=this.db.prepare('INSERT INTO limits VALUES(?,1,?) ON CONFLICT(id) DO UPDATE SET hits=hits+1 RETURNING hits').get(hash(id),now+60000)
+    const row=this.db.prepare('INSERT INTO limits VALUES(?,1,?) ON CONFLICT(id) DO UPDATE SET hits=hits+1 RETURNING hits').get(hash(id),now+ttl)
     check(row.hits<=max,429,'Try again in one minute')
   }
   async fetch(req){
@@ -78,40 +81,58 @@ export class Gateway extends DurableObject{
       check(req.headers.get('Origin')===origin||(!req.headers.has('Origin')&&(customer||req.headers.has('Authorization'))),403,'Invalid origin')
       check(req.headers.get('Content-Type')==='application/json',415,'Expected application/json')
       this.limit(peer+path.split('/')[2],30)
+      const decoder=new TextDecoder()
       let text=''
       for await(const chunk of req.body||[]){
-        text+=Buffer.from(chunk).toString()
+        text+=decoder.decode(chunk,{stream:true})
         check(text.length<=2048,413,'Too large')
       }
-      try{data=JSON.parse(text)}catch{}
+      try{data=JSON.parse(text+decoder.decode())}catch{}
       check(data&&typeof data==='object'&&!Array.isArray(data),400,'Invalid JSON')
     }
     const sid=hash(req.headers.get('Cookie')?.match(/(?:^|;\s*)__Host-drack=([a-f0-9]{64})(?:;|$)/)?.[1]||'')
     let id
     if(!customer){
-      if(post&&path==='/api/login'){
-        id=accounts.identify(data.key)
-        check(id,401,'Unauthorized')
+      const login=id=>{
         const token=randomBytes(32).toString('hex')
         db.exec('DELETE FROM sessions WHERE id=? OR expires<=?',sid,Date.now())
         db.exec('INSERT INTO sessions VALUES(?,?,?)',hash(token),id,Date.now()+1800000)
         return json({ok:true},200,cookie(token,1800))
       }
+      const sendCode=async merchant=>{
+        this.limit('send:'+peer,5,600000)
+        return json(await this.mail.request(data,merchant,this.limit.bind(this)))
+      }
+      if(post&&path==='/api/email/request')return sendCode()
+      if(post&&path==='/api/email/verify'){
+        const result=this.mail.verify(data)
+        return result.merchant?login(result.merchant):json(result)
+      }
+      if(post&&path==='/api/register')return login(this.mail.enroll(data,accounts))
+      if(post&&path==='/api/login'){
+        id=accounts.identify(data.key)
+        check(id,401,'Unauthorized')
+        return login(id)
+      }
       if(post&&path==='/api/logout'){
         db.exec('DELETE FROM sessions WHERE id=?',sid)
         return json({ok:true},200,cookie('',0))
       }
-      if(post&&path==='/api/register/message')return json(accounts.challenge(null,data))
-      if(post&&path==='/api/register')return json(accounts.register(data))
       id=req.headers.has('Authorization')?accounts.identify(req.headers.get('Authorization').match(/^Bearer (.+)$/)?.[1]):
         db.prepare('SELECT merchant FROM sessions WHERE id=? AND expires>?').get(sid,Date.now())?.merchant
       if(path==='/')return redirect(id?'/dashboard':'/login')
       if(path==='/dashboard')return id?asset('dashboard.html'):redirect('/login')
       check(id,401,'Unauthorized')
+      const emailAccount=!!this.mail.emailFor(id)
+      if(emailAccount&&post&&path==='/api/wallets/message')return sendCode(id)
+      if(emailAccount&&post&&path==='/api/wallets'){
+        this.mail.verify(data,id)
+        return json(accounts.addAfterOtp(id,data.address))
+      }
       if(post&&path==='/api/wallets/message')return json(accounts.challenge(id,data))
       if(post&&path==='/api/wallets')return json(accounts.add(id,data))
       const pool=accounts.addresses(id)
-      if(!post&&path==='/api/methods')return json({shop:accounts.name(id),kaspa:true,stable:false,checkout:'https://'+pay,
+      if(!post&&path==='/api/methods')return json({emailAccount,shop:accounts.name(id),kaspa:true,stable:false,checkout:'https://'+pay,
         nextAddress:pool.find(a=>!db.prepare('SELECT 1 FROM kas_invoices WHERE recipient=?').get(a))||null})
       if(!post&&/^\/api\/report(?:\/|$)/.test(path))return json(merchantReport({db,kas,kaspa:pool,merchant:true})(path+search))
       if(path==='/api/invoices'){

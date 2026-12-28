@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="id"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Merchant · DRACK Pay</title>
+<link rel="stylesheet" href="/style.css"><link rel="icon" href="/assets/logo.png">
+<style>
+main.wrap{max-width:460px;margin:8vh auto}h1{font-size:28px;line-height:1.16;letter-spacing:-.04em;margin:28px 0 12px}
+article p,small{color:var(--muted);line-height:1.5;overflow-wrap:anywhere}
+article button{justify-content:center}article input,article form,article label{min-width:0}
+#code{font-size:24px;letter-spacing:.35em;text-align:center}
+#addressText{overflow-wrap:anywhere;font-size:14px;user-select:all}
+summary{cursor:pointer;color:var(--green)}details{border-top:1px solid var(--line);padding:18px 0;margin-top:22px}
+#alert{color:var(--amber)}.confirm{display:flex;align-items:flex-start;font-size:14px}.confirm input{width:auto}
+</style></head>
+<body><main class="wrap"><article>
+<div class="flex"><img src="/assets/logo.png" width="38" alt="" style="border-radius:12px"><strong>DRACK Pay</strong></div>
+<h1 id="title">Masuk atau daftar</h1>
+<p id="note">Gunakan email yang bisa Anda akses untuk menerima kode verifikasi.</p>
+<form id="emailForm" method="post">
+<label>Email<input id="email" type="email" autocomplete="email" placeholder="nama@bisnis.com" required maxlength="254"></label>
+<button class="primary" disabled>Kirim kode OTP</button>
+</form>
+<form id="verify" method="post" hidden>
+<label>Kode 6 digit<input id="code" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="one-time-code" required></label>
+<button class="primary">Verifikasi email</button>
+<button id="resend" type="button">Kirim ulang</button>
+<button id="change" type="button">Ganti email</button>
+</form>
+<form id="business" method="post" hidden>
+<label>Nama bisnis<input id="shop" autocomplete="organization" minlength="2" maxlength="60" required></label>
+<label>Alamat dompet Kaspa Mainnet<input id="address" autocomplete="off" spellcheck="false" placeholder="kaspa:…" pattern="kaspa:[a-z0-9]{61}" required></label>
+<code id="addressText"></code>
+<label class="confirm"><input type="checkbox" required id="confirm">Saya menguasai dompet ini dan sudah memeriksa alamat penerima.</label>
+<button class="primary">Buat akun merchant</button>
+</form>
+<p id="alert" role="alert"></p>
+<details><summary>Masuk dengan merchant key lama</summary>
+<form id="auth" method="post"><label>Merchant key<input type="password" required autocomplete="current-password" maxlength="512"></label>
+<button class="primary" id="connect">Masuk</button></form><p role="alert"></p></details>
+<small>PT Drack Things Indonesia</small>
+</article></main><script src="/login.js"></script></body></html>
