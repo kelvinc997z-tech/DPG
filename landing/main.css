@@ -12,7 +12,7 @@ button:hover,a:hover{opacity:.72}
 .brand img{border-radius:13px}
 .controls{gap:8px}
 #theme{font-size:22px}
-.hero{display:grid;grid-template-columns:1.15fr 1fr;gap:6%;align-items:center;padding:60px 0 84px}
+.hero{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:6%;align-items:center;padding:60px 0 84px}
 h1,h2,h3{letter-spacing:-.055em;margin:24px 0 20px;font-weight:750}
 h1{font-size:clamp(52px,5.8vw,78px);line-height:1.01}
 p{color:var(--sub);font-size:18px;line-height:1.62;max-width:520px}
@@ -26,11 +26,20 @@ small,span{background:#d5efc3;color:#23412b;font-size:13px;padding:8px 14px;bord
 .line{margin:8px 0 14px;font-size:14px}
 .line:first-child{font-size:18px;letter-spacing:-.5px}
 span{background:var(--paper);color:var(--sub);letter-spacing:0}
-.coin{margin:22px auto 12px}
+#tokens{min-width:0;border:0;display:flex;gap:8px;padding:0;margin:20px auto}
+#tokens legend{font-size:14px;color:var(--sub);margin:0 auto 8px}
+#tokens label{flex:1;position:relative;cursor:pointer}
+#tokens input{position:absolute;opacity:0}
+#tokens span{display:flex;align-items:center;justify-content:center;gap:7px;padding:10px 4px;border:2px solid transparent;font-size:15px}
+#tokens :checked+span{border-color:var(--ink);color:var(--ink)}
+#tokens :focus-visible+span{outline:3px solid #5789da;outline-offset:2px}
+#tokens:disabled label{cursor:default}
+#tokens :disabled:not(:checked)+span{opacity:.55}
 label{color:var(--sub);font-size:14px}
-.sum,input{font:750 32px Onest;letter-spacing:-1px}
-.sum{margin:4px 0 22px;padding-bottom:22px;border-bottom:1px dashed var(--edge)}
-input{width:4em;background:none;border:0;text-align:right;color:inherit}
+.sum,#amount{font:750 32px Onest;letter-spacing:-1px}
+.sum{display:flex;align-items:center;gap:10px;margin:4px 0 20px;padding:6px 0 14px;border-bottom:1px dashed var(--edge)}
+.sum b{font-size:18px;letter-spacing:0}
+#amount{min-width:0;width:100%;background:none;border:0;text-align:right;color:inherit}
 .slip .cta{width:100%;margin:24px 0 10px}
 #hint{font-size:12px}
 h2{font-size:44px}
@@ -43,4 +52,16 @@ summary{cursor:pointer;font-size:19px;font-weight:650}
 details,footer{padding:24px 0;border-top:1px solid var(--edge)}
 details p{max-width:740px}
 footer{font-size:13px}
-@media(max-width:820px){.steps,.hero{grid-template-columns:1fr;gap:20px}.hero{padding:52px 0 28px}.stage{margin-top:22px}.links{gap:15px}.cta{padding:15px 20px}nav{display:none}h1{font-size:clamp(42px,11vw,62px)}.slip{padding:18px}.brand{font-size:19px}.sum,input{font-size:26px}}
+@media(max-width:820px){.steps,.hero{grid-template-columns:minmax(0,1fr);gap:20px}.hero{padding:52px 0 28px}.stage{margin-top:22px}.links{gap:15px}.cta{padding:15px 20px}nav{display:none}h1{font-size:clamp(42px,11vw,62px)}.slip{padding:18px}.brand{font-size:19px}.sum,#amount{font-size:26px}}
+
+#how>p{max-width:680px;margin-bottom:30px}
+@media(max-width:480px){
+ .stage{padding:24px 12px;border-radius:28px}
+ .slip{padding:16px}
+ .line{gap:8px}
+ #tokens span{font-size:14px;gap:4px}
+ #amount{font-size:22px}
+ h2{font-size:34px}
+ .links,footer{flex-wrap:wrap;gap:14px}
+ .cta{padding:14px;font-size:15px}
+}

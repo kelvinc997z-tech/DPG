@@ -1,36 +1,42 @@
 <!doctype html><html lang="id"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>DRACK Pay — Demo Pembayaran ETH</title>
-<meta name="description" content="Simulasikan pembayaran tagihan ETH di browser tanpa dompet. Pelajari cara DRACK Pay memeriksa transaksi di jaringan uji Sepolia.">
+<title>DRACK Pay — Demo Pembayaran USDT dan USDC</title>
+<meta name="description" content="Coba bayar tagihan dengan USDT atau USDC di browser tanpa dompet. Pelajari cara kontrak pintar DRACK Pay memeriksa tagihan dalam pengujian lokal.">
 <link rel="icon" href="logo.png"><link rel="stylesheet" href="main.css">
 <header><a href="#" class="brand"><img src="logo.png" width="40" alt="">DRACK Pay</a><nav><a href="#how" data-en="How it works">Cara kerja</a><a href="#faq">FAQ</a></nav><div class="controls"><button id="theme" aria-label="Tema / Theme">◐</button><button id="lang">EN</button></div></header>
 <main>
 <section class="hero"><div>
-<small>● &nbsp; Ethereum · Demo</small>
-<h1 data-en="Try an ETH payment">Simulasi<br>pembayaran ETH</h1>
-<p data-en="Enter an amount and follow the invoice from pending to paid. The demo runs in your browser without connecting a wallet or sending ETH.">Masukkan jumlah ETH dan ikuti perubahan status tagihan hingga lunas. Demo ini berjalan di browser tanpa menghubungkan dompet atau mengirim ETH.</p>
+<small data-en="Browser demo">Demo di browser</small>
+<h1 data-en="Try a payment with USDT or USDC">Coba bayar dengan USDT atau USDC</h1>
+<p data-en="Choose a token, enter an amount and follow the invoice from pending to paid. The demo runs without a wallet and sends no funds.">Pilih token, masukkan nominal, lalu ikuti perubahan status tagihan hingga lunas. Simulasi ini berjalan tanpa dompet dan tidak mengirim dana.</p>
 <div class="links"><a class="cta" href="#try" id="start" data-en="View demo ↗">Lihat simulasi ↗</a><a href="#how" data-en="How it works ↓">Cara kerja ↓</a></div>
 </div>
 <div class="stage" id="try">
 <div class="slip">
 <div class="line"><b>DRACK Pay</b><span data-en="Simulation">Simulasi</span></div>
-<div class="coin"><img src="eth.svg" alt="ETH" width="46"></div>
+<fieldset id="tokens">
+<legend data-en="Payment token">Token pembayaran</legend>
+<label><input type="radio" name="token" value="USDT" checked><span><img src="usdt.svg" width="24" height="24" alt="">USDT</span></label>
+<label><input type="radio" name="token" value="USDC"><span><img src="usdc.svg" width="24" height="24" alt="">USDC</span></label>
+</fieldset>
 <label for="amount" data-en="Invoice amount">Nominal tagihan</label>
-<div class="sum"><input id="amount" inputmode="decimal" value="0.025" maxlength="9" aria-label="ETH"> ETH</div>
-<div class="line"><label data-en="Example network">Contoh jaringan</label><b>Sepolia</b></div>
+<div class="sum"><input id="amount" inputmode="decimal" value="25.00" aria-describedby="unit hint"><b id="unit">USDT</b></div>
+<div class="line"><label data-en="Recipient">Penerima</label><b>Toko Demo</b></div>
 <div class="line"><label data-en="Reference">Referensi</label><b id="ref">DP-1048</b></div>
 <div class="line"><label>Status</label><b id="state" aria-live="polite"></b></div>
 <button class="cta" id="pay"></button>
-<label id="hint" data-en="This demo sends no ETH.">Demo ini tidak mengirim ETH.</label>
+<label id="hint" data-en="Use up to 6 decimal places.">Gunakan maksimal 6 angka desimal.</label>
 </div></div></section>
-<section id="how"><h2 data-en="How payments work on Sepolia">Cara kerja di jaringan uji Sepolia</h2><div class="steps">
-<article><small>01</small><h3 data-en="Create an invoice">Buat tagihan</h3><p data-en="You set the amount in test ETH. DRACK Pay assigns each invoice a unique reference.">Anda menentukan jumlah ETH uji. DRACK Pay memberi setiap tagihan nomor referensi unik.</p></article>
-<article><small>02</small><h3 data-en="Approve the payment">Setujui pembayaran</h3><p data-en="The customer checks the network, amount and recipient address before approving the transaction in their wallet.">Pelanggan memeriksa jaringan, jumlah ETH, dan alamat penerima sebelum menyetujui transaksi di dompet.</p></article>
-<article><small>03</small><h3 data-en="Track the payment">Pantau status tagihan</h3><p data-en="DRACK Pay checks the reference, amount and recipient. It marks the invoice paid once Sepolia confirms the transaction is final.">DRACK Pay mencocokkan referensi, jumlah ETH, dan penerima. Tagihan ditandai lunas setelah transaksi final di Sepolia.</p></article>
+<section id="how"><h2 data-en="How the smart contract works">Cara kerja kontrak pintar</h2>
+<p data-en="Developers test the contract separately on Anvil, a local blockchain, using mock USDT and USDC.">Pengembang menguji kontrak secara terpisah di Anvil, jaringan blockchain lokal, dengan token tiruan USDT dan USDC.</p>
+<div class="steps">
+<article><small>01</small><h3 data-en="Register the invoice">Daftarkan tagihan</h3><p data-en="The merchant registers an invoice with a unique reference, a token and an exact amount.">Penjual mendaftarkan tagihan dengan referensi unik, jenis token, dan nominal yang harus dibayar.</p></article>
+<article><small>02</small><h3 data-en="Check the details">Periksa rincian</h3><p data-en="The contract checks that the invoice is registered and that the token and amount match.">Kontrak memeriksa apakah tagihan sudah terdaftar serta apakah token dan nominalnya sesuai.</p></article>
+<article><small>03</small><h3 data-en="Transfer the tokens">Kirim token</h3><p data-en="If the checks pass, the contract transfers the test tokens directly from the customer’s wallet to the merchant’s wallet.">Jika semua rincian cocok, kontrak memindahkan token uji langsung dari dompet pembeli ke dompet penjual.</p></article>
 </div></section>
 <section id="faq"><h2>FAQ</h2>
-<details><summary data-en="Does the demo use Sepolia?">Apakah demo ini terhubung ke Sepolia?</summary><p data-en="No. The demo only changes the invoice status in your browser. Developers can test transactions separately on Sepolia or a local Anvil network.">Tidak. Demo ini hanya mengubah status tagihan di browser. Pengembang bisa menguji transaksi secara terpisah di Sepolia atau jaringan lokal Anvil.</p></details>
-<details><summary data-en="Can I accept payments in Indonesia?">Bisakah saya menerima pembayaran di Indonesia?</summary><p data-en="Not yet. DRACK Pay is still in testing. The Indonesian prototype simulates QRIS payments in rupiah.">Belum. DRACK Pay masih dalam tahap uji coba. Prototipe untuk Indonesia menyediakan simulasi pembayaran QRIS dalam rupiah.</p></details>
-<details><summary data-en="Does DRACK Pay need my private key?">Apakah DRACK Pay memerlukan kunci privat saya?</summary><p data-en="No. You approve Sepolia transactions in your own wallet. Never share your private key or recovery phrase.">Tidak. Anda menyetujui transaksi Sepolia di dompet sendiri. Jangan pernah membagikan kunci privat atau frasa pemulihan.</p></details>
+<details><summary data-en="Does this demo use a blockchain?">Apakah demo ini terhubung ke blockchain?</summary><p data-en="No. The status changes only in your browser. A paid invoice here is a sample, so you cannot use it as proof of payment.">Tidak. Status hanya berubah di browser Anda. Tagihan yang berstatus lunas di sini tidak bisa digunakan sebagai bukti pembayaran.</p></details>
+<details><summary data-en="Do I need ETH?">Apakah saya perlu ETH?</summary><p data-en="The browser demo is free. On Anvil, test ETH covers only the network fee (gas). The invoice itself uses mock USDT or USDC.">Demo di browser gratis. Di Anvil, ETH uji hanya digunakan untuk biaya jaringan (gas). Tagihan dibayar dengan token tiruan USDT atau USDC.</p></details>
+<details><summary data-en="Can I accept real payments?">Bisakah saya menerima pembayaran sungguhan?</summary><p data-en="No. DRACK Pay is still in testing. Live payments are unavailable in all markets, including Indonesia.">Belum. DRACK Pay masih dalam tahap uji coba. Pembayaran nyata belum tersedia di negara mana pun, termasuk Indonesia.</p></details>
 </section></main>
 <footer><div>PT Drack Things Indonesia<br>drackpay.online</div> <a href="#" data-en="Back to top ↑">Kembali ke atas ↑</a></footer>
 <script src="demo.js"></script></html>

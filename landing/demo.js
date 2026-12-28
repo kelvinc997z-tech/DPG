@@ -1,29 +1,39 @@
 const $=id=>document.getElementById(id)
+const input=$('amount')
 let en=false,step=0,ref=1048
+
+function validAmount(value){
+ return /^[0-9]+(?:[.,][0-9]{1,6})?$/.test(value)&&/[1-9]/.test(value)
+}
+
 function render(){
  document.documentElement.lang=en?'en':'id'
  for(const e of document.querySelectorAll('[data-en]')){
-  e.dataset.id??=e.innerHTML
-  e.innerHTML=en?e.dataset.en:e.dataset.id
+  e.dataset.id??=e.textContent
+  e.textContent=en?e.dataset.en:e.dataset.id
  }
  $('lang').textContent=en?'ID':'EN'
  $('pay').textContent=(en?['Simulate payment','Show result','Try again']:['Simulasikan pembayaran','Lihat hasil','Ulangi simulasi'])[step]
  $('state').textContent=(en?['Pending','Processing','Paid']:['Menunggu','Diproses','Lunas'])[step]
- $('amount').readOnly=step!==0
+ $('tokens').disabled=input.readOnly=step!==0
+ $('unit').textContent=document.querySelector('input[name="token"]:checked').value
  $('ref').textContent='DP-'+ref
+ input.setCustomValidity('')
 }
+
 $('lang').onclick=()=>{en=!en;render()}
 $('theme').onclick=()=>document.body.classList.toggle('dark')
-$('start').onclick=()=>{$('amount').focus();$('amount').select()}
+$('tokens').onchange=render
+$('start').onclick=()=>{if(step)$('pay').focus();else input.select()}
 $('pay').onclick=()=>{
- const input=$('amount')
- if(!/^0[.,]\d{1,7}$/.test(input.value)||Number(input.value.replace(',','.'))<=0){
-  input.setCustomValidity(en?'Enter an amount between 0.0000001 and 0.9999999 ETH.':'Masukkan jumlah antara 0,0000001 dan 0,9999999 ETH.')
-  input.reportValidity();return
+ if(!validAmount(input.value)){
+  input.setCustomValidity(en?'Enter a positive amount with up to 6 decimal places.':'Masukkan nominal di atas nol dengan maksimal 6 angka desimal.')
+  input.reportValidity()
+  return
  }
  step=(step+1)%3
  if(!step)ref++
  render()
 }
-$('amount').oninput=e=>e.target.setCustomValidity('')
+input.oninput=()=>input.setCustomValidity('')
 render()
