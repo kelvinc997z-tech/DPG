@@ -59,3 +59,24 @@ export function sessions(key,check,json){
   }
   return inspect
 }
+
+// Guard for the public checkout listener. It has no cookies and no credentials,
+// so an invoice link is the only thing a caller can hold.
+export function checkoutGuard(origin,check){
+  const {host}=new URL(origin)
+  let recent=[]
+  return {
+    inspect(req){
+      check(req.headers.host===host,403,'Invalid host')
+      if(req.method==='POST'&&req.headers.origin)check(req.headers.origin===origin,403,'Invalid origin')
+    },
+    // Verification calls an outside indexer or RPC. Clients share the proxy address
+    // here, so the limit is per invoice, with a ceiling for the whole service.
+    limit(id){
+      const now=Date.now()
+      recent=recent.filter(call=>now-call.at<60000)
+      check(recent.filter(call=>call.id===id).length<6&&recent.length<30,429,'Try again in one minute')
+      recent.push({id,at:now})
+    }
+  }
+}
