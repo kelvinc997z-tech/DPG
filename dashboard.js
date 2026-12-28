@@ -74,7 +74,7 @@ const short=id=>id.slice(0,10)+'…'+id.slice(-4)
 const network=chain=>({'kaspa-mainnet':'Kaspa Mainnet','0x7a69':t('Anvil lokal','Local Anvil'),'0xaa36a7':'Ethereum Sepolia'})[chain]||t('Jaringan tidak dikenal','Unknown network')
 const over=row=>/^[1-9]/.test(row.excess||'')
 const tag=real=>el('span',{class:real?'tag real':'tag'},real?t('Dana nyata','Real funds'):t('Token uji','Test token'))
-const statusName=status=>({paid:t('Lunas','Paid'),confirming:t('Dikonfirmasi','Confirming'),underpaid:t('Kurang bayar','Underpaid'),pending:t('Belum dibayar','Awaiting payment')})[status]||status
+const statusName=status=>({paid:t('Lunas','Paid'),confirming:t('Menunggu konfirmasi','Confirming'),underpaid:t('Kurang bayar','Underpaid'),pending:t('Belum dibayar','Awaiting payment')})[status]||status
 const state=row=>el('span',{class:'states'},
   el('span',{class:'state '+(['paid','confirming','underpaid','pending'].includes(row.status)?row.status:'')},statusName(row.status)),
   over(row)&&el('span',{class:'state over'},t('Lebih bayar','Overpaid')))
@@ -140,7 +140,7 @@ function empty(title,text,button){
   return el('div',{class:'empty'},el('strong',{},title),text,button&&el('div',{},el('button',{type:'button',onclick:openCreate},t('Buat tagihan','Create invoice'))))
 }
 // What the table shows of an invoice, so background checks alone do not redraw it.
-const listed=row=>[row.id,row.status,row.missing,row.excess]
+const listed=row=>[row.id,row.orderRef,row.status,row.missing,row.excess]
 function invoiceTable(rows,note){
   const cell=(name,label,...content)=>el('td',{class:name,...(label&&{'data-label':label})},...content)
   return el('table',{class:'list'},
@@ -149,7 +149,7 @@ function invoiceTable(rows,note){
       el('th',{scope:'col'},t('Jaringan','Network')),el('th',{scope:'col'},'Status'),
       el('th',{scope:'col',class:'num'},t('Nominal','Amount')))),
     el('tbody',{},rows.map(row=>el('tr',{class:'open',onclick:()=>openInvoice(row.id)},
-      cell('c-ref','',el('button',{type:'button',class:'ref','aria-label':t('Buka tagihan ','Open invoice ')+short(row.id)},short(row.id))),
+      cell('c-ref','',el('button',{type:'button',class:'ref','aria-label':t('Buka tagihan ','Open invoice ')+short(row.id)},row.orderRef||short(row.id)),row.orderRef&&el('span',{class:'sub'},short(row.id))),
       cell('c-date','',date(row.created),el('span',{class:'sub'},clock(row.created))),
       cell('c-asset','',network(row.chain),el('span',{class:'sub'},isReal(row.token)?t('Dana nyata','Real funds'):t('Token uji','Test token'))),
       cell('c-state','',state(row)),
@@ -259,33 +259,54 @@ function renderNetworks(assets){
 // ---- invoices
 
 let shown=[],next=null
+function paymentTable(rows){
+  const header=(title,num=false)=>el('th',{scope:'col',class:num?'num':''},title)
+  return el('table',{class:'list ledger'},
+    el('thead',{},el('tr',{},header(t('Transaksi','Transaction')),header(t('Diterima','Received')),
+      header(t('Jaringan','Network')),header(t('Tagihan','Invoice')),header(t('Nominal','Amount'),true))),
+    el('tbody',{},rows.map(row=>el('tr',{class:'open',onclick:()=>openInvoice(row.id)},
+      el('td',{class:'c-ref'},el('button',{type:'button',class:'ref',title:row.tx,
+        'aria-label':t('Buka tagihan untuk transaksi ','Open invoice for transaction ')+row.tx},short(row.tx))),
+      el('td',{class:'c-date'},date(row.created),el('span',{class:'sub'},clock(row.created))),
+      el('td',{class:'c-asset'},network(row.chain)),
+      el('td',{class:'c-state'},el('span',{class:'mono',title:row.id},row.orderRef||short(row.id)),tag(isReal(row.token))),
+      el('td',{class:'c-amount num'},money(row.units,row.token))
+    ))))
+}
 function query(extra={}){
   const params=new URLSearchParams()
   for(const [key,value] of [...new FormData($('filters')),...Object.entries(extra)])if(value)params.set(key,value)
   params.set('zone',zone)
-  return '/api/report/invoices?'+params
+  return '/api/report/'+view()+'?'+params
 }
 function renderInvoices(total){
   const filtered=[...new FormData($('filters')).values()].some(Boolean)
+  $('more').hidden=!next
+  $('export').disabled=!total
+  if(view()==='payments'){
+    $('count').textContent=total?t(`Menampilkan ${count(shown.length)} dari ${count(total)} pembayaran`,`Showing ${count(shown.length)} of ${count(total)} payments`):''
+    draw($('results'),['payments',filtered,shown],()=>shown.length?paymentTable(shown)
+      :filtered?empty(t('Tidak ada pembayaran yang cocok','No matching payments'),t('Ubah filter atau kata pencarian.','Change the filters or search term.'))
+      :empty(t('Belum ada pembayaran terkonfirmasi','No confirmed payments yet'),t('Pembayaran muncul setelah dikonfirmasi jaringan.','Payments appear after network confirmation.')))
+    return
+  }
   $('count').textContent=total?t(`Menampilkan ${count(shown.length)} dari ${count(total)} tagihan`,`Showing ${count(shown.length)} of ${count(total)} invoices`):''
   draw($('results'),[filtered,shown.map(listed)],()=>shown.length?invoiceTable(shown,row=>over(row)||row.status==='underpaid'?difference(row):null)
     :filtered?empty(t('Tidak ada tagihan yang cocok','No matching invoices'),t('Ubah saringan atau kata pencarian.','Change the filters or the search.'))
     :empty(t('Belum ada tagihan','No invoices yet'),t('Tagihan yang kamu buat akan muncul di sini.','Invoices you create will appear here.'),true))
-  $('more').hidden=!next
-  $('export').disabled=!total
 }
 
 // ---- loading. A newer request always wins over an older, slower one.
 
 let turn=0
-const view=()=>location.hash==='#invoices'?'invoices':'overview'
+const view=()=>['#invoices','#payments'].includes(location.hash)?location.hash.slice(1):'overview'
 async function load(){
   const mine=++turn,name=view(),box=name==='overview'?$('overview'):$('results')
   box.setAttribute('aria-busy','true')
   try{
     const [report,list]=await Promise.all([
       call('/api/report?'+new URLSearchParams({days:$('period').value,zone})),
-      name==='invoices'&&call(query({limit:String(Math.min(1000,Math.max(50,shown.length)))}))])
+      name!=='overview'&&call(query({limit:String(Math.min(1000,Math.max(50,shown.length)))}))])
     if(mine!==turn)return
     figures=report
     loaded=true
@@ -300,8 +321,19 @@ async function load(){
 function show(){
   const name=view()
   $('overview').hidden=name!=='overview'
-  $('invoices').hidden=name!=='invoices'
-  $('title').textContent=name==='overview'?t('Ringkasan','Overview'):t('Tagihan','Invoices')
+  const payments=name==='payments'
+  $('invoices').hidden=name==='overview'
+  $('paymentHelp').hidden=!payments
+  $('statusFilter').hidden=payments
+  $('filters').elements.status.disabled=payments
+  $('dateLabel').textContent=payments?t('Diterima','Received'):t('Dibuat','Created')
+  $('title').textContent=document.querySelector('nav [data-view="'+name+'"]').textContent
+  $('results').replaceChildren()
+  delete $('results').dataset.key
+  $('count').textContent=''
+  $('more').hidden=true
+  $('export').disabled=true
+  clearTimeout(typing)
   for(const link of all('nav a'))link.dataset.view===name?link.setAttribute('aria-current','page'):link.removeAttribute('aria-current')
   shown=[]
   load()
@@ -324,19 +356,23 @@ $('more').onclick=run(async()=>{
   renderInvoices(list.total)
 })
 $('export').onclick=run(async()=>{
-  const rows=[]
+  const rows=[],kind=view(),url=query({limit:'1000'})
   let before=''
   do{
-    const list=await call(query({limit:'1000',before}))
+    const list=await call(url+(before?'&before='+encodeURIComponent(before):''))
     rows.push(...list.items)
     before=list.next
   }while(before)
   const received=row=>row.received??(row.status==='paid'?row.units:'0')
-  const lines=[['created_utc','invoice_id','asset','network','funds','status','amount','received','missing','excess','paid_utc','transactions'],
-    ...rows.map(row=>[new Date(row.created).toISOString(),row.id,row.token,row.chain,isReal(row.token)?'real':'test',row.status,
+  const lines=kind==='payments'?
+    [['received_utc','transaction_id','invoice_id','order_ref','asset','network','funds','amount','recipient'],
+      ...rows.map(row=>[new Date(row.created).toISOString(),row.tx,row.id,row.orderRef,row.token,row.chain,
+        isReal(row.token)?'real':'test',plain(row.units,row.token),row.recipient])]:
+    [['created_utc','invoice_id','order_ref','asset','network','funds','status','amount','received','missing','excess','paid_utc','transactions'],
+    ...rows.map(row=>[new Date(row.created).toISOString(),row.id,row.orderRef,row.token,row.chain,isReal(row.token)?'real':'test',row.status,
       plain(row.units,row.token),plain(received(row),row.token),plain(row.missing??(row.status==='pending'?row.units:'0'),row.token),plain(row.excess??'0',row.token),
       row.paidAt?new Date(row.paidAt).toISOString():'',(row.payments?.map(p=>p.tx)||[row.tx]).filter(Boolean).join(' ')])]
-  const link=el('a',{download:'drack-pay-'+new Date().toLocaleDateString('en-CA')+'.csv',
+  const link=el('a',{download:'drack-pay-'+kind+'-'+new Date().toLocaleDateString('en-CA')+'.csv',
     href:URL.createObjectURL(new Blob([lines.map(line=>line.join(',')).join('\r\n')+'\r\n'],{type:'text/csv'}))})
   link.click()
   setTimeout(()=>URL.revokeObjectURL(link.href),1000)
@@ -391,6 +427,10 @@ function units(text,token){
 form.oninput=()=>{requestId=null;describe()}
 form.onsubmit=run(async()=>{
   const token=form.elements.token.value,body={token,units:units(form.elements.amount.value,token)}
+  const ref=form.elements.orderRef.value.trim()
+  if(ref&&!/^[A-Za-z0-9][A-Za-z0-9._-]{0,47}$/.test(ref))
+    throw Error(t('Awali nomor pesanan dengan huruf atau angka. Gunakan huruf A–Z, angka, titik, garis bawah, atau tanda hubung.','Start with a letter or digit. Use letters A–Z, numbers, dots, underscores or hyphens.'))
+  if(ref)body.orderRef=ref
   requestId??=crypto.randomUUID()
   const row=await call('/api/invoices',{body,key:requestId})
   requestId=null
@@ -453,6 +493,13 @@ function invoiceParts(row){
   if(row.status==='pending'&&sepolia&&row.registerData)buttons.unshift(el('button',{type:'button',class:'primary',onclick:run(()=>register(row,status),detailError)},t('Daftarkan di Sepolia','Register on Sepolia')))
 
   const parts=[el('div',{class:'sum'},el('b',{},format(row.units,row.token),' ',el('span',{class:'unit'},row.token)),el('div',{class:'states'},[...state(row).children],tag(kas)))]
+  if(row.orderRef)parts.push(el('p',{class:'order'},t('Pesanan ','Order '),el('strong',{},row.orderRef)))
+  if(waiting&&methods.checkout&&navigator.share&&kas)buttons.push(el('button',{type:'button',onclick:async()=>{
+    try{
+      const due=amount(row.missing||row.units,row.token)
+      await navigator.share({title:'DRACK Pay',text:t('Tagihan ','Invoice ')+(row.orderRef||short(row.id))+' · '+due+' · '+network(row.chain),url:link})
+    }catch(error){if(error.name!=='AbortError')detailError.textContent=t('Gunakan tombol salin tautan.','Use the copy link button.')}
+  }},t('Bagikan tautan','Share link')))
   if(over(row))parts.push(el('div',{class:'notice'},el('p',{},t('Diterima ','Received ')+amount(row.received,row.token)+', '+difference(row)+'. '+t('Dana sudah di alamat kamu. DRACK Pay tidak bisa mengembalikannya, jadi selesaikan langsung dengan pelanggan.','The funds are at your address. DRACK Pay cannot refund them, so settle this with the customer directly.'))))
   else if(row.status==='underpaid')parts.push(el('div',{class:'notice'},el('p',{},t('Diterima ','Received ')+amount(row.received,row.token)+', '+difference(row)+'. '+t('Pelanggan bisa mengirim kekurangannya ke alamat yang sama.','The customer can send the remainder to the same address.'))))
   if(buttons.length)parts.push(el('div',{class:'actions'},buttons))
@@ -463,7 +510,7 @@ function invoiceParts(row){
   const payments=row.payments||(row.tx?[{tx:row.tx,amount:row.units,seen:row.paidAt,status:row.status==='paid'?'confirmed':'confirming'}]:[])
   parts.push(el('div',{class:'block'},el('h3',{},t('Pembayaran','Payments')),payments.length
     ?el('ul',{class:'payments'},payments.map(p=>el('li',{},el('span',{class:'amount'},amount(p.amount,row.token)),
-      el('span',{},p.status==='confirmed'?t('Terkonfirmasi','Confirmed'):p.confirmations===undefined?t('Dikonfirmasi','Confirming')
+      el('span',{},p.status==='confirmed'?t('Terkonfirmasi','Confirmed'):p.confirmations===undefined?t('Menunggu konfirmasi','Confirming')
         :count(p.confirmations)+' / '+count(row.required)+t(' konfirmasi',' confirmations')),
       p.seen&&el('span',{class:'sub'},moment(p.seen)),el('span',{class:'mono'},p.tx,copy(p.tx)))))
     :el('p',{class:'lede'},row.status==='confirming'?t('Transaksi sudah dikirim dan menunggu finalisasi jaringan.','A transaction was submitted and is waiting for network finality.')

@@ -60,6 +60,8 @@ export function gateway({url,key,address,chain=SEPOLIA,file='gateway.sqlite',loc
     tx TEXT UNIQUE, paidAt INTEGER, blockHash TEXT)`)
   db.exec(`CREATE TABLE IF NOT EXISTS stable_candidates(
     invoice TEXT NOT NULL, hash TEXT PRIMARY KEY, added INTEGER NOT NULL)`)
+  if(!db.prepare('PRAGMA table_info(stable_invoices)').all().some(c=>c.name==='orderRef'))
+    db.exec('ALTER TABLE stable_invoices ADD COLUMN orderRef TEXT')
   const kas=kaspaStore(db,kaspa)
   const report=merchantReport({db,chain,address,contract,kas,kaspa})
   const call=(m,...args)=>rpc(url,m,args)
@@ -124,22 +126,24 @@ export function gateway({url,key,address,chain=SEPOLIA,file='gateway.sqlite',loc
       check(req.method==='POST',405,'Method not allowed')
       const body=await json(req),rid=req.headers['idempotency-key']
       check(typeof rid==='string'&&/^[a-zA-Z0-9_-]{8,80}$/.test(rid),400,'Missing idempotency key')
-      check(Object.keys(body).length===2&&['USDT','USDC','KAS'].includes(body.token)&&
+      const orderRef=body.orderRef===undefined?null:body.orderRef
+      check(orderRef===null||typeof orderRef==='string'&&/^[A-Za-z0-9][A-Za-z0-9._-]{0,47}$/.test(orderRef),400,'Invalid order reference')
+      check(Object.keys(body).every(k=>['units','token','orderRef'].includes(k))&&['USDT','USDC','KAS'].includes(body.token)&&
         typeof body.units==='string'&&/^[1-9][0-9]{0,11}$/.test(body.units),400,'Expected token and integer units (6 decimals)')
       if(body.token==='KAS'){
         check(!db.prepare('SELECT 1 FROM stable_invoices WHERE requestId=?').get(rid),409,'Idempotency conflict')
-        return kas.create(rid,body.units)
+        return kas.create(rid,body.units,orderRef)
       }
       check(!kas.byRequest(rid),409,'Idempotency conflict')
       check(contract,503,'Configure testnet contract and tokens')
       await network()
       await validateDeployment(call,contract,tokens,address)
       const first=Number(await call('eth_blockNumber'))+1
-      db.prepare(`INSERT INTO stable_invoices(id,chain,recipient,contract,token,tokenAddress,units,created,firstBlock,requestId)
-        VALUES(?,?,?,?,?,?,?,?,?,?) ON CONFLICT(requestId) DO NOTHING`)
-        .run('0x'+randomBytes(32).toString('hex'),chain,address,contract,body.token,tokens[body.token],body.units,Date.now(),first,rid)
+      db.prepare(`INSERT INTO stable_invoices(id,chain,recipient,contract,token,tokenAddress,units,created,firstBlock,requestId,orderRef)
+        VALUES(?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(requestId) DO NOTHING`)
+        .run('0x'+randomBytes(32).toString('hex'),chain,address,contract,body.token,tokens[body.token],body.units,Date.now(),first,rid,orderRef)
       const row=db.prepare('SELECT * FROM stable_invoices WHERE requestId=?').get(rid)
-      check(row.chain===chain&&row.recipient===address&&row.contract===contract&&row.tokenAddress===tokens[body.token]&&row.units===body.units,409,'Idempotency conflict')
+      check(row.chain===chain&&row.recipient===address&&row.contract===contract&&row.tokenAddress===tokens[body.token]&&row.units===body.units&&row.orderRef===orderRef,409,'Idempotency conflict')
       if(chain===LOCAL&&!row.tx){
         const data=stable.encodeFunctionData('invoices',[row.id])
         const current=await call('eth_call',{to:contract,data},'latest')

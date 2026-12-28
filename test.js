@@ -22,10 +22,13 @@ test('Anvil + merchant API',async t=>{
  await request('',null,401)
  await request('',{wei:'0'},400,true)
  await request('',{wei:'1',currency:'IDR'},400,true)
- const order={token:'USDT',units:'25000000'}
+ const order={token:'USDT',units:'25000000',orderRef:'SHOP-123'}
  for(const bad of [{token:'ETH',units:'1'},{token:'USDT',units:'0'},{token:'USDC',units:'0.1'}])
   await request('',bad,400,true)
+ await request('',{...order,orderRef:'=BAD'},400,true)
  const a=await request('',order,200,true)
+ assert.equal((await request('/'+a.id)).orderRef,'SHOP-123')
+ await request('',{...order,orderRef:'SHOP-124'},409,true)
  assert.equal((await request('',order,200,true)).id,a.id)
  await request('',{...order,units:'124'},409,true)
  const b=await request('',{...order,token:'USDC'},200,true,'invoice-B')

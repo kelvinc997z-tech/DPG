@@ -14,8 +14,8 @@ const sum=values=>values.reduce((total,value)=>total+BigInt(value),0n)
 // Money that has actually arrived and is confirmed, dated by when it was seen.
 // A partial payment counts here even though its invoice is not paid yet.
 export function receipts(row){
-  if(row.payments)return row.payments.filter(p=>p.status==='confirmed').map(p=>({at:p.seen,units:p.amount}))
-  return row.status==='paid'?[{at:row.paidAt,units:row.units}]:[]
+  if(row.payments)return row.payments.filter(p=>p.status==='confirmed').map(p=>({at:p.seen,units:p.amount,tx:p.tx}))
+  return row.status==='paid'?[{at:row.paidAt,units:row.units,tx:row.tx}]:[]
 }
 const missing=row=>row.missing??(row.status==='pending'?row.units:'0')
 const excess=row=>row.excess??'0'
@@ -62,7 +62,7 @@ export function summarize(rows,assets,{days,zone,now=Date.now()}){
   }
 }
 
-export function search(rows,params,now=Date.now()){
+export function search(rows,params,now=Date.now(),cursor=r=>r.id){
   const token=params.get('token')||'',status=params.get('status')||'',q=(params.get('q')||'').trim().toLowerCase()
   const before=params.get('before')||'',limit=Number(params.get('limit')||50)
   if(status&&!states.includes(status))reject('Invalid status')
@@ -76,12 +76,23 @@ export function search(rows,params,now=Date.now()){
   const found=rows.filter(r=>(!token||r.token===token)&&
     (!status||(status==='overpaid'?excess(r)!=='0':r.status===status))&&
     (!since||since(r.created))&&
-    (!q||[r.id,r.tx,r.recipient,...(r.payments||[]).map(p=>p.tx)].some(v=>v?.toLowerCase().includes(q))))
+    (!q||[r.id,r.orderRef,r.tx,r.recipient,...(r.payments||[]).map(p=>p.tx)].some(v=>v?.toLowerCase().includes(q))))
   // The cursor is the last invoice shown, so invoices created meanwhile do not shift the pages.
-  const start=before?found.findIndex(r=>r.id===before)+1:0
+  const start=before?found.findIndex(r=>cursor(r)===before)+1:0
   if(before&&!start)reject('Invalid cursor')
   const items=found.slice(start,start+limit)
-  return {total:found.length,items,next:start+limit<found.length?items.at(-1).id:null}
+  return {total:found.length,items,next:start+limit<found.length?cursor(items.at(-1)):null}
+}
+
+// A KAS transaction can pay multiple invoices, and one invoice can receive several transfers.
+// The cursor therefore identifies a transaction and its invoice together.
+export function payments(rows,params,now=Date.now()){
+  if(params.get('status'))reject('Invalid status')
+  const entries=rows.flatMap(row=>receipts(row).map(({at,units,tx})=>({
+    id:row.id,orderRef:row.orderRef,tx,token:row.token,chain:row.chain,recipient:row.recipient,units,created:at
+  })))
+  entries.sort((a,b)=>b.created-a.created||a.id.localeCompare(b.id)||a.tx.localeCompare(b.tx))
+  return search(entries,params,now,r=>r.id+':'+r.tx)
 }
 
 export function merchantReport({db,chain,address,contract,kas,kaspa}){
@@ -104,6 +115,7 @@ export function merchantReport({db,chain,address,contract,kas,kaspa}){
   }
   return path=>{
     const {pathname,searchParams:params}=new URL(path,'http://localhost')
+    if(pathname==='/api/report/payments')return payments(invoices(),params)
     if(pathname==='/api/report/invoices')return search(invoices(),params)
     if(pathname!=='/api/report')throw Object.assign(new Error('Not found'),{status:404})
     const rows=invoices(),days=period(params.get('days')||30)

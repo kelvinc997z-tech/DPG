@@ -241,6 +241,7 @@ function show(r){
  $('network').textContent=kas?'Kaspa · Mainnet':local?t('Anvil · Token simulasi lokal','Anvil · Local mock tokens'):sepolia?'Ethereum Sepolia':t('Jaringan tidak didukung','Unsupported network')
  $('proof').replaceChildren()
  proof(kas?t('Alamat sekali pakai','Single-use address'):t('Penerima','Recipient'),r.recipient)
+ proof(t('Nomor pesanan','Order reference'),r.orderRef)
  proof(t('Referensi tagihan','Invoice reference'),r.id)
  if(!kas){
    proof(t('Kontrak pembayaran','Payment contract'),r.contract)

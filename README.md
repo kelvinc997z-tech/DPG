@@ -19,19 +19,22 @@ Sebelum produksi, tetapkan negara yang dilayani, validasi aturan dan izin setemp
 ## Dasbor merchant
 
 /dashboard menampilkan data gateway yang sebenarnya, berbeda dari /demo yang memakai data contoh. Halamannya ada di dashboard.html, dashboard.css dan dashboard.js. Angkanya dihitung di report.js.
+Pilih **Terima pembayaran**, isi kode pesanan opsional, aset dan nominal, lalu buat tautan pembayaran. Kode pesanan muncul di checkout, pencarian, dan CSV. Jangan gunakan data pribadi. Untuk KAS dengan checkout publik, tombol Bagikan tautan tersedia di browser yang mendukung berbagi. Konfirmasi penerimaan di tab Pembayaran sebelum memenuhi pesanan.
 
 - **Ringkasan:** posisi per aset, penerimaan per hari (7, 30 atau 90 hari menurut zona waktu browser), pembayaran KAS yang kurang atau lebih, dan tagihan terbaru.
 - **Tagihan:** saring menurut waktu, status atau aset, cari ID, transaksi atau alamat, lalu ekspor CSV.
+- **Pembayaran** menampilkan setiap transfer terkonfirmasi per tagihan. Cari ID transaksi, ID tagihan atau alamat penerima, saring per aset dan periode, lalu unduh CSV. Satu transaksi KAS yang membayar dua tagihan muncul dalam dua baris sesuai nominal masing-masing.
 - **Detail:** pembayaran yang masuk, jumlah konfirmasi, tautan checkout, dan pemeriksaan transaksi. Pembayaran uji hanya ada di Anvil, pendaftaran tagihan hanya di Sepolia.
 
 Diterima berarti pembayaran yang sudah terkonfirmasi, termasuk pembayaran sebagian dan kelebihan. KAS asli dan token uji tidak pernah dijumlahkan, dan tidak ada konversi ke rupiah. Tagihan KAS pada alamat yang sudah dihapus dari KASPA_ADDRESSES tidak dihitung, tetapi jumlahnya ditampilkan. Halaman memuat ulang datanya tiap 30 detik. Ini tidak memperpanjang sesi login.
 
-API merchant, keduanya hanya baca dan memerlukan login:
+Semua rute laporan merchant hanya menerima permintaan baca dengan autentikasi.
 
 | Rute | Isi |
 |---|---|
 | GET /api/report?days=30&zone=Asia/Jakarta | Posisi per aset, penerimaan per hari, daftar yang perlu ditinjau. days: 7, 30 atau 90 |
 | GET /api/report/invoices?token=&status=&q=&days=&zone=&limit=&before= | Daftar tagihan. status: pending, underpaid, confirming, paid atau overpaid. before: nilai next dari halaman sebelumnya |
+| GET /api/report/payments?token=&q=&days=&zone=&limit=&before= | Pembayaran terkonfirmasi berdasarkan waktu penerimaan. Gunakan nilai next sebagai before untuk halaman selanjutnya. |
 
 ## Gateway USDT dan USDC untuk pengembangan
 
@@ -52,6 +55,7 @@ Belum ada deployment Sepolia. Untuk menguji sendiri, gunakan dua token ERC-20 uj
 Set MERCHANT_KEY (acak minimal 32 karakter), RPC_URL (HTTPS Sepolia yang mendukung finalized), RECEIVER (alamat merchant), TEST_CONTRACT (alamat Stable), TEST_USDT dan TEST_USDC lalu jalankan npm start. Jangan masukkan kunci privat ke server. Registrasikan tagihan lewat dompet merchant sebelum membagikan checkout. Pembayar menyetujui jumlah persis lalu memanggil pay. ETH uji untuk gas diperlukan oleh kedua pihak. Jika pembayaran gagal setelah persetujuan, cek dan cabut sisa izin di dompet. Server hanya mendengarkan loopback. Tautan checkout hanya bisa dipakai di perangkat yang sama, kecuali checkout publik dinyalakan (lihat **Checkout publik**). SQLite menyimpan tagihan stablecoin secara terpisah dari data ETH versi sebelumnya.
 
 ### API
+POST /api/invoices juga menerima `orderRef` opsional sepanjang 1–48 karakter. Mulai dengan huruf atau angka, lalu gunakan huruf ASCII, angka, titik, garis bawah atau tanda hubung. Kode ini dapat dilihat pelanggan. Idempotency-Key tetap diperlukan untuk mencegah duplikasi saat permintaan diulang.
 
 - POST /api/invoices memakai Authorization Bearer, Idempotency-Key unik 8–80 karakter, Content-Type application/json dan body `{"token":"USDC","units":"25000000"}`. Token USDT atau USDC, nilai dalam unit terkecil berupa string 1–12 digit positif. Contoh setara 25 USDC. Satu merchant per proses.
 - GET /api/invoices memakai Authorization Bearer untuk 100 tagihan terbaru.

@@ -77,6 +77,8 @@ export function kaspaStore(db,addresses){
     tx TEXT UNIQUE, blockHash TEXT, paidAt INTEGER)`)
   if(!db.prepare('PRAGMA table_info(kas_invoices)').all().some(c=>c.name==='checkedAt'))
     db.exec('ALTER TABLE kas_invoices ADD COLUMN checkedAt INTEGER')
+  if(!db.prepare('PRAGMA table_info(kas_invoices)').all().some(c=>c.name==='orderRef'))
+    db.exec('ALTER TABLE kas_invoices ADD COLUMN orderRef TEXT')
   // score is null while a transaction is not accepted, for example after a reorganisation.
   db.exec(`CREATE TABLE IF NOT EXISTS kas_payments(
     invoice TEXT NOT NULL, tx TEXT NOT NULL, amount TEXT NOT NULL, blockHash TEXT, score INTEGER,
@@ -107,7 +109,7 @@ export function kaspaStore(db,addresses){
     return row&&addresses.includes(row.recipient)?row:null
   }
   const byRequest=key=>db.prepare('SELECT * FROM kas_invoices WHERE requestId=?').get(key)
-  async function create(requestId,units){
+  async function create(requestId,units,orderRef=null){
     requireValue(addresses.length,503,'KAS mainnet disabled')
     const start=byRequest(requestId)?null:await score()
     db.exec('BEGIN IMMEDIATE')
@@ -115,11 +117,11 @@ export function kaspaStore(db,addresses){
       if(!byRequest(requestId)){
         const recipient=addresses.find(a=>!db.prepare('SELECT 1 FROM kas_invoices WHERE recipient=?').get(a))
         requireValue(recipient,409,'No unused Kaspa addresses')
-        db.prepare('INSERT INTO kas_invoices(id,requestId,recipient,units,created,startScore) VALUES(?,?,?,?,?,?)')
-          .run('0x'+randomBytes(32).toString('hex'),requestId,recipient,units,Date.now(),start)
+        db.prepare('INSERT INTO kas_invoices(id,requestId,recipient,units,created,startScore,orderRef) VALUES(?,?,?,?,?,?,?)')
+          .run('0x'+randomBytes(32).toString('hex'),requestId,recipient,units,Date.now(),start,orderRef)
       }
       const row=byRequest(requestId)
-      requireValue(row.units===units&&addresses.includes(row.recipient),409,'Idempotency conflict')
+      requireValue(row.units===units&&row.orderRef===orderRef&&addresses.includes(row.recipient),409,'Idempotency conflict')
       db.exec('COMMIT')
       return view(row)
     }catch(error){db.exec('ROLLBACK');throw error}

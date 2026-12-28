@@ -6,7 +6,7 @@ import {tmpdir} from 'node:os'
 import {DatabaseSync} from 'node:sqlite'
 import {PublicKey} from 'kaspa-wasm'
 import {gateway} from './server.js'
-import {receipts,search,summarize} from './report.js'
+import {payments,receipts,search,summarize} from './report.js'
 
 const now=Date.parse('2026-12-28T03:00:00Z')
 const kas={token:'KAS',real:true,chain:'kaspa-mainnet'},usdt={token:'USDT',real:false,chain:'0x7a69'}
@@ -87,16 +87,42 @@ test('Report needs a merchant, covers every invoice and leaves internals out',as
   addKas.run(id(300),'request-300',known[0],'100',Date.now())
   addKas.run(id(301),'request-301',known[2],'100',Date.now())
   const ask=(path,merchant=true)=>fetch('http://127.0.0.1:'+server.address().port+path,{headers:merchant?{authorization:'Bearer '+key}:{}})
-  for(const path of ['/api/report','/api/report/invoices?q='+id(1)])assert.equal((await ask(path,false)).status,401)
+  for(const path of ['/api/report','/api/report/payments','/api/report/invoices?q='+id(1)])assert.equal((await ask(path,false)).status,401)
   const report=await (await ask('/api/report?days=7&zone=Asia/Jakarta')).json()
   assert.equal(report.invoices,152)
   assert.deepEqual(report.assets.map(a=>[a.token,a.received,a.confirming.count,a.open.count]),[['KAS','0',0,1],['USDT','0',0,0],['USDC','300',1,0]])
   assert.deepEqual(report.kaspa,{total:2,free:1,retired:1})
   const list=await (await ask('/api/report/invoices?limit=200')).json()
   assert.equal(list.total,152)
+  const ledger=await (await ask("/api/report/payments?limit=200")).json()
+  assert.equal(ledger.total,150)
+  assert.ok(ledger.items.every(item=>item.tx&&item.token==="USDC"&&!("requestId" in item)))
   assert.ok(list.items.every(row=>!('requestId' in row)&&!('startScore' in row)))
   assert.equal((await ask('/api/report?days=5')).status,400)
   assert.equal((await ask('/api/report/other')).status,404)
   assert.equal((await ask('/api/reports')).status,404)
   for(const path of ['/dashboard.js','/dashboard.css'])assert.equal((await ask(path)).status,200)
+})
+
+test('Confirmed payment history preserves partial transfers and shared transaction IDs',()=>{
+  const rows=[
+    kasRow('one','100',[paid('5'),paid('10'),paid('85',now,'confirming')],{status:'underpaid'}),
+    kasRow('two','5',[paid('5')]),
+    {...usdt,id:'three',tx:'evm',paidAt:now-1,created:now-100*86400000,status:'paid',units:'123'},
+    {...usdt,id:'four',status:'pending',created:now}
+  ]
+  const find=q=>payments(rows,new URLSearchParams(q),now)
+  assert.equal(find('days=7').total,4)
+  assert.equal(find('q=T5').total,2)
+  assert.equal(find('token=USDT').items[0].tx,'evm')
+  assert.equal(find('token=KAS').items.reduce((n,r)=>n+BigInt(r.units),0n),20n)
+  const found=[]
+  let page=find('limit=1')
+  while(page.items.length){
+    found.push(...page.items)
+    if(!page.next)break
+    page=find('limit=1&before='+encodeURIComponent(page.next))
+  }
+  assert.deepEqual(found,find('').items)
+  assert.throws(()=>find('status=paid'),{status:400})
 })

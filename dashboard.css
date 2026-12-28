@@ -213,3 +213,13 @@ dd button:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
 }
 @media(prefers-reduced-motion:no-preference){button,select,input,nav a{transition:border-color .12s,opacity .12s,color .12s}}
 @media(forced-colors:active){.bars i{background:CanvasText!important}.state:before{forced-color-adjust:none}}
+.order,.c-ref .ref,.ledger .mono{overflow-wrap:anywhere}
+.c-ref .ref,.ledger .mono{display:inline-block;max-width:18ch}
+.ledger .c-state .tag{display:block;width:fit-content;margin-top:3px}
+#results{overflow-x:auto}
+@media(max-width:640px){
+  nav{gap:clamp(10px,4vw,20px);font-size:14px}
+  .ledger .c-state .mono{display:none}
+  .ledger .c-date .sub{display:inline;margin-left:4px}
+  .ledger .c-ref button{font-size:12px}
+}
