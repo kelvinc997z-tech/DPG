@@ -55,3 +55,9 @@ KAS native memakai 8 desimal. Jalankan Node 24.5+ dengan `npm run kaspa` untuk m
 Gunakan POST /api/invoices dengan `{"token":"KAS","units":"100000000"}` untuk 1 KAS. Pelanggan mengirim sendiri melalui dompet dan mengajukan ID transaksi 64 digit heksadesimal tanpa 0x. Backend membaca api.kaspa.org dan memeriksa transaksi native yang diterima, waktu, blue score, satu output dengan alamat dan nominal yang cocok, serta ID unik. Saat menunggu, halaman mengulang pemeriksaan setiap 15 detik. Setelah menutup halaman, buka lagi atau kirim ulang ID untuk melanjutkan pemeriksaan.
 
 Ambang 100 blue score dipilih untuk prototipe. Ini bukan jaminan finalitas. Implementasi bergantung pada satu pengindeks eksternal dan belum mendeteksi reorganisasi setelah status paid. Verifikasi independen diperlukan sebelum menyerahkan barang. Belum diaudit atau disediakan untuk pembayaran publik. Landing page hanya simulasi. USDT dan USDC tetap di jaringan uji EVM.
+
+## Cloudflare Pages
+
+Di Workers & Pages, pilih Pages dan hubungkan GitHub `kelvinc997z-tech/DPG`. Batasi izin GitHub ke repo ini. Gunakan nama proyek `drackpay`, branch produksi `main`, direktori root repo, tanpa framework, perintah build `exit 0`, dan direktori output `landing`. Folder tersebut sudah berisi HTML, CSS, JavaScript, dan aset siap terbit. Jangan tambahkan kredensial merchant atau dompet ke Pages.
+
+Setelah deployment Git berhasil, periksa alamat pages.dev yang diberikan Cloudflare. Bandingkan konten dengan landing/index.html dan uji kedua bahasa. Domain drackpay.online saat ini memakai Sites di Cloudflare. Migrasikan domain melalui Custom domains pada proyek Pages hanya setelah alamat Pages berfungsi. Hindari mengubah DNS sebelum proyek tujuan siap.
