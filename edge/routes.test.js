@@ -228,3 +228,33 @@ test('Direct checkout isolates concurrent buyers. Schedule updates commit with t
   assert.equal(route('subscriptions')[0].next,now+30*86400000)
   assert.equal(route('subscriptions')[0].lastStatus,'pending')
 })
+
+test('Normal login sends the owner an admin OTP and skips merchant enrollment',async t=>{
+  const {administration}=await import('./admin.js')
+  const {emailAuth}=await import('./email.js')
+  const sql=new DatabaseSync(':memory:')
+  t.after(()=>sql.close())
+  sql.exec('CREATE TABLE limits(id TEXT PRIMARY KEY,hits INTEGER,expires INTEGER);CREATE TABLE merchants(id TEXT PRIMARY KEY)')
+  const api=Object.create(Gateway.prototype)
+  const db=api.db={prepare:s=>sql.prepare(s),exec:(s,...args)=>sql.prepare(s).run(...args)}
+  const settings={ADMIN_OWNER_EMAIL:'owner@example.org',RESEND_API_KEY:'test'}
+  let code
+  api.mail=emailAuth(db,'secret',settings,async(_,opts)=>{
+    code=JSON.parse(opts.body).text.match(/Kode Anda (\d{6})/)[1]
+    return Response.json({id:'mock'})
+  })
+  api.admin=administration(db,settings,api.mail,assert.ok,(body,status=200,headers)=>Response.json(body,{status,headers}))
+  const origin='https://merchant.drackpay.online'
+  const post=(step,data)=>api.route(new Request(origin+'/api/email/'+step,{
+    method:'POST',headers:{origin,'Content-Type':'application/json'},body:JSON.stringify(data)}))
+  const {challenge}=await (await post('request',{email:' Owner@Example.org '})).json()
+  const result=await post('verify',{challenge,code})
+  assert.equal((await result.json()).role,'owner')
+  assert.match(result.headers.get('set-cookie'),/^__Host-drack-admin=/)
+  assert.equal(sql.prepare('SELECT COUNT(*) n FROM enrollments').get().n,0)
+  await assert.rejects(post('verify',{challenge,code}),{status:400})
+  const other=await (await post('request',{email:'customer@example.org'})).json()
+  const regular=await post('verify',{...other,code})
+  assert.ok((await regular.json()).grant)
+  assert.equal(regular.headers.get('set-cookie'),null)
+})

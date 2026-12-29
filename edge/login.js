@@ -40,7 +40,7 @@ function action(work){
 }
 async function send(){
   const email=$('email').value.trim()
-  challenge=(await request('email/request',{email})).challenge
+  challenge=(await request('email/request',{email,mode:location.hash==='#merchant'?'merchant':'auto'})).challenge
   $('code').value=''
   step('verify','Periksa email Anda','Masukkan kode yang dikirim ke '+email+'. Kode berlaku 5 menit.')
   let left=60
@@ -61,6 +61,7 @@ $('resend').onclick=action(send)
 $('change').onclick=()=>location.reload()
 $('verify').onsubmit=action(async()=>{
   const data=await request('email/verify',{challenge,code:$('code').value})
+  if(data.role==='owner')return location.replace('/admin')
   if(data.ok)return location.replace('/dashboard')
   grant=data.grant
   step('business','Daftarkan bisnis Anda','Gunakan alamat dompet toko. Jangan masukkan kunci privat atau seed phrase.')
@@ -77,6 +78,7 @@ $('auth').onsubmit=action(async()=>{
   await request('login',{key:$('auth').elements[0].value})
   location.replace('/dashboard')
 })
+if(location.hash==='#merchant')$('title').textContent='Masuk sebagai merchant'
 if(location.hash==='#register')$('title').textContent='Daftar merchant'
 fetch('/api/registration').then(r=>r.json()).then(data=>{
   if(data.enabled)$('emailForm').querySelector('button').disabled=false

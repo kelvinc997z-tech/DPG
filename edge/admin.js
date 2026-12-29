@@ -170,6 +170,7 @@ export function administration(db,env,mail,check,json,qris){
     return json({items:rows.slice(0,25),more:rows.length>25})
   }
 
+  handler.isOwner=email=>hash(normalize(email))===owner
   handler.frozen=frozen
   handler.team=(merchant,data,actor)=>{
     if(!data)return all('SELECT email,created FROM admin_access WHERE merchant=?',merchant)

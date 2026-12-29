@@ -92,3 +92,4 @@ dd{margin:3px 0 16px;overflow-wrap:anywhere;user-select:all}
 #targetStore,#statusImpact{overflow-wrap:anywhere;margin:12px 0}
 #statusDialog .toolbar{justify-content:flex-end;margin-bottom:0}
 #statusError{color:#ffb7a6}
+nav a{padding:8px 12px;font-size:14px;text-decoration:none}nav a:hover{text-decoration:underline}

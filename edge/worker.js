@@ -180,8 +180,20 @@ export class Gateway extends DurableObject{
         this.limit('send:'+peer,5,600000)
         return json(await this.mail.request(data,merchant,this.limit.bind(this)))
       }
-      if(post&&path==='/api/email/request')return sendCode()
+      // Route owner sign-in through the admin OTP flow, never through merchant enrollment.
+      // A merchant OTP cannot be exchanged for an admin session.
+      const adminLogin=step=>{
+        check(req.headers.get('Origin')===origin,403,'Invalid origin')
+        const adminReq=new Request(origin+'/api/admin/'+step,{method:'POST',headers:{cookie:req.headers.get('Cookie')||''}})
+        return this.admin(adminReq,data,this.limit.bind(this),peer)
+      }
+      if(post&&path==='/api/email/request'){
+        if(data.mode!=='merchant'&&this.admin.isOwner(data.email))return adminLogin('request')
+        return sendCode()
+      }
       if(post&&path==='/api/email/verify'){
+        const challenge=typeof data.challenge==='string'&&db.prepare("SELECT email FROM challenges WHERE id=? AND scope='admin'").get(data.challenge)
+        if(challenge&&this.admin.isOwner(challenge.email))return adminLogin('verify')
         const result=this.mail.verify(data)
         return result.merchant?login(result.merchant):json(result)
       }
