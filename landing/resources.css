@@ -18,3 +18,19 @@
 .resource-main pre{overflow:auto;border-radius:14px;padding:18px;background:#152522;color:#c7f4e4;font-size:14px}
 .resource-main dl,.resource-main dd{min-width:0}
 .resource-main h3{scroll-margin-top:32px}
+
+/* Coming soon: a blurred stand-in for the feature. The text on what works today stays readable.
+   To switch a section on, drop the soon-section class and its soon-view. */
+.soon-view{position:relative;display:grid;place-items:center;overflow:hidden;min-height:120px;border-radius:18px;background:#dcebe5}
+.soon-view i{position:absolute;inset:0;filter:blur(5px);background:
+  linear-gradient(#2c6c5e,#2c6c5e) 18px 20px/42% 12px,linear-gradient(#8fbcae,#8fbcae) 18px 46px/64% 9px,
+  linear-gradient(#8fbcae,#8fbcae) 18px 66px/52% 9px,linear-gradient(#14342f,#14342f) 18px calc(100% - 18px)/36% 22px,
+  radial-gradient(circle at calc(100% - 34px) 32px,#5aa892 15px,transparent 16px);background-repeat:no-repeat}
+.soon-view .soon-tag{position:relative;padding:7px 15px;border-radius:30px;background:#fff;color:#0d3b30;font-size:14px;line-height:1.3;font-weight:650}
+@media(min-width:700px){
+  .soon-section{display:grid;grid-template-columns:minmax(0,1fr) 220px;column-gap:32px;align-items:start}
+  .soon-section>*{grid-column:1}
+  .soon-section>a{justify-self:start}
+  .soon-section>.soon-view{grid-area:1/2/span 4;align-self:stretch;min-height:150px}
+}
+@media(max-width:699px){.soon-section>.soon-view{min-height:96px;margin-bottom:18px}}
