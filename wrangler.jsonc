@@ -17,7 +17,7 @@
   // landing page's own files skip the Worker. A file listed here is never served by the other two
   // sites, so name files one by one. A new file that is not listed still works.
   "assets": {"directory":"./landing","binding":"ASSETS","run_worker_first":["/*","!/crypto/*","!/main.css","!/home.css",
-    "!/resources.css","!/site.js","!/market.js","!/globe.js","!/Onest-var.woff2","!/mark.svg","!/logo.png","!/logo-96.png",
+    "!/resources.css","!/site.js","!/market.js","!/simulasi.js","!/simulasi.css","!/globe.js","!/Onest-var.woff2","!/mark.svg","!/logo.png","!/logo-96.png",
     "!/drack-news.png","!/drack-terminal.svg","!/drack-wallet-logo.png","!/eth.svg","!/usdt.svg","!/usdc.svg"]},
   "durable_objects": {"bindings":[{"name":"GATEWAY","class_name":"Gateway"}]},
   "migrations":[{"tag":"gateway-v1","new_sqlite_classes":["Gateway"]}]

@@ -84,7 +84,6 @@ h2{font-size:clamp(32px,4vw,54px);font-weight:450;letter-spacing:-.05em}
 }
 .market-heading,.market-meta{display:flex;align-items:baseline;justify-content:space-between;flex-wrap:wrap;gap:8px;margin-bottom:12px}
 .market-heading h2{font-size:clamp(21px,2.5vw,27px)}
-.market-heading a{color:#a9f1d9;font-size:13px}
 .market-controls,.market-prices,.market-estimates{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
 .market-controls{grid-template-columns:repeat(2,minmax(0,1fr))}
 .market-cost-inputs{grid-template-columns:repeat(3,minmax(0,1fr))}
@@ -246,3 +245,20 @@ html[data-audience="business"] [data-audience-content="personal"]{display:none}
   .head-menu summary{padding-inline:7px}
   .directory-card{padding:9px;gap:6px}
 }
+
+/* Coming soon: the name stays sharp, the shape and picture around it are out of focus.
+   To switch an entry on, turn data-href back into href and drop role, aria-disabled, the class and the label. */
+.soon{position:relative;pointer-events:none}
+.head-panel .soon:after,.pill.soon:after{display:none}
+.soon-tag{display:inline-block;font-size:11px;line-height:1.35;font-weight:650;letter-spacing:.01em;white-space:nowrap}
+.head-panel a.soon,.head-panel .asset-chip.soon,.top .pill.soon{isolation:isolate;background:none;border-color:transparent;box-shadow:none}
+.head-panel a.soon:before,.top .pill.soon:before{content:"";position:absolute;inset:4px;z-index:-1;border-radius:inherit;background:#c5ded5;filter:blur(6px)}
+.head-panel .soon .soon-tag,.asset-chip.soon small span{color:#085c46;font-weight:650;white-space:nowrap}
+.head-panel :is(.menu-links,.personal-links,.buy-start) a.soon,.head-panel.personal-links a.soon{flex-direction:column;align-items:flex-start;justify-content:center;gap:1px}
+.soon :is(img,.symbol),.menu-card.soon small:not(.soon-tag){filter:blur(3px)}
+.menu-card.soon .soon-tag{margin-top:3px;font-size:12px}
+.top .pill.soon{flex-direction:column;gap:0;line-height:1.2;color:#101817}
+.top .pill.soon:before{inset:0;background:#dfeae6;filter:blur(3px)}
+.top .pill.soon .soon-tag{color:#085c46}
+.soon-card img{filter:blur(4px)}
+.directory-card .soon-tag{color:var(--ok);font-size:13px;font-weight:600}
