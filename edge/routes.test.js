@@ -7,7 +7,7 @@ import {DatabaseSync} from 'node:sqlite'
 // Run the Worker routes in Node with a private SQLite DB and no network.
 const hook=registerHooks({resolve(specifier,context,next){
   const code=specifier==='cloudflare:workers'?'export class DurableObject {}':
-    specifier==='./files.js'?'export default {"login.html":"bG9naW4="}':null
+    specifier==='./files.js'?'export default {"login.html":"bG9naW4=","admin.html":"YWRtaW4="}':null
   return code?{shortCircuit:true,url:'data:text/javascript,'+encodeURIComponent(code)}:next(specifier,context)
 }})
 const {default:worker,Gateway}=await import('./worker.js')
@@ -257,4 +257,18 @@ test('Normal login sends the owner an admin OTP and skips merchant enrollment',a
   const regular=await post('verify',{...other,code})
   assert.ok((await regular.json()).grant)
   assert.equal(regular.headers.get('set-cookie'),null)
+})
+
+test('Sign-in and admin pages enforce browser security headers',async()=>{
+  for(const path of ['/login','/admin']){
+    const response=await worker.fetch(new Request('https://merchant.drackpay.online'+path),{})
+    assert.equal(response.status,200)
+    const headers=response.headers
+    assert.equal(headers.get('cache-control'),'no-store')
+    assert.equal(headers.get('x-frame-options'),'DENY')
+    assert.equal(headers.get('x-content-type-options'),'nosniff')
+    assert.equal(headers.get('strict-transport-security'),'max-age=31536000')
+    assert.match(headers.get('content-security-policy'),/frame-ancestors 'none'/)
+    assert.match(headers.get('permissions-policy'),/camera=\(\)/)
+  }
 })
