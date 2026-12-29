@@ -59,7 +59,7 @@ async function refresh() {
 el('access').onsubmit = event => {
   event.preventDefault()
   const form = event.currentTarget
-  token = form.elements.code.value
+  token = form.elements.code.value.trim()
   run(form.querySelector('button'),async () => {
     const config = await api('config')
     const match = location.hash.slice(1)

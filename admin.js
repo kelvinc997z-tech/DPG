@@ -180,6 +180,22 @@ $('invite').onsubmit=run(async()=>{
   const country=$('invite').elements.country.value
   const {id,code}=await api('pilot',{action:'issue',country,approved:true})
   $('invite').reset()
-  $('issued').textContent='Kode untuk '+id+' hanya ditampilkan sekali. Salin dan bagikan secara pribadi. '+code
+  const value=el('code',code)
+  const note=el('span','Kode untuk '+id+' hanya tampil sekali. Bagikan secara pribadi.')
+  const copy=button('Salin kode',async()=>{
+    try{
+      await navigator.clipboard.writeText(value.textContent)
+      note.textContent='Kode disalin. Bagikan secara pribadi.'
+    }catch{
+      const range=document.createRange()
+      range.selectNodeContents(value)
+      const selection=window.getSelection()
+      selection.removeAllRanges()
+      selection.addRange(range)
+      note.textContent='Kode dipilih. Gunakan menu Salin di perangkat Anda.'
+    }
+  })
+  copy.type='button'
+  $('issued').replaceChildren(note,value,copy)
   await invitations()
 })
