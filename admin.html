@@ -39,6 +39,13 @@
     <section id="kas-buy" hidden>
       <h2>Pembelian KAS lewat QRIS · Sandbox</h2>
       <p id="kas-info"></p>
+      <form id="kas-rate">
+        <label>Kurs uji rupiah per KAS<input name="rate" type="number" min="1" max="100000000" step="1" required></label>
+        <button>Simpan kurs uji</button>
+      </form>
+      <p id="kas-code-status"></p>
+      <button type="button" id="kas-issue-code">Buat kode akses Wallet</button>
+      <p id="kas-code" role="status"></p>
       <form id="kas-quote" hidden>
         <label>Total rupiah<input name="idr" type="number" min="1500" max="10000000" required></label>
         <label>KAS bersih yang diterima<input name="kas" inputmode="decimal" placeholder="10,25" required></label>

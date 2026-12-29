@@ -1,3 +1,4 @@
+import {createHash,randomBytes,timingSafeEqual} from 'node:crypto'
 import {validKaspa} from '../kaspa.js'
 import {atomic} from '../atomic.js'
 
@@ -87,6 +88,11 @@ export function qrisSandbox(db, env, check, json, limit, providerFactory = midtr
       step:row.status !== 'paid' ? 'unsettled' : item.completed ? 'simulated' : item.reviewed ? 'reviewed' : 'review'}
     return result
   }
+  db.exec(`CREATE TABLE IF NOT EXISTS kas_purchase_settings (
+    id INTEGER PRIMARY KEY CHECK(id=1), rate INTEGER, codeDigest TEXT, codeExpires INTEGER)`)
+  const settings = () => db.prepare('SELECT rate,codeDigest,codeExpires FROM kas_purchase_settings WHERE id=1').get() ?? {}
+  const walletEnabled = config => enabled && config.rate > 0 && config.codeDigest && config.codeExpires > Date.now()
+  const digest = value => createHash('sha256').update(value).digest()
   const provider = () => providerFactory(env.MIDTRANS_SANDBOX_SERVER_KEY)
   const inFlight = new Map()
   function once(id, operation) {
@@ -94,32 +100,46 @@ export function qrisSandbox(db, env, check, json, limit, providerFactory = midtr
     return inFlight.get(id)
   }
 
+  async function quote(id, amount, address, units) {
+    check(Number.isSafeInteger(amount) && amount>=1500 && amount<=10000000 &&
+      typeof address==='string' && validKaspa(address) && typeof units==='string' &&
+      /^[1-9][0-9]{0,11}$/.test(units),400,'Invalid quote')
+    const row=atomic(db,()=>{
+      db.prepare("INSERT OR IGNORE INTO qris_sandbox(id,merchant,request,amount) VALUES(?,'kas-test',?,?)")
+        .run(crypto.randomUUID(),id,amount)
+      const r=db.prepare("SELECT * FROM qris_sandbox WHERE merchant='kas-test' AND request=?").get(id)
+      db.prepare('INSERT OR IGNORE INTO kas_purchase_tests(id,address,units,created) VALUES(?,?,?,?)')
+        .run(r.id,address,units,Date.now())
+      const item=purchase(r.id)
+      check(r.amount===amount && item.address===address && item.units===units,409,'Idempotency conflict')
+      return r
+    })
+    if(!row.providerId)await once(row.id,async()=>save(row.id,await provider().charge(row)))
+    return json(view(read(row.id)))
+  }
+
   return {
     allowed,
     // Owner-only manual quotes. Sandbox receipts never authorize a blockchain transfer.
     async purchases(actor, data) {
-      if (!data) return json({enabled, orders:db.prepare(`SELECT q.id,q.status,q.amount,q.providerId,k.*
+      if (!data) return json({enabled, walletRate:settings().rate ?? null, codeExpires:settings().codeExpires ?? null, orders:db.prepare(`SELECT q.id,q.status,q.amount,q.providerId,k.*
         FROM kas_purchase_tests k JOIN qris_sandbox q ON q.id=k.id ORDER BY k.created DESC LIMIT 100`).all()})
-      check(enabled,409,'Sandbox unavailable')
-      const {action, id, amount, address, units} = data
-      check(typeof id==='string' && uuid.test(id),400,'Invalid purchase ID')
-      if (action==='quote') {
-        check(Number.isSafeInteger(amount) && amount>=1500 && amount<=10000000 &&
-          typeof address==='string' && validKaspa(address) && typeof units==='string' &&
-          /^[1-9][0-9]{0,11}$/.test(units),400,'Invalid quote')
-        const row=atomic(db,()=>{
-          db.prepare("INSERT OR IGNORE INTO qris_sandbox(id,merchant,request,amount) VALUES(?,'kas-test',?,?)")
-            .run(crypto.randomUUID(),id,amount)
-          const r=db.prepare("SELECT * FROM qris_sandbox WHERE merchant='kas-test' AND request=?").get(id)
-          db.prepare('INSERT OR IGNORE INTO kas_purchase_tests(id,address,units,created) VALUES(?,?,?,?)')
-            .run(r.id,address,units,Date.now())
-          const item=purchase(r.id)
-          check(r.amount===amount && item.address===address && item.units===units,409,'Idempotency conflict')
-          return r
-        })
-        if(!row.providerId)await once(row.id,async()=>save(row.id,await provider().charge(row)))
-        return json(view(read(row.id)))
+      const {action, id, amount, address, units, rate} = data
+      if (action==='set-rate') {
+        check(Number.isSafeInteger(rate) && rate>=1 && rate<=100_000_000,400,'Invalid sandbox rate')
+        db.prepare('INSERT INTO kas_purchase_settings(id,rate) VALUES(1,?) ON CONFLICT(id) DO UPDATE SET rate=excluded.rate').run(rate)
+        return json({rate})
       }
+      if (action==='issue-code') {
+        check(enabled && settings().rate>0,409,'Configure Midtrans Sandbox and set a test rate first')
+        const code=randomBytes(32).toString('hex'), expiresAt=Date.now()+7*24*60*60*1000
+        db.prepare('UPDATE kas_purchase_settings SET codeDigest=?,codeExpires=? WHERE id=1')
+          .run(digest(code).toString('hex'),expiresAt)
+        return json({code,expiresAt})
+      }
+      check(enabled,409,'Sandbox unavailable')
+      check(typeof id==='string' && uuid.test(id),400,'Invalid purchase ID')
+      if (action==='quote') return quote(id,amount,address,units)
       const item=purchase(id),row=read(id)
       check(item && row?.providerId && ['refresh','review','simulate'].includes(action),400,'Invalid purchase')
       await once(id,async()=>{
@@ -134,6 +154,24 @@ export function qrisSandbox(db, env, check, json, limit, providerFactory = midtr
         :db.prepare('UPDATE kas_purchase_tests SET completed=? WHERE id=? AND reviewed IS NOT NULL AND completed IS NULL').run(Date.now(),id)
       check((changed.changes??changed.rowsWritten)===1,409,'Purchase state changed')
       return json(view(read(id)))
+    },
+    async walletPurchase(req, data, peer) {
+      const config=settings()
+      const available=!!walletEnabled(config)
+      if (req.method === 'GET') return json({sandbox:true,enabled:available,...(available && {rate:config.rate})})
+      check(req.method==='POST',405,'Method not allowed')
+      check(available,503,'Wallet QRIS Sandbox unavailable')
+      const auth = req.headers.get('Authorization') || ''
+      check(/^Bearer [a-f0-9]{64}$/.test(auth) &&
+        timingSafeEqual(digest(auth.slice(7)),Buffer.from(config.codeDigest,'hex')),401,'Sandbox access required')
+      limit('wallet-kas-qris:' + peer,4)
+      limit('wallet-kas-qris:total',12)
+      const {id,amount,rate,address} = data
+      check(typeof id==='string' && uuid.test(id),400,'Invalid purchase ID')
+      check(rate===config.rate,409,'Sandbox rate changed')
+      check(Number.isSafeInteger(amount) && amount>=1500 && amount<=10000000,400,'Invalid amount')
+      const units = String(BigInt(amount)*100_000_000n/BigInt(config.rate))
+      return quote(id.toLowerCase(),amount,address,units)
     },
     async create(merchant, email, requestId, data) {
       check(allowed(email), 404, 'QRIS Sandbox has not been enabled for this account')

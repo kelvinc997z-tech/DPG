@@ -102,3 +102,33 @@ test('owner quotes QRIS to buyer KAS, rechecks settlement and simulates only onc
   assert.equal(result.sandbox,true)
   assert.equal(result.reviewer,undefined)
 })
+
+test('Wallet QRIS uses the owner rate, requires a current pilot code, and reuses the order', async t => {
+  const db=new DatabaseSync(':memory:')
+  t.after(()=>db.close())
+  const env={MIDTRANS_SANDBOX_SERVER_KEY:'sandbox-key',QRIS_SANDBOX_MERCHANT_EMAIL:email}
+  const check=(ok,status,message)=>{if(!ok)throw Object.assign(Error(message),{status})}
+  let charges=0
+  const service=qrisSandbox(db,env,check,x=>x,()=>{},()=>({
+    async charge(){charges++;return {providerId,status:'pending'}},
+  }))
+  const url='https://pay.drackpay.online/api/qris/kas'
+  const read=()=>service.walletPurchase(new Request(url),null,'peer')
+  const post=(code,data)=>service.walletPurchase(new Request(url,{method:'POST',headers:{Authorization:'Bearer '+code}}),data,'peer')
+  assert.deepEqual(await read(),{sandbox:true,enabled:false})
+  await assert.rejects(()=>service.purchases(email,{action:'set-rate',rate:0}),{status:400})
+  await service.purchases(email,{action:'set-rate',rate:2000})
+  const {code}=await service.purchases(email,{action:'issue-code'})
+  assert.deepEqual(await read(),{sandbox:true,enabled:true,rate:2000})
+  const address='kaspa:qpumuen7l8wthtz45p3ftn58pvrs9xlumvkuu2xet8egzkcklqtes4ypce9sf'
+  const data={id:requestId,amount:25000,rate:2000,address,units:'1'}
+  await assert.rejects(post('0'.repeat(64),data),{status:401})
+  await assert.rejects(post(code,{...data,rate:1000}),{status:409})
+  const order=await post(code,data)
+  assert.equal(order.purchase.units,'1250000000')
+  assert.equal((await post(code,data)).id,order.id)
+  assert.equal(charges,1)
+  const replacement=await service.purchases(email,{action:'issue-code'})
+  await assert.rejects(post(code,data),{status:401})
+  assert.equal((await post(replacement.code,data)).id,order.id)
+})
