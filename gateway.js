@@ -120,6 +120,25 @@ if(checkout){
  window.addEventListener('pageshow',e=>{if(e.persisted)location.reload()})
 }
 
+// One tap from this page to DRACK Wallet on Android. The link carries only the invoice ID, and
+// naming the package keeps other apps from answering it. Without the app, Chrome opens the fallback.
+const walletPackage='com.aistudio.kaspintar.vfruqk'
+const walletMissing=checkout&&new URLSearchParams(location.search).has('nowallet')
+if(walletMissing)history.replaceState(null,'','/checkout'+location.hash)
+function walletButton(r){
+ const box=$('wallet')
+ box.hidden=!(checkout&&/Android/i.test(navigator.userAgent)&&(r.token==='KAS'||r.chain==='0x38')&&r.status==='pending'&&!r.tx&&!localStorage[r.id])
+ if(box.hidden)return
+ const fallback=encodeURIComponent(location.origin+'/checkout?nowallet=1#'+r.id)
+ $('walletLink').href='intent://pay/'+r.id+'#Intent;scheme=drackwallet;package='+walletPackage+';S.browser_fallback_url='+fallback+';end'
+ $('walletLink').textContent=t('Bayar di DRACK Wallet','Pay in DRACK Wallet')
+ $('walletNote').hidden=!walletMissing
+ if(!walletMissing)return
+ const get=document.createElement('a')
+ get.href='https://drack.site'
+ get.textContent='drack.site'
+ $('walletNote').replaceChildren(t('DRACK Wallet belum terpasang atau perlu diperbarui di HP ini. Unduh di ','DRACK Wallet is not installed or needs an update on this phone. Get it at '),get,t(', atau bayar dari dompet lain.',', or pay from another wallet.'))
+}
 function linkTo(r){
  const link=(checkoutOrigin||location.origin)+'/checkout#'+r.id
  $('copy').hidden=$('link').hidden=checkout
@@ -321,6 +340,7 @@ function show(r){
    $('instructions').textContent=t('Gunakan dompet Kaspa Mainnet. Kirim tepat '+amount(r)+' satu kali ke alamat di atas. Bayar biaya jaringan terpisah. Pembayaran terdeteksi otomatis. Jika belum muncul setelah beberapa menit, tempel ID transaksi 64 digit heksadesimal tanpa 0x.','Use a Kaspa Mainnet wallet. Send exactly '+amount(r)+' once to the address above. Pay network fees separately. The payment is detected automatically. If it does not show after a few minutes, paste the 64-digit hexadecimal transaction ID without 0x.')
  }
  linkTo(r)
+ walletButton(r)
  const qrBox=$('invoice-qr')
  if(!repeat||r.status!=='pending'){
    qrBox.replaceChildren()

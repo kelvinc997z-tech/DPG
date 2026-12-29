@@ -156,6 +156,10 @@ Kirim satu transfer langsung sesuai nominal, lalu masukkan TX ID melalui tautan 
 
 SQLite menyimpan tagihan KAS lama dalam kas_invoices, pesanan KAS baru dalam kas_orders, pembayaran KAS dalam kas_payments, serta tagihan dan pembayaran USDT dalam bsc_invoices. Riwayat ini hanya mencakup pembayaran yang dikaitkan ke tagihan. Transfer lain di dompet tidak diimpor.
 
+### Tombol Bayar di DRACK Wallet
+
+Di Android, checkout KAS dan USDT yang belum dibayar menampilkan **Bayar di DRACK Wallet**. Tautannya `drackwallet://pay/<ID tagihan>` dengan nama paket APK unduhan, tanpa nominal atau alamat. Aplikasi membaca ulang tagihan dari `GET /api/invoices/{id}` sebelum menandatangani. Bila aplikasi tidak ada atau versinya belum mengenal tautan ini, browser kembali ke checkout dan menampilkan arahan unduh. Ubah `walletPackage` di gateway.js bila ID aplikasi berganti.
+
 ### Panel admin Cloudflare
 
 Buka `https://merchant.drackpay.online/admin` dan masuk dengan OTP admin. Sesi admin berdurasi 12 jam, terpisah dari sesi merchant. Pemilik mengelola akun melalui Pengaturan. Bagikan URL panel secara terpisah. Penambahan akun tidak mengirim email otomatis. Tim admin mempunyai akses baca lintas merchant, staf toko hanya ke satu merchant. Pencabutan mengakhiri semua sesi admin dan membatalkan OTP admin akun tersebut. Perubahan disimpan di admin_events.
