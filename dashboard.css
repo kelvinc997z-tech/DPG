@@ -485,3 +485,6 @@ main.wrap,footer.wrap,.environment .wrap{width:calc(100% - clamp(40px,6vw,110px)
  #detail::backdrop{background:white}
 }
 #menu{align-self:center}
+.auto{display:flex;flex-wrap:wrap;gap:4px 10px;align-items:center;margin-top:4px}
+.auto .wait{flex-basis:100%;color:var(--warn)}
+@media(max-width:700px){.entry:has(.auto)>div:first-child{flex-basis:100%}}

@@ -156,6 +156,16 @@ Kirim satu transfer langsung sesuai nominal, lalu masukkan TX ID melalui tautan 
 
 SQLite menyimpan tagihan KAS lama dalam kas_invoices, pesanan KAS baru dalam kas_orders, pembayaran KAS dalam kas_payments, serta tagihan dan pembayaran USDT dalam bsc_invoices. Riwayat ini hanya mencakup pembayaran yang dikaitkan ke tagihan. Transfer lain di dompet tidak diimpor.
 
+### Tagihan berulang otomatis
+
+Di menu Langganan, jadwal dengan pengiriman otomatis menerbitkan tagihannya sendiri tiap periode (7, 30, 90, atau 365 hari) lalu mengirim tautan checkout ke email pelanggan. Pelanggan tetap menyetujui setiap transfer dari dompetnya. Jadwal lama tetap manual sampai merchant menekan **Jadikan otomatis**. Kodenya ada di edge/recurring.js.
+
+- Periode dimulai pukul 00.00 UTC (07.00 WIB). Alarm Durable Object hanya berbunyi saat ada jadwal yang jatuh tempo.
+- Satu tagihan terbuka per jadwal. Periode berikutnya menunggu tagihan sebelumnya lunas, dan dicek sekali sehari. Setelah tunggakan dibayar, hanya periode yang sedang berjalan yang ditagih.
+- Email tagihan paling banyak 30 per hari UTC untuk semua toko, 10 per toko, supaya kuota Resend tetap cukup untuk kode masuk. Sisanya dikirim hari berikutnya. Setelah paket Resend dinaikkan, atur variabel `BILL_MAILS_PER_DAY` di Worker.
+- Pelanggan bisa menghentikan tagihan otomatis lewat tautan di email (`https://pay.drackpay.online/langganan#<id>.<tanda tangan>`). Merchant tidak bisa menyalakannya lagi untuk pelanggan itu, hanya pelanggannya sendiri.
+- Isi email tetap. Dari merchant hanya nama toko yang ikut terkirim.
+
 ### Panel admin Cloudflare
 
 Buka `https://merchant.drackpay.online/admin` dan masuk dengan OTP admin. Sesi admin berdurasi 12 jam, terpisah dari sesi merchant. Pemilik mengelola akun melalui Pengaturan. Bagikan URL panel secara terpisah. Penambahan akun tidak mengirim email otomatis. Tim admin mempunyai akses baca lintas merchant, staf toko hanya ke satu merchant. Pencabutan mengakhiri semua sesi admin dan membatalkan OTP admin akun tersebut. Perubahan disimpan di admin_events.

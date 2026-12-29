@@ -92,6 +92,9 @@ const translations={
   'Account conflict':'Email sudah terdaftar atau akses telah berubah.',
   'Invalid or duplicate email':'Periksa email. Alamat ini mungkin sudah ada.',
   'Refund exceeds payment':'Jumlah melebihi sisa pembayaran yang terkonfirmasi.',
+  'Customer stopped automatic invoices':'Pelanggan ini menghentikan tagihan otomatis dari toko Anda.',
+  'Mail already sent':'Email sudah dikirim. Tunggu satu jam, maksimal tiga kali per tagihan.',
+  'No open invoice':'Tidak ada tagihan yang belum dibayar.',
   'Remove subscription first':'Hapus jadwal langganan pelanggan ini terlebih dahulu.',
   'Invoice already linked':'Tagihan sudah terhubung ke pelanggan lain.',
   'Check service and country':'Periksa kode negara dan pengajuan yang sudah ada.',
@@ -874,11 +877,34 @@ async function workspace(kind,report){
   if(kind==='subscriptions'){
     const clients=await business('customers')
     if(!clients.length)return [box(t('Jadwal tagihan','Billing schedule'),el('a',{href:'#customers'},t('Tambahkan pelanggan terlebih dahulu','Add a customer first')))]
-    return [box(t('Jadwal baru','New schedule'),note(t('Buat tagihan saat jatuh tempo. Pelanggan membayar setiap periode secara manual.','Issue an invoice when due. Customers pay manually each cycle.')),
-      editor([choices(t('Pelanggan','Customer'),'customer',clients.map(c=>[c.id,c.name+' · '+c.email])),...price,choices(t('Setiap','Every'),'days',[7,30,90,365].map(n=>[n,n+t(' hari',' days')])),field(t('Mulai','Start'),'next','date',{value:new Date().toLocaleDateString('sv-SE')})],save,d=>submit({...priceData(d),customer:d.customer,next:Date.parse(d.next),days:Number(d.days)}))),
+    return [box(t('Jadwal baru','New schedule'),note(t('Tagihan terbit sendiri tiap periode, sekitar pukul 07.00 WIB, lalu tautannya dikirim ke email pelanggan. Pelanggan tetap menyetujui setiap pembayaran dari dompetnya.','Each period the invoice is issued on its own, around 00:00 UTC, and its link is emailed to the customer. Customers still approve every payment in their own wallet.')),
+      note(t('Tagihan berikutnya menunggu sampai tagihan sebelumnya lunas. Pastikan pelanggan sudah setuju menerima email ini.','The next invoice waits until the previous one is paid. Make sure the customer agreed to receive these emails.')),
+      editor([choices(t('Pelanggan','Customer'),'customer',clients.map(c=>[c.id,c.name+' · '+c.email])),...price,choices(t('Setiap','Every'),'days',[7,30,90,365].map(n=>[n,n+t(' hari',' days')])),field(t('Mulai','Start'),'next','date',{value:new Date().toLocaleDateString('sv-SE')}),choices(t('Pengiriman','Delivery'),'mode',[['auto',t('Otomatis (email)','Automatic (email)')],['manual',t('Saya terbitkan sendiri','I issue it myself')]])],save,d=>submit({...priceData(d),auto:d.mode==='auto',customer:d.customer,next:Date.parse(d.next),days:Number(d.days)}))),
       list(t('Jadwal tagihan','Billing schedule'),data.sort((a,b)=>a.next-b.next).map(s=>{
         const due=new Date(s.next).toISOString().slice(0,10)
-        return entry(clients.find(c=>c.id===s.customer)?.name||'—',amount(s.units,s.token)+' · '+s.days+t(' hari',' days')+' · '+day(due,{dateStyle:'medium'}),
+        const who=clients.find(c=>c.id===s.customer)?.name||'—',plan=amount(s.units,s.token)+' · '+t('tiap ','every ')+s.days+t(' hari',' days')
+        if(s.auto){
+          const issued=s.bill&&day(new Date(s.bill.period).toISOString().slice(0,10),{dateStyle:'medium'}),open=s.bill&&s.bill.status!=='paid'
+          const wait={unpaid:t('Tagihan berikutnya menunggu yang ini lunas.','The next invoice waits until this one is paid.'),
+            amount:t('Menunggu: ada tagihan lain dengan nominal sama yang belum dibayar di alamat ini.','Waiting: another invoice for the same amount is still open on this address.'),
+            address:t('Tidak bisa terbit: tambahkan alamat penerima '+s.token+' di Pengaturan.','Cannot issue: add a '+s.token+' receiving address in Settings.'),
+            network:t('Jaringan sedang tidak bisa dihubungi. Dicoba lagi otomatis.','The network cannot be reached. Trying again automatically.'),
+            quota:t('Batas email hari ini tercapai. Dikirim besok, atau bagikan tautannya sendiri.','Today\'s email limit is reached. Sent tomorrow, or share the link yourself.'),
+            mail:t('Email belum terkirim. Dicoba lagi otomatis, atau bagikan tautannya sendiri.','The email was not sent yet. Trying again automatically, or share the link yourself.'),
+            stopped:t('Pelanggan menghentikan tagihan otomatis.','The customer stopped automatic invoices.')}[s.note]
+          const box=entry(who,plan,
+            s.bill&&action(t('Buka tagihan','Open invoice'),()=>openInvoice(s.bill.invoice)),
+            open&&s.bill.mailed&&s.note!=='stopped'&&action(t('Kirim ulang email','Resend email'),()=>submit({action:'resend',id:s.id})),
+            action(t('Matikan otomatis','Turn off automatic'),()=>{if(confirm(t('Hentikan tagihan otomatis untuk ','Stop automatic invoices for ')+who+'?'))return submit({action:'manual',id:s.id})}),remove(s))
+          box.firstChild.append(el('div',{class:'auto'},el('span',{class:'state '+(s.note?'over':'paid')},s.note==='stopped'?t('Dihentikan pelanggan','Stopped by customer'):t('Otomatis','Automatic')),
+            el('small',{},s.bill?t('Tagihan ','Invoice ')+issued+': '+statusName(s.bill.status).toLowerCase()+(s.bill.mailed?t(', email terkirim ',', emailed ')+moment(s.bill.mailed):open?t(', email belum terkirim',', not emailed yet'):''):
+              s.next<=Date.now()&&!s.note?t('Tagihan pertama terbit dalam satu menit.','The first invoice is issued within a minute.'):t('Belum ada tagihan.','No invoice yet.')),
+            s.note!=='stopped'&&el('small',{},t('Berikutnya ','Next ')+day(due,{dateStyle:'medium'})),
+            wait&&el('small',{class:'wait'},wait)))
+          return box
+        }
+        return entry(who,plan+' · '+day(due,{dateStyle:'medium'}),
+          action(t('Jadikan otomatis','Make automatic'),()=>{if(confirm(t('Terbitkan otomatis dan kirim ke email pelanggan? Tagihan pertama: ','Issue automatically and email the customer? First invoice: ')+(due<=new Date().toISOString().slice(0,10)?t('sekarang','now'):day(due,{dateStyle:'medium'}))))return submit({action:'auto',id:s.id})}),
           action(t('Kalender','Calendar'),()=>{
             const stamp=new Date().toISOString().replace(/[-:]/g,'').split('.')[0]+'Z'
             const lines=['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//DRACK Pay//Billing//EN','BEGIN:VEVENT','UID:'+s.id+'@drackpay.online','DTSTAMP:'+stamp,'DTSTART;VALUE=DATE:'+due.replaceAll('-',''),'RRULE:FREQ=DAILY;INTERVAL='+s.days,'SUMMARY:DRACK Pay '+s.token+' '+plain(s.units,s.token),'URL:https://merchant.drackpay.online/dashboard#subscriptions','END:VEVENT','END:VCALENDAR','']
