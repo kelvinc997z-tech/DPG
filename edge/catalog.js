@@ -1,6 +1,8 @@
-import {createHash,randomBytes} from 'node:crypto'
+import {validKaspa} from '../kaspa.js'
+import {validBscAddress} from '../bsc.js'
+import {createHash} from 'node:crypto'
 
-// A public request never reserves a payment amount. Only the merchant can issue an invoice.
+// The buyer key grants access to a single checkout. Pricing comes from the published catalog.
 export function catalog(db,check){
   const get=(sql,...args)=>db.prepare(sql).get(...args)
   db.exec(`CREATE TABLE IF NOT EXISTS product_orders(
@@ -11,54 +13,61 @@ export function catalog(db,check){
   const day=86400000
   const listing=id=>get("SELECT merchant,data FROM business WHERE kind='products' AND id=?",id)
   const details=o=>({ref:o.ref,state:o.state,created:o.created,invoice:o.invoice,...JSON.parse(o.details)})
-  function customer(d,shop,limit){
+  async function checkout(d,accounts,limit,issue){
     check(typeof d.product==='string'&&/^[a-f0-9]{48}$/.test(d.product),404,'Not found')
     const item=listing(d.product),product=item&&JSON.parse(item.data)
     if(d.action==='preview'){
       check(product?.published,404,'Not found')
       const {name,units,token}=product
-      return {shop:shop(item.merchant),name,units,token}
+      return {shop:accounts.name(item.merchant),name,units,token}
     }
-    check(['request','status'].includes(d.action)&&typeof d.key==='string'&&/^[a-f0-9]{64}$/.test(d.key),400,'Invalid request')
+    check(['checkout','status'].includes(d.action)&&typeof d.key==='string'&&/^[a-f0-9]{64}$/.test(d.key),400,'Invalid request')
     const proof=createHash('sha256').update(d.product+':'+d.key).digest('hex')
     const now=Date.now(),prior=get('SELECT * FROM product_orders WHERE proof=?',proof)
     if(prior){
       check(prior.created>now-7*day,404,'Not found')
       const order=details(prior)
       if(order.state==='pending'&&prior.created<=now-day)order.state='expired'
-      return {...order,shop:shop(prior.merchant)}
+      if(d.action==='status'||order.state!=='pending')return {...order,shop:accounts.name(prior.merchant)}
     }
-    check(product?.published&&d.action==='request',404,'Not found')
+    check(product?.published&&d.action==='checkout',404,'Not found')
+    const m=item.merchant
+    const recipient=()=>accounts.addresses(m).findLast(a=>a.startsWith(product.token==='KAS'?'kaspa:':'0x'))
+    const expected=recipient()
+    check(expected,409,'Wallet unavailable')
+    const sender=typeof d.sender==='string'?d.sender.trim():''
+    check((product.token==='KAS'?validKaspa(sender):validBscAddress(sender))&&sender.toLowerCase()!==expected.toLowerCase(),400,'Invalid sending wallet')
     limit()
-    db.exec('DELETE FROM product_orders WHERE created<=?',now-7*day)
-    const count=get("SELECT count(*) n FROM product_orders WHERE merchant=? AND created>? AND state='pending'",item.merchant,now-day)
-    check(count.n<100,429,'Queue full')
-    const ref='DPG-'+randomBytes(10).toString('hex')
     const {name,units,token}=product
-    db.exec("INSERT INTO product_orders VALUES(?,?,?,?,?,'pending',NULL,?)",ref,proof,d.product,item.merchant,now,JSON.stringify({name,units,token}))
-    return {name,units,token,shop:shop(item.merchant),ref,state:'pending',created:now}
+    const ref=prior?.ref||'DPG-'+proof.slice(0,24)
+    const order={ref,name,units,token,shop:accounts.name(m),created:prior?.created||now}
+    const guard=()=>{
+      const live=listing(d.product)
+      check(live?.data===item.data&&live.merchant===m&&expected===recipient(),409,'Product changed')
+      check(!get('SELECT 1 FROM bsc_invoices WHERE merchant=? AND orderRef=?',m,ref)&&
+        !get('SELECT 1 FROM kas_orders WHERE recipient IN (SELECT recipient FROM wallets WHERE owner=?) AND orderRef=?',m,ref),409,'Duplicate reference')
+    }
+    // Do not leave a pending request if RPC or validation fails. Commit in the invoice transaction.
+    const attach=r=>{
+      check(r.units===units&&r.token===token&&r.orderRef===ref&&r.senderBound,409,'Invoice mismatch')
+      if(prior){
+        check(get("SELECT 1 FROM product_orders WHERE proof=? AND state='pending'",proof),409,'Order changed')
+        db.exec("UPDATE product_orders SET state='issued',invoice=? WHERE proof=?",r.id,proof)
+      }else{
+        db.exec('DELETE FROM product_orders WHERE created<=?',now-7*day)
+        db.exec("INSERT INTO product_orders VALUES(?,?,?,?,?,'issued',?,?)",ref,proof,d.product,m,now,r.id,JSON.stringify({name,units,token}))
+      }
+    }
+    const row=await issue(m,order,expected,sender.toLowerCase(),guard,attach)
+    return {...order,state:'issued',invoice:row.id}
   }
   function manage(m,d){
-    if(!d)return db.prepare(`SELECT * FROM product_orders WHERE merchant=? AND created>?
-      AND (state!='pending' OR created>?) ORDER BY (state='pending') DESC,created DESC LIMIT 150`)
-      .all(m,Date.now()-7*day,Date.now()-day).map(details)
-    if(d.action==='decline'){
-      check(get("SELECT 1 FROM product_orders WHERE merchant=? AND ref=? AND state='pending'",m,d.ref),409,'Order changed')
-      db.exec("UPDATE product_orders SET state='declined' WHERE merchant=? AND ref=?",m,d.ref)
-      return {}
-    }
+    if(!d)return db.prepare("SELECT * FROM product_orders WHERE merchant=? AND created>? AND state='issued' ORDER BY created DESC LIMIT 150")
+      .all(m,Date.now()-7*day).map(details)
     const item=listing(d.id)
     check(item?.merchant===m&&typeof d.published==='boolean',400,'Invalid product')
     db.exec("UPDATE business SET data=? WHERE merchant=? AND id=?",JSON.stringify({...JSON.parse(item.data),published:d.published}),m,d.id)
     return {}
   }
-  // Called synchronously inside the same SQLite transaction as the chain-specific insert.
-  function attach(m,r){
-    const o=get("SELECT * FROM product_orders WHERE merchant=? AND ref=?",m,r.orderRef)
-    check(o?.state==='pending'&&o.created>Date.now()-day,409,'Order changed')
-    const item=details(o)
-    check(item.units===r.units&&item.token===r.token,409,'Invoice mismatch')
-    db.exec("UPDATE product_orders SET state='issued', invoice=? WHERE merchant=? AND ref=?",r.id,m,r.orderRef)
-  }
-  return {manage,customer,attach}
+  return {manage,checkout}
 }

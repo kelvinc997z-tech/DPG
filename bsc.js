@@ -1,4 +1,4 @@
-import {randomBytes} from 'node:crypto'
+import {createHash,randomBytes} from 'node:crypto'
 import {getAddress} from 'ethers/address'
 import {atomic} from './atomic.js'
 
@@ -67,21 +67,27 @@ export function bscStore(db){
     id TEXT PRIMARY KEY, merchant TEXT NOT NULL, requestId TEXT NOT NULL, recipient TEXT NOT NULL,
     units TEXT NOT NULL, orderRef TEXT, created INTEGER NOT NULL, startBlock INTEGER NOT NULL,
     tx TEXT UNIQUE, blockHash TEXT, paidAt INTEGER, UNIQUE(merchant,requestId))`)
+  // A legacy invoice has no sender constraint and must remain exclusive.
+  if(!db.prepare('PRAGMA table_info(bsc_invoices)').all().some(c=>c.name==='senderKey'))
+    db.exec('ALTER TABLE bsc_invoices ADD COLUMN senderKey TEXT')
+  const fingerprint=address=>createHash('sha256').update(address).digest('hex')
+  db.exec('CREATE UNIQUE INDEX IF NOT EXISTS bsc_invoices_by_sender ON bsc_invoices(recipient,units,senderKey) WHERE paidAt IS NULL')
   const raw=id=>db.prepare('SELECT * FROM bsc_invoices WHERE id=?').get(id)
   function view(row){
     if(!row)return
-    const {requestId,startBlock,...invoice}=row
-    return {...invoice,token:'USDT',chain,contract:BSC_USDT,required,status:row.tx?'paid':'pending'}
+    const {requestId,startBlock,senderKey,...invoice}=row
+    return {...invoice,...(senderKey?{senderBound:true}:{}),token:'USDT',chain,contract:BSC_USDT,required,status:row.tx?'paid':'pending'}
   }
   const get=id=>view(raw(id))
   const list=merchant=>db.prepare('SELECT * FROM bsc_invoices WHERE merchant=? ORDER BY created DESC,rowid DESC').all(merchant).map(view)
-  async function create(merchant,rid,units,orderRef=null,recipient,guard=()=>{},issued){
+  async function create(merchant,rid,units,orderRef=null,recipient,guard=()=>{},issued,sender=null){
+    const senderKey=sender?fingerprint(sender):null
     check(typeof units==='string'&&/^[1-9][0-9]{0,77}$/.test(units)&&BigInt(units)<2n**256n,400,'Invalid USDT units')
     check(validBscAddress(recipient),400,'Invalid BNB Smart Chain recipient')
     recipient=recipient.toLowerCase()
     function existing(){
       const saved=db.prepare('SELECT * FROM bsc_invoices WHERE merchant=? AND requestId=?').get(merchant,rid)
-      if(saved)check(saved.units===units&&saved.recipient===recipient&&saved.orderRef===orderRef,409,'Idempotency key already used')
+      if(saved)check(saved.units===units&&saved.recipient===recipient&&saved.orderRef===orderRef&&saved.senderKey===senderKey,409,'Idempotency key already used')
       return view(saved)
     }
     const previous=existing()
@@ -91,10 +97,10 @@ export function bscStore(db){
       const prev=existing()
       if(prev)return prev
       guard()
-      check(!db.prepare('SELECT 1 FROM bsc_invoices WHERE recipient=? AND units=? AND paidAt IS NULL').get(recipient,units),409,'An invoice for this amount is still open')
+      check(!db.prepare('SELECT 1 FROM bsc_invoices WHERE recipient=? AND units=? AND paidAt IS NULL AND (senderKey IS NULL OR ? IS NULL OR senderKey=?)').get(recipient,units,senderKey,senderKey),409,'An invoice for this amount is still open')
       const id='0x'+randomBytes(32).toString('hex')
-      db.prepare('INSERT INTO bsc_invoices(id,merchant,requestId,recipient,units,orderRef,created,startBlock) VALUES(?,?,?,?,?,?,?,?)')
-        .run(id,merchant,rid,recipient,units,orderRef,Date.now(),floor)
+      db.prepare('INSERT INTO bsc_invoices(id,merchant,requestId,recipient,units,orderRef,created,startBlock,senderKey) VALUES(?,?,?,?,?,?,?,?,?)')
+        .run(id,merchant,rid,recipient,units,orderRef,Date.now(),floor,senderKey)
       const created=get(id)
       issued?.(created)
       return created
@@ -110,6 +116,7 @@ export function bscStore(db){
     }
     if(row.tx)return settled(row)
     const [a,b]=await Promise.all(nodes.map(node=>proof(node,row,tx)))
+    check(!row.senderKey||fingerprint(a.from)===row.senderKey,409,'Wrong sending wallet')
     check(a.blockHash===b.blockHash&&a.from===b.from,503,'BNB Smart Chain nodes disagree')
     return atomic(db,()=>{
       const current=raw(row.id)

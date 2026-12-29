@@ -130,7 +130,15 @@ export class Gateway extends DurableObject{
     }
     if(customer&&path==='/api/product'){
       check(post&&req.headers.get('Origin')===origin,403,'Invalid origin')
-      return json(this.biz.customer(data,accounts.name,()=>this.limit('request-product:'+peer,6,600000)))
+      if(data.action==='checkout')this.limit('product-checkout:'+peer,12)
+      return json(await this.biz.checkout(data,accounts,()=>this.limit('request-product:'+peer,6,600000),
+        async(m,{ref,units,token},recipient,sender,guard,attach)=>{
+          const row=token==='KAS'
+            ?await kas.createOrder(m+':'+ref,units,ref,recipient,guard,attach,sender)
+            :await bsc.create(m,ref,units,ref,recipient,guard,attach,sender)
+          this.biz.emit(m,row)
+          return row
+        }))
     }
     if(customer&&path==='/api/portal'){
       check(post,405,'Method not allowed')
@@ -218,7 +226,7 @@ export class Gateway extends DurableObject{
         const rid=req.headers.get('Idempotency-Key'),{token,units,orderRef=null}=data
         check(rid&&/^[a-zA-Z0-9_-]{8,80}$/.test(rid),400,'Missing idempotency key')
         const source=data.source
-        if(source!==undefined)check(emailAccount&&!req.headers.has('Authorization')&&typeof source==='string'&&(source==='product'||/^[a-f0-9]{48}$/.test(source)),403,'Access denied')
+        if(source!==undefined)check(emailAccount&&!req.headers.has('Authorization')&&typeof source==='string'&&/^[a-f0-9]{48}$/.test(source),403,'Access denied')
         const issued=r=>this.biz.issued(id,r,source)
         check(Object.keys(data).every(k=>['token','units','orderRef','source'].includes(k))&&typeof units==='string',400,'Expected integer units')
         check(orderRef===null||typeof orderRef==='string'&&/^[A-Za-z0-9][A-Za-z0-9._-]{0,47}$/.test(orderRef),400,'Invalid order reference')

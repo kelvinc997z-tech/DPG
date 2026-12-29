@@ -205,13 +205,12 @@ export function commerce(db,check,admin,lookup){
   // When the next delivery is due, or null.
   const next=()=>get('SELECT due FROM deliveries WHERE due IS NOT NULL ORDER BY due LIMIT 1')?.due??null
   function issued(m,r,source){
-    if(source==='product')return store.attach(m,r)
     if(!source)return
     const sub=read(m,'subscriptions',source)
     check(sub&&!sub.paused&&sub.next<Date.now()+day&&reference(source,sub.next)===r.orderRef,409,'Schedule changed')
     route(m,'customers',{action:'link',id:sub.customer,invoice:r.id})
     route(m,'subscriptions',{action:'advance',id:source,next:sub.next,invoice:r.id})
   }
-  return {issued,customer:store.customer,route,emit,flush,next,sandbox,portal,key:s=>get('SELECT merchant,scope FROM developer WHERE digest=?',digest(s))}
+  return {issued,checkout:store.checkout,route,emit,flush,next,sandbox,portal,key:s=>get('SELECT merchant,scope FROM developer WHERE digest=?',digest(s))}
 }
 function reference(id,next){return 'SUB-'+id.slice(0,16)+'-'+next}

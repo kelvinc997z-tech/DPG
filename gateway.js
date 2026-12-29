@@ -287,6 +287,7 @@ function show(r){
  proof(t('Nama toko','Store name'),r.shop)
  proof(kas||bsc?t('Alamat dompet toko','Store wallet address'):t('Penerima','Recipient'),r.recipient)
  proof(t('Nomor pesanan','Order reference'),r.orderRef)
+ if(r.senderBound&&!paid)proof(t('Dompet pengirim','Sending wallet'),t('Gunakan alamat yang Anda masukkan saat checkout.','Use the address you entered at checkout.'))
  if(!bsc&&!r.orderRef)proof(t('Referensi tagihan','Invoice reference'),r.id)
  if(bsc)proof(t('Kontrak token · jangan kirim ke sini','Token contract · do not send here'),r.contract)
  else if(!kas){

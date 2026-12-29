@@ -868,23 +868,13 @@ async function workspace(kind,report){
     const orders=await business('orders')
     const publish=p=>change('orders',{id:p.id,published:!p.published})
     const link=p=>'https://pay.drackpay.online/product#'+p.id
-    const pending=orders.filter(o=>o.state==='pending')
+    const history=orders.filter(o=>o.state==='issued')
     const activity=el('button',{type:'button',id:'orderNotice',hidden:true,onclick:run(load)})
-    activity.dataset.refs=pending.map(o=>o.ref).join(',')
-    const history=orders.filter(o=>o.state!=='pending')
+    activity.dataset.refs=history.map(o=>o.ref).join(',')
     return [
       box(t('Produk baru','New product'),editor([field(t('Nama produk','Product name'),'name'),...price],save,d=>submit({name:d.name,...priceData(d)}))),
       activity,
-      list(t('Pesanan masuk','Incoming orders'),pending.map(o=>entry(o.name+' · '+amount(o.units,o.token),o.ref+' · '+moment(o.created),
-        action(t('Terbitkan tagihan','Issue invoice'),async()=>{
-          const expected=recipient(o.token)
-          if(!expected)throw Error(t('Tambahkan dompet penerima di Pengaturan.','Add a receiving wallet in Settings.'))
-          if(!confirm(o.name+' · '+amount(o.units,o.token)+' → '+expected+'?'))return
-          const row=await call('/api/invoices',{key:o.ref,expected,body:{source:'product',orderRef:o.ref,units:o.units,token:o.token}})
-          await load()
-          openInvoice(row.id)
-        }),action(t('Tolak','Decline'),()=>{if(confirm(t('Tolak pesanan ini?','Decline this order?')))return change('orders',{action:'decline',ref:o.ref})})))),
-      box(t('Katalog','Catalog'),note(t('Satu tautan produk dapat dipakai berulang kali. Setiap pesanan memerlukan persetujuan Anda sebelum checkout.','Reuse a product link for multiple orders. Approve each order before checkout.')),
+      box(t('Katalog','Catalog'),note(t('Bagikan satu tautan produk. Setiap pembeli bisa langsung checkout.','Share one product link. Each buyer can check out directly.')),
         ...data.map(p=>entry(p.name,amount(p.units,p.token),
           p.published&&action(t('Bagikan','Share'),()=>reveal(p.name,link(p))),
           p.published&&external(link(p),t('Lihat','View')),
@@ -900,7 +890,7 @@ async function workspace(kind,report){
             describe()
             form.elements.orderRef.focus()
           }),remove(p)))),
-      list(t('Riwayat pesanan · 7 hari','Order history · 7 days'),history.map(o=>entry(o.name+' · '+amount(o.units,o.token),o.ref+' · '+moment(o.created),o.invoice?action(t('Lihat tagihan','View invoice'),()=>openInvoice(o.invoice)):t('Ditolak','Declined'))))]
+      list(t('Riwayat pesanan · 7 hari','Order history · 7 days'),history.map(o=>entry(o.name+' · '+amount(o.units,o.token),o.ref+' · '+moment(o.created),action(t('Lihat tagihan','View invoice'),()=>openInvoice(o.invoice)))))]
   }
   if(kind==='subscriptions'){
     const clients=await business('customers')
@@ -965,7 +955,7 @@ async function refreshOrders(){
   if(document.hidden||!target||target.disabled)return
   try{
     const orders=await business('orders')
-    const pending=orders.filter(o=>o.state==='pending')
+    const pending=orders.filter(o=>o.state==='issued')
     if(target!==$('orderNotice'))return
     target.hidden=target.dataset.refs===pending.map(o=>o.ref).join(',')
     target.textContent=t('Pesanan berubah · Muat ulang','Orders changed · Refresh')+' ('+pending.length+')'

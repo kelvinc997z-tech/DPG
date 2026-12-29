@@ -293,3 +293,16 @@ test('Store wallet requires an exact TX ID per order and can be reused after set
   assert.equal(store.list().length,3)
   assert.equal(read(second).received,'0')
 })
+
+test('KAS product invoices with identical prices only accept their own sending wallet',async t=>{
+  const {store,pay}=setup(t)
+  const create=(ref,sender)=>store.createOrder(ref,String(KAS),ref,address,()=>{},undefined,sender)
+  const first=await create('X',other)
+  const second=await create('Y','kaspa:customer')
+  assert.equal(first.senderKey,undefined)
+  await assert.rejects(create('Z',other),{status:409})
+  await assert.rejects(create('W',null),{status:409})
+  const tx=pay('a',KAS).transaction_id
+  await assert.rejects(store.verify(store.get(first.id),tx),{status:422})
+  assert.equal((await store.verify(store.get(second.id),tx)).status,'confirming')
+})

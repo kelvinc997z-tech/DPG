@@ -9,7 +9,7 @@ const units='1234567890123456789'
 const topic=address=>'0x'+address.slice(2).padStart(64,'0')
 const encode=n=>'0x'+BigInt(n).toString(16).padStart(64,'0')
 const event='0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef'
-async function fixture(t){
+async function fixture(t,sender=null){
   const db=new DatabaseSync(':memory:')
   t.after(()=>db.close())
   const store=bscStore(db)
@@ -27,7 +27,7 @@ async function fixture(t){
     if(url.includes('bnbchain.org'))chain.change(result,log)
     return Response.json({id:1,jsonrpc:'2.0',result:result[method]})
   })
-  const row=await store.create('merchant','order-123',units,null,address)
+  const row=await store.create('merchant','order-123',units,null,address,undefined,undefined,sender)
   chain.height=115
   return {row,chain,store}
 }
@@ -89,4 +89,10 @@ test('one RPC disagreement or malformed transfer keeps BSC invoice unpaid',async
     await assert.rejects(store.verify(row,tx),e=>[409,425,503].includes(e.status))
     assert.equal(store.get(row.id).status,'pending')
   }
+})
+
+test('BEP-20 product invoice requires the sender recorded at checkout',async t=>{
+  const {store,row}=await fixture(t,'0x'+'e'.repeat(40))
+  await assert.rejects(store.verify(row,tx),/Wrong sending wallet/)
+  assert.equal(store.get(row.id).status,'pending')
 })

@@ -1,5 +1,5 @@
 import {atomic} from './atomic.js'
-import {randomBytes} from 'node:crypto'
+import {createHash,randomBytes} from 'node:crypto'
 import {Address} from 'kaspa-wasm'
 
 function requireValue(ok,status,message){
@@ -92,20 +92,25 @@ export function kaspaStore(db,addresses,owner=()=>null){
     id TEXT PRIMARY KEY,requestId TEXT UNIQUE NOT NULL,recipient TEXT NOT NULL,units TEXT NOT NULL,
     created INTEGER NOT NULL,startScore INTEGER NOT NULL,tx TEXT UNIQUE,blockHash TEXT,paidAt INTEGER,
     checkedAt INTEGER,orderRef TEXT NOT NULL)`)
-  db.exec('CREATE UNIQUE INDEX IF NOT EXISTS kas_open ON kas_orders(recipient,units) WHERE paidAt IS NULL')
+  // A legacy invoice has no sender constraint and must remain exclusive.
+  if(!db.prepare('PRAGMA table_info(kas_orders)').all().some(c=>c.name==='senderKey'))
+    db.exec('ALTER TABLE kas_orders ADD COLUMN senderKey TEXT')
+  const fingerprint=address=>createHash('sha256').update(address).digest('hex')
+  db.exec('CREATE UNIQUE INDEX IF NOT EXISTS kas_orders_by_sender ON kas_orders(recipient,units,senderKey) WHERE paidAt IS NULL')
+  db.exec('DROP INDEX IF EXISTS kas_open')
   // A round of checks reads the orders that are open, not every order ever made.
   db.exec('CREATE INDEX IF NOT EXISTS kas_claimed ON kas_orders(checkedAt) WHERE paidAt IS NULL AND tx IS NOT NULL')
   db.exec('CREATE INDEX IF NOT EXISTS kas_recipient ON kas_orders(recipient)')
   const fields='id,requestId,recipient,units,created,startScore,tx,blockHash,paidAt,checkedAt,orderRef'
-  const invoices=`(SELECT ${fields},0 AS shared FROM kas_invoices UNION ALL SELECT ${fields},1 AS shared FROM kas_orders)`
+  const invoices=`(SELECT ${fields},NULL AS senderKey,0 AS shared FROM kas_invoices UNION ALL SELECT ${fields},senderKey,1 AS shared FROM kas_orders)`
   const counted=id=>db.prepare(`SELECT * FROM kas_payments WHERE invoice=?
     AND (confirmedAt IS NOT NULL OR score IS NOT NULL) ORDER BY seen,rowid`).all(id)
   const sum=rows=>rows.reduce((n,p)=>n+BigInt(p.amount),0n)
   function view(row){
     if(!row)return
-    const {requestId,startScore,...invoice}=row
+    const {requestId,startScore,senderKey,...invoice}=row
     const payments=counted(row.id), units=BigInt(row.units), received=sum(payments)
-    return {...invoice,token:'KAS',chain:'kaspa-mainnet',
+    return {...invoice,...(senderKey?{senderBound:true}:{}),token:'KAS',chain:'kaspa-mainnet',
       tx:payments[0]?.tx??null,blockHash:payments[0]?.blockHash??null,
       status:row.paidAt?'paid':!received?'pending':received<units?'underpaid':'confirming',
       received:String(received),
@@ -137,19 +142,20 @@ export function kaspaStore(db,addresses,owner=()=>null){
       return view(row)
     })
   }
-  async function createOrder(requestId,units,orderRef,recipient,guard,issued){
+  async function createOrder(requestId,units,orderRef,recipient,guard,issued,sender=null){
+    const senderKey=sender?fingerprint(sender):null
     const start=byRequest(requestId)?null:await score()
     return atomic(db,()=>{
       const old=byRequest(requestId)
       if(old){
-        requireValue(old.units===units&&old.orderRef===orderRef&&old.recipient===recipient,409,'Idempotency conflict')
+        requireValue(old.units===units&&old.orderRef===orderRef&&old.recipient===recipient&&old.senderKey===senderKey,409,'Idempotency conflict')
         return view(old)
       }
       guard()
       requireValue(!db.prepare('SELECT 1 FROM kas_invoices WHERE recipient=? AND paidAt IS NULL').get(recipient),409,'Legacy invoice still open')
-      requireValue(!db.prepare('SELECT 1 FROM kas_orders WHERE recipient=? AND units=? AND paidAt IS NULL').get(recipient,units),409,'An invoice for this amount is still open')
-      db.prepare('INSERT INTO kas_orders(id,requestId,recipient,units,created,startScore,orderRef) VALUES(?,?,?,?,?,?,?)')
-        .run('0x'+randomBytes(32).toString('hex'),requestId,recipient,units,Date.now(),start,orderRef)
+      requireValue(!db.prepare('SELECT 1 FROM kas_orders WHERE recipient=? AND units=? AND paidAt IS NULL AND (senderKey IS NULL OR ? IS NULL OR senderKey=?)').get(recipient,units,senderKey,senderKey),409,'An invoice for this amount is still open')
+      db.prepare('INSERT INTO kas_orders(id,requestId,recipient,units,created,startScore,orderRef,senderKey) VALUES(?,?,?,?,?,?,?,?)')
+        .run('0x'+randomBytes(32).toString('hex'),requestId,recipient,units,Date.now(),start,orderRef,senderKey)
       const created=view(byRequest(requestId))
       issued?.(created)
       return created
@@ -168,6 +174,8 @@ export function kaspaStore(db,addresses,owner=()=>null){
       }
       for(const {tx,amount} of incoming(txs,row.recipient)){
         if(row.shared&&(tx.transaction_id!==(claim||live.tx)||amount!==BigInt(row.units)))continue
+        if(live.senderKey&&(!tx.inputs[0]?.previous_outpoint_address||
+          fingerprint(tx.inputs[0].previous_outpoint_address)!==live.senderKey))continue
         const accepted=tx.accepting_block_blue_score
         if(tx.is_accepted!==true||!hex.test(tx.accepting_block_hash)||!Number.isSafeInteger(accepted))continue
         if(accepted<=row.startScore)continue // Predates the invoice.
@@ -238,8 +246,8 @@ export function kaspaStore(db,addresses,owner=()=>null){
     const wait=active?0:Math.min((now-row.created)/60,86400000)
     return now-(row.checkedAt||0)>=Math.max(wait,19000)
   }
-  const claimed=`SELECT ${fields},1 AS shared FROM kas_orders INDEXED BY kas_claimed WHERE paidAt IS NULL AND tx IS NOT NULL`
-  const legacy=`SELECT ${fields},0 AS shared FROM kas_invoices i WHERE paidAt IS NULL
+  const claimed=`SELECT ${fields},senderKey,1 AS shared FROM kas_orders INDEXED BY kas_claimed WHERE paidAt IS NULL AND tx IS NOT NULL`
+  const legacy=`SELECT ${fields},NULL AS senderKey,0 AS shared FROM kas_invoices i WHERE paidAt IS NULL
     OR NOT EXISTS(SELECT 1 FROM kas_orders o WHERE o.recipient=i.recipient)`
   const waiting=()=>!!(db.prepare(claimed+' LIMIT 1').get()||db.prepare(legacy+' LIMIT 1').get())
   // Called by a server timer, so payments are recorded with every checkout page closed.
