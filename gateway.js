@@ -256,7 +256,29 @@ async function verifyBsc(r,hash,attempt=0){
 }
 function show(r){
  clearTimeout(timer)
- const repeat=current===r.id
+ if(checkout&&r.status==='suspended'&&r.id===location.hash.slice(1)){
+   current=r.id
+   shown=r
+   $('detail').hidden=true
+   $('invoice-qr').replaceChildren()
+   $('proof').replaceChildren()
+   $('mode').textContent=''
+   $('notice').hidden=false
+   $('notice').textContent=t('Pembayaran dihentikan sementara. Jangan kirim dana.','Payments are paused. Do not send funds.')
+   $('msg').textContent=''
+   const form=$('verify')
+   if(form.parentNode===$('detail'))$('detail').after(form)
+   form.hidden=false
+   $('hashLabel').textContent=t('Sudah membayar? Masukkan TX ID','Already paid? Enter TX ID')
+   $('verifyButton').textContent=t('Periksa transaksi','Check transaction')
+   form.elements[0].pattern=r.token==='KAS'?'[a-fA-F0-9]{64}':'0x[a-fA-F0-9]{64}'
+   form.elements[0].placeholder=r.token==='KAS'?'Kaspa Tx ID':'0x…'
+   form.onsubmit=action(()=>verify(r,form.elements[0].value.toLowerCase()))
+   poll(r)
+   return
+ }
+ if(checkout&&$('verify').parentNode!==$('detail'))$('detail').append($('verify'))
+ const repeat=current===r.id&&shown?.status!=='suspended'
  current=r.id
  shown=r
  const paid=r.status==='paid',local=r.chain==='0x7a69',sepolia=r.chain==='0xaa36a7'

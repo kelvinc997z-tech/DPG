@@ -17,6 +17,8 @@ test('Worker protects per-merchant BSC invoices, reports and sessions',async t=>
   const sql=new DatabaseSync(':memory:')
   t.after(()=>sql.close())
   const api=Object.create(Gateway.prototype)
+  const frozen=new Set()
+  api.admin={frozen:id=>frozen.has(id)}
   api.db={prepare:s=>sql.prepare(s),exec:(s,...args)=>sql.prepare(s).run(...args)}
   // Use real stores with SQLite, bypassing only Cloudflare storage bindings.
   const {merchants}=await import('../merchants.js')
@@ -108,6 +110,14 @@ test('Worker protects per-merchant BSC invoices, reports and sessions',async t=>
   assert.equal((await (await samePrice()).json()).id,tagged.id)
   assert.equal(api.monitor.active(tagged.id),true)
   assert.equal((await request(path+'/verify',{hash:'0x'+'c'.repeat(64),orderRef:'wrong'},{'Content-Type':'application/json; charset=utf-8'},pay)).status,409)
+  frozen.add('first')
+  assert.equal((await request('/api/login',{key})).status,423)
+  for(const headers of [{},auth(testKey),auth(writer),auth(key)])
+    assert.equal((await request('/api/invoices',null,headers)).status,423)
+  const suspended=await (await request(path,null,{},pay)).json()
+  assert.deepEqual(suspended,{id:invoice.id,token:'USDT',orderRef:'order-1',status:'suspended'})
+  assert.equal((await request(path+'/verify',{hash:'0x'+'c'.repeat(64),orderRef:'wrong'}, {},pay)).status,409)
+  frozen.clear()
   const checkout=await (await request(path,null,{},pay)).json()
   assert.deepEqual(checkout,{...invoice,automatic:false,shop:'Alpha'})
   assert.equal((await biz('customers',{action:'link',id:customer.id,invoice:invoice.id})).status,200)
@@ -157,7 +167,8 @@ test('Direct checkout isolates concurrent buyers. Schedule updates commit with t
   const db={prepare:s=>sql.prepare(s),exec:(s,...p)=>sql.prepare(s).run(...p)}
   const check=(ok,status)=>{if(!ok)throw Object.assign(Error('Rejected'),{status})}
   const bsc=bscStore(sql)
-  const biz=commerce(db,check,null,(m,id)=>{
+  let frozen=false
+  const biz=commerce(db,check,{frozen:()=>frozen},(m,id)=>{
     const r=bsc.get(id)
     if(r?.merchant===m)return r
   })
@@ -170,6 +181,10 @@ test('Direct checkout isolates concurrent buyers. Schedule updates commit with t
   await assert.rejects(request('preview'),{status:404})
   assert.throws(()=>biz.route('other','orders',{id:product,published:true}),{status:400})
   route('orders',{id:product,published:true})
+  frozen=true
+  await assert.rejects(request('preview'),{status:423})
+  await assert.rejects(request('checkout'),{status:423})
+  frozen=false
   assert.equal((await request('preview')).units,'230')
   await assert.rejects(request('status'),{status:404})
   t.mock.method(globalThis,'fetch',async(url,opts)=>Response.json({jsonrpc:'2.0',id:1,result:JSON.parse(opts.body).method==='eth_chainId'?'0x38':'0x99'}))

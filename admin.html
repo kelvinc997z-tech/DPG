@@ -57,8 +57,17 @@
     <section id="swaps" hidden></section>
     <section id="applications" hidden></section>
     <section id="merchants" hidden>
-      <div class="toolbar"><input id="search" type="search" placeholder="Cari nama, email, atau ID merchant" aria-label="Cari merchant"><span id="count"></span></div>
-      <div class="panel"><table><thead><tr><th>Merchant</th><th>Email</th><th>Transaksi terakhir</th><th>Transaksi</th><th></th></tr></thead><tbody id="stores"></tbody></table><p hidden class="empty" id="noStores">Tidak ada merchant.</p></div>
+      <div class="toolbar"><input id="search" type="search" placeholder="Cari nama, email, atau ID merchant" aria-label="Cari merchant"><select id="storeStatus" aria-label="Status merchant"><option value="">Semua status</option><option value="active">Aktif</option><option value="frozen">Dibekukan</option></select><span id="count"></span></div>
+      <div class="panel"><table><thead><tr><th>Merchant</th><th>Email</th><th>Status</th><th>Transaksi terakhir</th><th>Transaksi</th><th>Tindakan</th></tr></thead><tbody id="stores"></tbody></table><p hidden class="empty" id="noStores">Tidak ada merchant.</p></div>
+      <details id="statusHistory" hidden><summary>Riwayat pembekuan</summary><div id="statusEvents"></div></details>
+      <dialog id="statusDialog" aria-labelledby="statusTitle">
+        <form id="changeStatus">
+          <h2 id="statusTitle"></h2><p id="targetStore"></p><p id="statusImpact"></p>
+          <label>Alasan internal<input name="reason" minlength="3" maxlength="200" required autocomplete="off"></label>
+          <p id="statusError" role="alert"></p>
+          <div class="toolbar"><button type="button" id="cancelStatus">Batal</button><button id="submitStatus"></button></div>
+        </form>
+      </dialog>
     </section>
     <section id="transactions" hidden>
       <form class="toolbar" id="filters">

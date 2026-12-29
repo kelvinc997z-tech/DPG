@@ -1,6 +1,7 @@
 const $=id=>document.getElementById(id)
 const unavailable='Pengiriman OTP belum tersedia. Silakan coba lagi nanti atau hubungi support@drack.site.'
 const errors={
+  'Merchant frozen':'Akun merchant dibekukan. Hubungi support@drack.site.',
   'Email unavailable':unavailable,
   'Invalid email':'Periksa alamat email Anda.',
   'Invalid or expired code':'Kode salah atau kedaluwarsa. Periksa kembali atau minta kode baru.',

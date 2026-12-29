@@ -84,3 +84,11 @@ dd{margin:3px 0 16px;overflow-wrap:anywhere;user-select:all}
 #kas-orders article h2{margin:0 0 10px}
 #kas-orders a,#kas-orders button{display:inline-block;margin:8px 18px 0 0}
 @media(min-width:960px){#kas-quote{grid-template-columns:1fr 1.4fr 2fr auto}}
+#stores td:last-child div{display:flex;flex-wrap:wrap;gap:2px 16px}
+#statusHistory{margin:24px 0}
+#statusHistory summary{cursor:pointer;color:var(--mint)}
+#statusEvents article{border-bottom:1px solid var(--line);padding:16px 0;overflow-wrap:anywhere}
+#statusDialog{background:#19211f;padding:24px;border-radius:20px;border:1px solid var(--line)}
+#targetStore,#statusImpact{overflow-wrap:anywhere;margin:12px 0}
+#statusDialog .toolbar{justify-content:flex-end;margin-bottom:0}
+#statusError{color:#ffb7a6}

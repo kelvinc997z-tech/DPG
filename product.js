@@ -26,6 +26,7 @@ async function start(){
     const response=await fetch('/api/product',{method:'POST',headers:{'Content-Type':'application/json'},
       body:JSON.stringify({action:'checkout',product,key}),signal:AbortSignal.timeout(25000)})
     const data=await response.json()
+    if(response.status===423)throw Error(t('Toko ini sementara tidak menerima pembayaran.','This store is not accepting payments at the moment.'))
     if(data.invoice&&/^0x[a-f0-9]{64}$/.test(data.invoice)){
       sessionStorage.setItem('source:'+data.invoice,storageKey)
       location.replace('/checkout#'+data.invoice)

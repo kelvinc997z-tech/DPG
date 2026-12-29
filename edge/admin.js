@@ -27,10 +27,13 @@ export function administration(db,env,mail,check,json,qris){
   db.exec('CREATE TABLE IF NOT EXISTS admin_sessions(id TEXT PRIMARY KEY,email TEXT NOT NULL,expires INTEGER NOT NULL)')
   db.exec('CREATE TABLE IF NOT EXISTS admin_events(actor TEXT,target TEXT,action TEXT,merchant TEXT,at INTEGER)')
   db.exec('CREATE TABLE IF NOT EXISTS swap_invites(id TEXT PRIMARY KEY,digest TEXT UNIQUE,country TEXT,expires INTEGER)')
+  db.exec('CREATE TABLE IF NOT EXISTS merchant_freezes(merchant TEXT PRIMARY KEY REFERENCES merchants(id),at INTEGER NOT NULL,reason TEXT NOT NULL)')
+  const frozen=id=>!!get('SELECT 1 FROM merchant_freezes WHERE merchant=?',id)
   const owner=env.ADMIN_OWNER_EMAIL?hash(normalize(env.ADMIN_OWNER_EMAIL)):defaultOwner
   function access(email){
     if(hash(email)===owner)return {role:'owner',email,merchant:null}
     const entry=get('SELECT merchant FROM admin_access WHERE email=?',email)
+    if(entry?.merchant&&frozen(entry.merchant))return
     if(entry)return {role:entry.merchant?'staff':'viewer',email,merchant:entry.merchant}
   }
   function clear(email){
@@ -67,6 +70,26 @@ export function administration(db,env,mail,check,json,qris){
     const session=get('SELECT email FROM admin_sessions WHERE id=? AND expires>?',sid,Date.now())
     const user=session&&access(session.email)
     check(user,401,'Unauthorized')
+    if(path==='merchant-status'){
+      check(user.role==='owner',403,'Access denied')
+      if(!post)return json(all(`SELECT actor,merchant,at,target reason,action FROM admin_events
+        WHERE action IN ('freeze','unfreeze') ORDER BY rowid DESC LIMIT 100`))
+      const {merchant,action}=data
+      const reason=typeof data.reason==='string'?data.reason.trim():''
+      check(typeof merchant==='string'&&get('SELECT id FROM merchants WHERE id=?',merchant),404,'Unknown merchant')
+      check(['freeze','unfreeze'].includes(action)&&reason.length>=3&&reason.length<=200,400,'Invalid status change')
+      const freeze=action==='freeze',now=Date.now()
+      db.transactionSync(()=>{
+        check(frozen(merchant)!==freeze,409,'Merchant status changed')
+        if(freeze)run('INSERT INTO merchant_freezes VALUES(?,?,?)',merchant,now,reason)
+        else run('DELETE FROM merchant_freezes WHERE merchant=?',merchant)
+        run('DELETE FROM sessions WHERE merchant=?',merchant)
+        run("DELETE FROM challenges WHERE scope!='admin' AND email IN (SELECT email FROM identities WHERE merchant=?)",merchant)
+        for(const staff of all('SELECT email FROM admin_access WHERE merchant=?',merchant))clear(staff.email)
+        run('INSERT INTO admin_events VALUES(?,?,?,?,?)',user.email,reason,action,merchant,now)
+      })
+      return json({merchant,frozen:freeze})
+    }
     if(path==='kas-buy'){
       check(user.role==='owner',403,'Access denied')
       if(post)limit('kas-buy:'+peer,12)
@@ -131,8 +154,8 @@ export function administration(db,env,mail,check,json,qris){
     check(!post,405,'Method not allowed')
     if(path==='me')return json(user)
     if(path==='merchants'){
-      return json(all(history+` SELECT m.id,m.name,i.email,count(t.tx) total,max(t.at) latest
-        FROM merchants m LEFT JOIN identities i ON i.merchant=m.id LEFT JOIN transfers t ON t.merchant=m.id
+      return json(all(history+` SELECT m.id,m.name,i.email,count(t.tx) total,max(t.at) latest,f.at frozenAt
+        FROM merchants m LEFT JOIN merchant_freezes f ON m.id=f.merchant LEFT JOIN identities i ON i.merchant=m.id LEFT JOIN transfers t ON t.merchant=m.id
         WHERE (? IS NULL OR m.id=?) GROUP BY m.id ORDER BY latest DESC,m.name,m.id`,user.merchant,user.merchant))
     }
     check(path==='transactions',404,'Not found')
@@ -147,6 +170,7 @@ export function administration(db,env,mail,check,json,qris){
     return json({items:rows.slice(0,25),more:rows.length>25})
   }
 
+  handler.frozen=frozen
   handler.team=(merchant,data,actor)=>{
     if(!data)return all('SELECT email,created FROM admin_access WHERE merchant=?',merchant)
     const email=normalize(data.email),remove=data.action==='remove'

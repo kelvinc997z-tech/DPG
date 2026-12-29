@@ -3,7 +3,7 @@ import {validBscAddress} from '../bsc.js'
 import {createHash,randomBytes} from 'node:crypto'
 
 // The buyer key grants access to a single checkout. Pricing comes from the published catalog.
-export function catalog(db,check){
+export function catalog(db,check,frozen=()=>false){
   const get=(sql,...args)=>db.prepare(sql).get(...args)
   db.exec(`CREATE TABLE IF NOT EXISTS product_orders(
     ref TEXT PRIMARY KEY,proof TEXT UNIQUE,product TEXT,merchant TEXT,created INTEGER,
@@ -16,6 +16,7 @@ export function catalog(db,check){
   async function checkout(d,accounts,limit,issue){
     check(typeof d.product==='string'&&/^[a-f0-9]{48}$/.test(d.product),404,'Not found')
     const item=listing(d.product),product=item&&JSON.parse(item.data)
+    if(item)check(!frozen(item.merchant),423,'Merchant frozen')
     if(d.action==='preview'){
       check(product?.published,404,'Not found')
       const {name,units,token}=product
@@ -45,6 +46,7 @@ export function catalog(db,check){
     const ref=prior?.ref||'DPG-'+proof.slice(0,24)
     const order={ref,name,units,token,shop:accounts.name(m),created:prior?.created||now}
     const guard=(expected,tag)=>()=>{
+      check(!frozen(m),423,'Merchant frozen')
       const live=listing(d.product)
       check(live?.data===item.data&&live.merchant===m&&accounts.addresses(m).includes(expected),409,'Product changed')
       check(tag||available(expected),409,'Wallet occupied')

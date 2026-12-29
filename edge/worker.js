@@ -110,6 +110,7 @@ export class Gateway extends DurableObject{
   async route(req){
     const {origin,hostname,pathname:path,search}=new URL(req.url)
     const {accounts,kas,bsc,db}=this,customer=hostname===pay,post=req.method==='POST'
+    const active=id=>check(!this.admin.frozen(id),423,'Merchant frozen')
     const address=req.headers.get('CF-Connecting-IP')||'unknown',peer=visitor(address)
     check(post||req.method==='GET'||req.method==='HEAD',405,'Method not allowed')
     let data
@@ -146,6 +147,7 @@ export class Gateway extends DurableObject{
     if(customer&&path==='/api/portal'){
       check(post,405,'Method not allowed')
       const {merchant,...summary}=this.biz.portal(data.token)
+      active(merchant)
       return json({...summary,shop:accounts.name(merchant)})
     }
     const swapMatch=customer&&path.match(swapRoute)
@@ -154,12 +156,13 @@ export class Gateway extends DurableObject{
     const sandboxCheckout=customer&&path.match(qrisRoute)
     if(sandboxCheckout){
       check(!post,405,'Method not allowed')
-      return this.qris.checkout(sandboxCheckout,peer,req)
+      return this.qris.checkout(sandboxCheckout,peer,req,active)
     }
     const sid=hash(req.headers.get('Cookie')?.match(/(?:^|;\s*)__Host-drack=([a-f0-9]{64})(?:;|$)/)?.[1]||'')
     let id
     if(!customer){
       const login=id=>{
+        active(id)
         const token=randomBytes(32).toString('hex')
         db.exec('DELETE FROM sessions WHERE id=? OR expires<=?',sid,Date.now())
         db.exec('INSERT INTO sessions VALUES(?,?,?)',hash(token),id,Date.now()+sessionSeconds*1000)
@@ -188,12 +191,14 @@ export class Gateway extends DurableObject{
       if(bearer){
         const key=this.biz.key(bearer)
         check(key,401,'Unauthorized')
+        active(key.merchant)
         if(key.scope==='test')return json(this.biz.sandbox(key.merchant,req,path,data))
         check(post?key.scope==='write'&&path==='/api/invoices':
           path==='/api/methods'||path==='/api/invoices'||invoice.test(path)||path.startsWith('/api/report'),403,'Access denied')
         id=key.merchant
       }else id=path!=='/login'&&req.headers.has('Authorization')?accounts.identify(req.headers.get('Authorization').match(/^Bearer (.+)$/)?.[1]):
         db.prepare('SELECT merchant FROM sessions WHERE id=? AND expires>?').get(sid,Date.now())?.merchant
+      if(id)active(id)
       if(path==='/login')return id?redirect('/dashboard'):asset('login.html')
       if(path==='/')return redirect(id?'/dashboard':'/login')
       if(path==='/dashboard')return id?asset('dashboard.html'):redirect('/login')
@@ -253,6 +258,7 @@ export class Gateway extends DurableObject{
         if(emailAccount)check(orderRef,400,'Order reference required')
         // Check after RPC awaits, inside the synchronous insert transaction.
         const guard=()=>{
+          active(id)
           const duplicate=db.prepare(`SELECT 1 FROM bsc_invoices WHERE merchant=? AND (requestId=? OR orderRef=?)
             UNION ALL SELECT 1 FROM kas_orders WHERE requestId=? OR (recipient IN (SELECT recipient FROM wallets WHERE owner=?) AND orderRef=?)
             UNION ALL SELECT 1 FROM kas_invoices WHERE recipient IN (SELECT recipient FROM wallets WHERE owner=?) AND orderRef=? LIMIT 1`)
@@ -275,7 +281,7 @@ export class Gateway extends DurableObject{
         if(emailAccount)check(expected===pool.at(-1),409,'Receiving address changed')
         const row=emailAccount?await dashboardInvoice(
           tag=>kas.createOrder(id+':'+rid,units,orderRef,expected,guard,issued,null,tag),
-          ()=>kas.byRequest(id+':'+rid)):await kas.create(id+':'+rid,units,orderRef,pool,expected)
+          ()=>kas.byRequest(id+':'+rid)):await kas.create(id+':'+rid,units,orderRef,pool,expected,()=>active(id))
         this.biz.emit(id,row)
         return json(row)
       }
@@ -284,6 +290,9 @@ export class Gateway extends DurableObject{
     const owner=row&&accounts.owner(row.recipient)
     check(owner&&(customer||owner===id),404,'Invoice not found')
     check(post===!!match[2],405,'Method not allowed')
+    if(customer&&!post&&!row.paidAt&&this.admin.frozen(owner)){
+      return json({id:row.id,orderRef:row.orderRef,token:row.token||'KAS',status:'suspended'})
+    }
     const automatic=this.monitor?.active(row.id)
     if(automatic&&!row.paidAt)this.monitor.touch(row.id)
     if(post){

@@ -187,11 +187,12 @@ export function qrisSandbox(db, env, check, json, limit, providerFactory = midtr
       if (!row.providerId) await once(row.id, async () => save(row.id, await provider().charge(row)))
       return json(view(read(row.id)), 201)
     },
-    async checkout(match, peer, req) {
+    async checkout(match, peer, req, active = () => {}) {
       const id = match[1]
       check(enabled && uuid.test(id), 404, 'QRIS checkout not found')
       const row = read(id)
       check(row?.providerId, 404, 'QRIS checkout not found')
+      if(row.status==='pending'&&!purchase(id))active(row.merchant)
       limit('qris-read:' + peer, 40)
       if (match[2]) {
         check(row.status === 'pending', 409, 'QRIS checkout is closed')

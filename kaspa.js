@@ -126,10 +126,11 @@ export function kaspaStore(db,addresses,owner=()=>null){
     return row&&(addresses.includes(row.recipient)||owner(row.recipient))?row:null
   }
   const byRequest=key=>db.prepare(`SELECT * FROM ${invoices} WHERE requestId=?`).get(key)
-  async function create(requestId,units,orderRef=null,pool=addresses,expected){
+  async function create(requestId,units,orderRef=null,pool=addresses,expected,guard=()=>{}){
     requireValue(pool.length,503,'KAS mainnet disabled')
     const start=byRequest(requestId)?null:await score()
     return atomic(db,()=>{
+      guard()
       if(!byRequest(requestId)){
         const recipient=pool.find(a=>!db.prepare('SELECT 1 FROM kas_invoices WHERE recipient=?').get(a))
         requireValue(recipient,409,'No unused Kaspa addresses')

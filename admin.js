@@ -69,15 +69,61 @@ $('auth').onsubmit=run(async()=>{
   }
 })
 $('logout').onclick=run(async()=>{await api('logout',{});location.replace('/admin')})
+let statusTarget
+function statusDialog(store){
+  statusTarget=store
+  $('changeStatus').reset()
+  $('statusError').textContent=''
+  $('submitStatus').textContent=store.frozenAt?'Aktifkan kembali':'Bekukan akun'
+  $('statusTitle').textContent=store.frozenAt?'Aktifkan kembali merchant?':'Bekukan akun merchant?'
+  $('targetStore').textContent=store.name+' · '+store.id
+  $('statusImpact').textContent=store.frozenAt?'Login, kunci API dan tautan pembayaran akan aktif kembali. Merchant perlu masuk ulang.':
+    'Sesi merchant dan staf toko akan berakhir. Akses API dan pembayaran baru dihentikan. Dana di dompet tetap dikuasai merchant.'
+  $('statusDialog').showModal()
+}
+$('cancelStatus').onclick=()=>$('statusDialog').close()
+$('changeStatus').onsubmit=async event=>{
+  event.preventDefault()
+  const store=statusTarget,reason=event.currentTarget.elements.reason.value.trim()
+  if(reason.length<3){$('statusError').textContent='Isi alasan minimal 3 karakter.';return}
+  $('submitStatus').disabled=true
+  try{
+    await api('merchant-status',{merchant:store.id,action:store.frozenAt?'unfreeze':'freeze',reason})
+    $('statusDialog').close()
+    $('message').textContent=store.name+(store.frozenAt?' aktif kembali.':' dibekukan.')
+    await loadStores()
+    if($('statusHistory').open)await loadEvents()
+  }catch(e){
+    const message='Periksa status merchant sebelum mencoba lagi.'
+    if($('statusDialog').open)$('statusError').textContent=message
+    else $('error').textContent=message
+  }finally{$('submitStatus').disabled=false}
+}
+async function loadEvents(){
+  const list=await api('merchant-status')
+  $('statusEvents').replaceChildren(...list.map(e=>el('article',
+    el('strong',(stores.find(s=>s.id===e.merchant)?.name||e.merchant)+(e.action==='freeze'?' · Dibekukan':' · Diaktifkan')),
+    el('small',date(e.at)+' · '+e.actor+' · '+e.merchant),el('p',e.reason))))
+  if(!list.length)$('statusEvents').textContent='Belum ada perubahan status.'
+}
+$('statusHistory').ontoggle=run(async()=>{if($('statusHistory').open)await loadEvents()})
+$('storeStatus').onchange=renderStores
 function renderStores(){
-  const q=$('search').value.trim().toLowerCase()
-  const selected=stores.filter(s=>[s.name,s.email,s.id].some(x=>x?.toLowerCase().includes(q)))
+  const q=$('search').value.trim().toLowerCase(),state=$('storeStatus').value
+  const selected=stores.filter(s=>(!state||state===(s.frozenAt?'frozen':'active'))&&[s.name,s.email,s.id].some(x=>x?.toLowerCase().includes(q)))
   $('count').textContent=selected.length+' merchant'
-  $('stores').replaceChildren(...selected.map(s=>row('stores',el('div',s.name,el('small',s.id)),s.email||'—',date(s.latest),String(s.total),button('Lihat transaksi →',run(async()=>{
-    $('filters').reset()
-    $('store').value=s.id
-    await openTab('transactions')
-  })))))
+  $('statusHistory').hidden=user.role!=='owner'
+  $('stores').replaceChildren(...selected.map(s=>{
+    const status=el('span',s.frozenAt?'Dibekukan':'Aktif')
+    status.className=s.frozenAt?'badge wait':'badge'
+    const actions=el('div',button('Lihat transaksi',run(async()=>{
+      $('filters').reset()
+      $('store').value=s.id
+      await openTab('transactions')
+    })))
+    if(user.role==='owner')actions.append(button(s.frozenAt?'Aktifkan kembali':'Bekukan',()=>statusDialog(s)))
+    return row('stores',el('div',s.name,el('small',s.id)),s.email||'—',status,date(s.latest),String(s.total),actions)
+  }))
   $('noStores').hidden=!!selected.length
 }
 $('search').oninput=renderStores

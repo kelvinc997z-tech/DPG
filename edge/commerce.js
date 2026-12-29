@@ -41,7 +41,7 @@ export function commerce(db,check,admin,lookup){
     const items=JSON.parse(link.items).map(id=>lookup(link.merchant,id)).filter(Boolean).map(({id,orderRef,units,token,status,created})=>({id,orderRef,units,token,status,created}))
     return {merchant:link.merchant,items,expires:link.expires}
   }
-  const store=catalog(db,check)
+  const store=catalog(db,check,admin?.frozen)
   const read=(merchant,kind,id)=>JSON.parse(get('SELECT data FROM business WHERE merchant=? AND kind=? AND id=?',merchant,kind,id)?.data||'null')
   const rows=(merchant,kind)=>all('SELECT id,created,data FROM business WHERE merchant=? AND kind=? ORDER BY created DESC',merchant,kind).map(({data,...r})=>({...r,...JSON.parse(data)}))
   // Bind webhook enrollment to a DNS proof before sending any order details.
@@ -55,6 +55,7 @@ export function commerce(db,check,admin,lookup){
       const result=await fetch('https://cloudflare-dns.com/dns-query?type=TXT&name=_drackpay.'+u.hostname,{headers:{Accept:'application/dns-json'},redirect:'manual',signal:AbortSignal.timeout(5000)})
       if(result.ok)records=(await result.json()).Answer
     }catch{}
+    check(!admin?.frozen?.(m),423,'Merchant frozen')
     check(records?.some(r=>r.type===16&&r.data==='"'+proof(m)+'"'),409,'Webhook domain not verified')
     check(!get('SELECT 1 FROM hooks WHERE merchant=?',m),409,'Disconnect existing webhook')
     const secret=rand()

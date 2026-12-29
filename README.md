@@ -216,3 +216,9 @@ Setelah konfigurasi dipasang, buka checkout pilot dan ambil kuotasi asli pada no
 - [StealthEX API](https://api.stealthex.io/docs/)
 - [SwapSpace API v2](https://api.swapspace.co/api/doc/api-v2#description/introduction)
 - [Referensi alur MoonPay](https://dev.moonpay.com/widget/overview)
+
+### Pembekuan merchant
+
+Di **Admin → Merchant**, pemilik dapat memilih **Bekukan** atau **Aktifkan kembali** dan memasukkan alasan internal. Riwayat pembekuan menampilkan 100 perubahan terakhir. Pembekuan mengakhiri sesi merchant dan staf toko. Login, penggunaan kunci API, pembuatan tagihan, dan penerimaan pembayaran baru melalui DRACK Pay dihentikan. Setelah aktivasi kembali, login ulang diperlukan dan kunci API yang belum dicabut dapat dipakai lagi.
+
+Checkout yang sudah dibuka menyembunyikan QR saat menerima pembaruan status. Verifikasi TX ID, pemantauan blockchain, bukti transaksi lunas, dan riwayat admin tetap tersedia. DRACK Pay tidak memegang kunci dompet merchant. Pembekuan tidak memblokir transfer langsung di blockchain atau membatalkan transaksi.
