@@ -13,12 +13,16 @@
 <section class="card">
   <h1>Checkout QRIS Sandbox</h1>
   <p>Hanya untuk simulasi. Gunakan simulator pembayaran Midtrans.</p>
-  <p id="quote" hidden></p>
+  <div id="quote" hidden>
+    <strong id="quantity"></strong>
+    <p>Alamat Kaspa penerima</p>
+    <code id="address"></code>
+  </div>
   <p id="amount"></p>
   <p id="result" role="status">Memuat tagihan…</p>
   <img id="qr-image" width="256" height="256" alt="Kode QRIS Sandbox" hidden>
   <p><button type="button" id="refresh">Perbarui status</button></p>
-  <a href="https://simulator.sandbox.midtrans.com/qris/index" target="_blank" rel="noopener noreferrer">Buka simulator Midtrans</a>
+  <a id="simulator" hidden href="https://simulator.sandbox.midtrans.com/qris/index" target="_blank" rel="noopener noreferrer">Buka simulator Midtrans</a>
 </section>
 </main>
 </body>

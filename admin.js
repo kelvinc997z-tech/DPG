@@ -223,8 +223,21 @@ async function openTab(name){
   }
   if(tab!=='kas-buy')$('kas-code').textContent=''
   if(tab==='kas-buy'){
-    const {enabled,walletRate,codeExpires,orders}=await api('kas-buy')
-    $('kas-info').textContent=enabled?'Uji dengan simulator Midtrans. Jangan kirim KAS asli.':'Midtrans Sandbox belum dikonfigurasi.'
+    const {enabled,configured,walletReady,walletRate,codeExpires,orders}=await api('kas-buy')
+    $('kas-info').textContent=walletReady
+      ?'Wallet siap diuji. Setelah Midtrans mengonfirmasi pembayaran, simulasi selesai otomatis. Tidak ada KAS yang dikirim.'
+      :'Wallet belum siap diuji. Lengkapi pengaturan berikut.'
+    const checks=[
+      ['Kunci Midtrans Sandbox',configured.midtrans,'Pasang MIDTRANS_SANDBOX_SERVER_KEY di Cloudflare'],
+      ['Email merchant',configured.merchant,'Pasang QRIS_SANDBOX_MERCHANT_EMAIL di Cloudflare'],
+      ['Kurs uji',!!walletRate,'Simpan kurs di bawah'],
+      ['Kode akses',codeExpires>Date.now(),'Buat kode baru']
+    ]
+    $('kas-checks').replaceChildren(...checks.map(([name,ready,hint])=>{
+      const item=el('li',el('strong',name),el('span',ready?'Tersedia':hint))
+      item.classList.toggle('ready',ready)
+      return item
+    }))
     $('kas-quote').hidden=!enabled
     $('kas-rate').elements.rate.value=walletRate ?? ''
     $('kas-issue-code').disabled=!enabled || !walletRate
@@ -236,6 +249,8 @@ async function openTab(name){
       const label={paid:'Lunas di sandbox',pending:'Menunggu pembayaran',creating:'Menyiapkan QR',failed:'Gagal',expired:'Kedaluwarsa',cancelled:'Dibatalkan',refunded:'Dikembalikan',partially_refunded:'Dikembalikan sebagian'}
       const card=el('article',el('h2','Rp'+order.amount.toLocaleString('id-ID')+' → '+amount({...order,token:'KAS'})),
         el('p',order.address),el('p',date(order.created)+' · '+(label[status]||status)+' · '+(providerId||'Menunggu QRIS')))
+      const wallet=order.source==='wallet'
+      card.prepend(el('small',wallet?'DRACK Wallet · Otomatis · Rp'+order.rate.toLocaleString('id-ID')+' / KAS':'Verifikasi manual'))
       if(!providerId)return card
       const act=(label,action)=>button(label,run(async()=>{
         if(action!=='refresh'&&!confirm(label+' untuk '+id+'?'))return
@@ -249,7 +264,7 @@ async function openTab(name){
       card.append(link,act('Cek Midtrans','refresh'))
       if(status==='paid'){
         if(completed)card.append(el('p','Simulasi selesai · '+date(completed)))
-        else card.append(reviewed?act('Simulasikan pengiriman KAS','simulate'):act('Verifikasi pembayaran uji','review'))
+        else if(!wallet)card.append(reviewed?act('Simulasikan pengiriman KAS','simulate'):act('Verifikasi pembayaran uji','review'))
       }
       return card
     }))

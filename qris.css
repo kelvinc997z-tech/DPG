@@ -4,3 +4,23 @@
 .qris label{display:block;margin-bottom:12px}
 .qris input,.qris button{font:inherit}
 .qris img{display:block;width:min(256px,100%);height:auto;background:white}
+.qris .card{display:block;padding:clamp(16px,4vw,30px);border-radius:26px;border:1px solid var(--line);background:var(--card);margin-bottom:16px}
+.qris a{color:var(--green);font-weight:600;text-underline-offset:4px}
+.qris p,.qris small{color:var(--muted);line-height:1.55}
+.qris input{display:block;width:100%;margin-top:8px;border-radius:14px}
+.qris button:disabled{opacity:.6;cursor:wait}
+.qris form button{width:100%;font-weight:600}
+.qris .history-heading{display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap}
+#history-state,#reload-orders{font-size:14px}
+#orders{padding:0;list-style:none;margin:0}
+#orders li{padding:16px 0;border-top:1px solid var(--line);display:grid;grid-template-columns:1fr auto;gap:6px 12px;align-items:center}
+#orders small{grid-column:1}
+#orders span{grid-column:2;grid-row:1/3;border-radius:24px;padding:6px 10px;font-size:13px;color:var(--muted);background:var(--bg)}
+#orders .paid{color:var(--green);background:var(--mint)}
+#orders .pending{color:var(--amber);background:var(--yellow)}
+#qr-image{margin:18px auto;border-radius:16px;padding:12px}
+#amount{font-size:28px;font-weight:750;color:var(--fg)}
+@media(max-width:560px){#orders li{display:flex;flex-direction:column;align-items:flex-start}.qris h1{font-size:28px}}
+#quote{padding:16px;border-radius:16px;background:var(--mint);color:var(--green);overflow-wrap:anywhere}
+#quote p{margin:10px 0 2px;color:inherit;font-size:13px}
+#address{font-size:13px}

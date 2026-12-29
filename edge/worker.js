@@ -263,6 +263,7 @@ export class Gateway extends DurableObject{
         check(this.qris.allowed(merchantEmail),404,'QRIS Sandbox is not enabled for this account')
         return asset('qris-merchant.html')
       }
+      if(!post&&path==='/api/qris')return this.qris.history(id,merchantEmail)
       if(post&&path==='/api/qris')return this.qris.create(id,merchantEmail,req.headers.get('Idempotency-Key'),data)
       if(emailAccount&&post&&path==='/api/wallets/message')return sendCode(id)
       if(emailAccount&&post&&path==='/api/wallets'){
@@ -381,14 +382,14 @@ export class Gateway extends DurableObject{
     }
     finally{
       // Bills go out even while the Kaspa indexer is down.
-      try{await this.billing.flush()}
+      try{await Promise.all([this.billing.flush(),this.qris.sweep()])}
       finally{await this.plan()}
     }
   }
   // Sets the next round, or none while there is nothing to check or deliver. A round every
   // 20 seconds around the clock would spend the free plan's daily allowance on idle checks.
   async plan(){
-    const soon=Date.now()+20000,due=[this.biz.next(),this.billing.next(),this.monitor?.next()].filter(v=>v!=null)
+    const soon=Date.now()+20000,due=[this.biz.next(),this.billing.next(),this.monitor?.next(),this.qris?.next()].filter(v=>v!=null)
     const delivery=due.length?Math.min(...due):null
     const at=this.kas.waiting()?soon:delivery===null?null:Math.max(delivery,soon)
     if(at===null)return

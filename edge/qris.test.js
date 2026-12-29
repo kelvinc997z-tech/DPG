@@ -40,6 +40,10 @@ test('Midtrans adapter uses only sandbox, creates exact IDR amount, and validate
   const mismatched = midtransSandbox('sandbox-key', async () =>
     Response.json(providerResult(requestId, 'settlement', {gross_amount: '1.00'})))
   await assert.rejects(() => mismatched.status(row), /Unexpected/)
+  for(const changes of [{fraud_status:'deny'},{status_code:'202'},{currency:'USD'},{order_id:'other'}]){
+    const invalid=midtransSandbox('sandbox-key',async()=>Response.json(providerResult(requestId,'settlement',changes)))
+    await assert.rejects(()=>invalid.status(row),/Unexpected/)
+  }
 })
 
 test('sandbox checkout is allowlisted, idempotent and only becomes paid from provider status', async t => {
@@ -131,4 +135,80 @@ test('Wallet QRIS uses the owner rate, requires a current pilot code, and reuses
   const replacement=await service.purchases(email,{action:'issue-code'})
   await assert.rejects(post(code,data),{status:401})
   assert.equal((await post(replacement.code,data)).id,order.id)
+})
+
+test('automatic Wallet simulation requires matching settlement, survives retries, and stays out of merchant invoices', async t => {
+  const {world,body}=await import('./world.js')
+  const w=await world(t,{MIDTRANS_SANDBOX_SERVER_KEY:'sandbox-key',QRIS_SANDBOX_MERCHANT_EMAIL:'pilot@example.com'})
+  const shop=w.shop('pilot','Pilot','0x'+'1'.repeat(40))
+  const other=w.shop('other','Other','0x'+'2'.repeat(40))
+  const owner=data=>w.gateway.qris.purchases('owner@example.com',data)
+  assert.equal((await body(await owner())).walletReady,false)
+  await owner({action:'set-rate',rate:2000})
+  const {code}=await body(await owner({action:'issue-code'}))
+  assert.equal((await body(await owner())).walletReady,true)
+  let mismatch=true, status='settlement', checks=0
+  const originalFetch=globalThis.fetch
+  t.mock.method(globalThis,'fetch',async(url,options)=>{
+    if(!url.startsWith('https://api.sandbox.midtrans.com/'))return originalFetch(url,options)
+    if(url.endsWith('/charge')){
+      const id=JSON.parse(options.body).transaction_details.order_id.slice('drack-qris-'.length)
+      return Response.json(providerResult(id,'pending'))
+    }
+    const [,id]=url.match(/drack-qris-([0-9a-f-]+)\/status$/)
+    checks++
+    return Response.json(providerResult(id,status,mismatch?{gross_amount:'1.00'}:{}))
+  })
+  const address='kaspa:qpumuen7l8wthtz45p3ftn58pvrs9xlumvkuu2xet8egzkcklqtes4ypce9sf'
+  const order={id:requestId,amount:27500,rate:2000,address}
+  const buy=()=>w.call('pay',{Authorization:'Bearer '+code},'/api/qris/kas',order)
+  const {id}=await body(await buy())
+  assert.equal(w.alarm(),Date.now()+30000)
+  await w.until(Date.now()+30000)
+  assert.equal(checks,1)
+  assert.equal((await body(await owner())).orders[0].completed,null)
+  mismatch=false
+  await w.until(Date.now()+30000)
+  assert.equal(checks,2)
+  assert.equal(w.alarm(),null)
+  const receipt=await body(await buy())
+  assert.equal(receipt.id,id)
+  assert.deepEqual(receipt.purchase,{units:'1375000000',step:'simulated',address})
+  const [record]=(await body(await owner())).orders
+  assert.equal(record.source,'wallet')
+  assert.equal(record.rate,2000)
+  assert.equal(record.completed,Date.now())
+  await w.until(Date.now()+15000)
+  await owner({action:'refresh',id})
+  assert.equal((await body(await owner())).orders[0].completed,record.completed)
+  await assert.rejects(owner({action:'simulate',id}),{status:409})
+  status='refund'
+  assert.equal((await body(await owner({action:'refresh',id}))).purchase.step,'unsettled')
+  assert.deepEqual(await body(await shop('/api/qris')),{sandbox:true,orders:[]})
+  assert.equal((await other('/api/qris')).status,404)
+  assert.equal((await w.call('merchant',{},'/api/qris')).status,401)
+  assert.equal((await w.call('pay',{},'/api/qris')).status,404)
+  const invoice=await shop('/api/qris',{amount:27500},{'Idempotency-Key':requestId})
+  assert.equal(invoice.status,201)
+  const merchantOrder=await invoice.json()
+  assert.notEqual(merchantOrder.id,id)
+  status='settlement'
+  await w.until(Date.now()+30000)
+  const history=await body(await shop('/api/qris'))
+  assert.equal(history.orders.length,1)
+  assert.equal(history.orders[0].id,merchantOrder.id)
+  assert.equal(history.orders[0].status,'paid')
+  assert.equal(history.orders[0].providerId,undefined)
+  assert.equal(w.alarm(),null)
+})
+
+test('missing sandbox configuration is visible only to the owner and never reveals a secret',async t=>{
+  const db=new DatabaseSync(':memory:')
+  t.after(()=>db.close())
+  const service=qrisSandbox(db,{MIDTRANS_SANDBOX_SERVER_KEY:'secret',QRIS_SANDBOX_MERCHANT_EMAIL:'  '},assert.ok,x=>x,()=>{})
+  const detail=await service.purchases(email)
+  assert.deepEqual(detail.configured,{midtrans:true,merchant:false})
+  assert.equal(detail.enabled,false)
+  assert.equal(JSON.stringify(detail).includes('secret'),false)
+  assert.deepEqual(await service.walletPurchase(new Request('https://pay.drackpay.online/api/qris/kas')), {sandbox:true,enabled:false})
 })
