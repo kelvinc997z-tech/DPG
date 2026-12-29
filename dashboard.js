@@ -874,7 +874,7 @@ async function workspace(kind,report){
     return [
       box(t('Produk baru','New product'),editor([field(t('Nama produk','Product name'),'name'),...price],save,d=>submit({name:d.name,...priceData(d)}))),
       activity,
-      box(t('Katalog','Catalog'),note(t('Bagikan satu tautan produk. Setiap pembeli bisa langsung checkout.','Share one product link. Each buyer can check out directly.')),
+      box(t('Katalog','Catalog'),note(t('Harga tetap. Untuk pesanan bersamaan dengan nominal sama, QR memakai alamat toko lain yang terdaftar.','Same-price orders use different registered store addresses while open. The price stays unchanged.')),
         ...data.map(p=>entry(p.name,amount(p.units,p.token),
           p.published&&action(t('Bagikan','Share'),()=>reveal(p.name,link(p))),
           p.published&&external(link(p),t('Lihat','View')),

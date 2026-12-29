@@ -126,5 +126,23 @@ export function bscStore(db){
       return get(row.id)
     })
   }
-  return {create,get,list,verify}
+  async function detect(id,cursor){
+    const row=raw(id)
+    if(!row||row.tx||row.senderKey)return {row:view(row)}
+    const safe=(await head(nodes[0]))-required+1
+    const from=Math.max(row.startBlock+1,(cursor||0)-16)
+    if(safe<from)return {row:view(row),cursor}
+    const to=Math.min(safe,from+499)
+    const logs=await rpc(nodes[0],'eth_getLogs',{address:BSC_USDT,fromBlock:'0x'+from.toString(16),
+      toBlock:'0x'+to.toString(16),topics:[transfer,null,topic(row.recipient)]})
+    check(Array.isArray(logs),503,'Invalid log data')
+    for(const log of logs){
+      if(log.removed||!hashPattern.test(log.data)||BigInt(log.data)!==BigInt(row.units)||
+        !hashPattern.test(log.transactionHash)||db.prepare('SELECT 1 FROM bsc_invoices WHERE tx=?').get(log.transactionHash))continue
+      try{return {row:await verify(row,log.transactionHash)}}
+      catch(error){if(error.status!==409)throw error}
+    }
+    return {row:get(id),cursor:to}
+  }
+  return {detect,create,get,list,verify}
 }

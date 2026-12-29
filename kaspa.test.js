@@ -306,3 +306,16 @@ test('KAS product invoices with identical prices only accept their own sending w
   await assert.rejects(store.verify(store.get(first.id),tx),{status:422})
   assert.equal((await store.verify(store.get(second.id),tx)).status,'confirming')
 })
+
+test('KAS detection finds the exact payment without a submitted TX ID',async t=>{
+  const {store,pay,chain}=setup(t)
+  const invoice=await store.createOrder('cart',String(KAS),'cart',address,()=>{})
+  pay('b',KAS+1)
+  chain.tip+=10
+  assert.equal((await store.detect(invoice.id)).status,'pending')
+  const expected=pay('a',KAS)
+  chain.tip+=1300
+  const confirmed=await store.detect(invoice.id)
+  assert.equal(confirmed.status,'paid')
+  assert.equal(confirmed.tx,expected.transaction_id)
+})

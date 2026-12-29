@@ -30,6 +30,10 @@ button:disabled{opacity:.6}
 .legal-links{justify-content:center}
 @media(max-width:520px){header strong{font-size:17px;gap:6px!important}header img{width:28px}header button{padding:8px 12px}header>.flex{gap:6px}#mode{text-align:center}h1{font-size:28px;margin-top:20px}footer{padding:16px 0}}
 @media print{button,.actions,footer,#instructions,#notice{display:none!important}}
+#invoice-qr{text-align:center}
+#invoice-qr button,#manual{color:#175c4d;font-size:14px;background:#e7f5f1;border:0;border-radius:30px;padding:9px 16px}
+#invoice-qr figure{margin:10px auto!important}
+@media(max-width:600px){h1{margin:14px 0 0;font-size:22px}#detail{margin:10px 0}header>.flex{height:56px}}
 </style>
 <header><div class="wrap flex"><strong class="flex"><img width="38" style="border-radius:12px" alt="" src="/assets/logo.png">DRACK Pay</strong><span id="mode"></span><button id="language">EN</button></div></header>
 <main class="wrap">
@@ -47,7 +51,8 @@ button:disabled{opacity:.6}
 <p id="instructions"></p>
 <div class="actions"><button id="register" class="primary" hidden></button><button id="pay" class="primary" hidden></button></div>
 <p id="progress" role="status"></p>
-<button hidden type="button" id="printReceipt"></button>
+<a id="again" hidden></a> <button hidden type="button" id="printReceipt"></button>
+<button id="manual" type="button" hidden></button>
 <form id="verify"><label><span id="hashLabel"></span><input aria-label="Tx hash" placeholder="0x… Tx hash" required pattern="0x[a-fA-F0-9]{64}"></label><button id="verifyButton"></button></form>
 </article>
 <p role="status" id="msg"></p><footer><a id="demo" href="/demo"></a><div class="legal-links" style="display:flex;gap:8px 16px;flex-wrap:wrap;font-size:13px"><a href="https://drackpay.online/terms" data-en="Terms">Syarat dan Ketentuan</a><a href="https://drackpay.online/privacy" data-en="Privacy">Privasi</a><a href="https://drackpay.online/refunds" data-en="Risks and refunds">Risiko dan Pengembalian Dana</a></div></footer>

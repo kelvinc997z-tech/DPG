@@ -1,3 +1,4 @@
+import {paymentMonitor} from './monitor.js'
 import {commerce} from './commerce.js'
 import {swapPilot,swapRoute} from './swap.js'
 import {qrisRoute,qrisSandbox} from './qris.js'
@@ -85,6 +86,7 @@ export class Gateway extends DurableObject{
     this.swap=swapPilot(db,env,check,json,this.limit.bind(this))
     this.qris=qrisSandbox(db,env,check,json,this.limit.bind(this))
     this.kas=kaspaStore(db,[],this.accounts.owner)
+    this.monitor=paymentMonitor(db,this.kas,this.bsc)
     this.biz=commerce(db,check,this.admin,(m,id)=>{
       check(typeof id==='string',400,'Invalid invoice')
       const r=this.kas.view(this.kas.get(id))||this.bsc.get(id)
@@ -132,10 +134,11 @@ export class Gateway extends DurableObject{
       check(post&&req.headers.get('Origin')===origin,403,'Invalid origin')
       if(data.action==='checkout')this.limit('product-checkout:'+peer,12)
       return json(await this.biz.checkout(data,accounts,()=>this.limit('request-product:'+peer,6,600000),
-        async(m,{ref,units,token},recipient,sender,guard,attach)=>{
+        async(m,{ref,units,token},recipient,guard,attach)=>{
           const row=token==='KAS'
-            ?await kas.createOrder(m+':'+ref,units,ref,recipient,guard,attach,sender)
-            :await bsc.create(m,ref,units,ref,recipient,guard,attach,sender)
+            ?await kas.createOrder(m+':'+ref,units,ref,recipient,guard,attach)
+            :await bsc.create(m,ref,units,ref,recipient,guard,attach)
+          this.monitor.track(row)
           this.biz.emit(m,row)
           return row
         }))
@@ -261,6 +264,8 @@ export class Gateway extends DurableObject{
     const owner=row&&accounts.owner(row.recipient)
     check(owner&&(customer||owner===id),404,'Invoice not found')
     check(post===!!match[2],405,'Method not allowed')
+    const automatic=this.monitor?.active(row.id)
+    if(automatic&&!row.paidAt)this.monitor.touch(row.id)
     if(post){
       this.limit(row.id,6)
       if(row.shared||row.chain==='0x38')check(data.orderRef===row.orderRef,409,'Order reference mismatch')
@@ -269,24 +274,27 @@ export class Gateway extends DurableObject{
       check(row.merchant===owner,404,'Invoice not found')
       const result=post?await bsc.verify(row,data.hash):row
       if(post)this.biz.emit(owner,result)
-      return json({...publicBsc(result),shop:accounts.name(owner)})
+      return json({...publicBsc(result),automatic,shop:accounts.name(owner)})
     }
     kas.watch(row.id)
     const result=post?await kas.verify(row,data.hash):kas.view(row)
     if(post)this.biz.emit(owner,result)
-    return json({...result,shop:accounts.name(owner)})
+    return json({...result,automatic,shop:accounts.name(owner)})
   }
   async alarm(){
     try{
       await this.biz.flush()
-      await this.kas.sweep(5,r=>this.biz.emit(this.accounts.owner(r.recipient),r))
+      const notify=r=>this.biz.emit(this.accounts.owner(r.recipient),r)
+      await this.kas.sweep(5,notify).catch(()=>{})
+      await this.monitor.sweep(notify)
     }
     finally{await this.plan()}
   }
   // Sets the next round, or none while there is nothing to check or deliver. A round every
   // 20 seconds around the clock would spend the free plan's daily allowance on idle checks.
   async plan(){
-    const soon=Date.now()+20000,delivery=this.biz.next()
+    const soon=Date.now()+20000,due=[this.biz.next(),this.monitor?.next()].filter(v=>v!=null)
+    const delivery=due.length?Math.min(...due):null
     const at=this.kas.waiting()?soon:delivery===null?null:Math.max(delivery,soon)
     if(at===null)return
     const set=await this.ctx.storage.getAlarm()

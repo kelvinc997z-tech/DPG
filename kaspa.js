@@ -265,7 +265,20 @@ export function kaspaStore(db,addresses,owner=()=>null){
       catch{retry.set(row.id,now+60000)}
     }
   }
-  return {create,createOrder,verify,view,get,byRequest,watch,sweep,waiting,
+  async function detect(id){
+    const row=get(id)
+    if(!row?.shared||row.senderKey||row.paidAt||row.tx)return view(row)
+    const tip=await score()
+    const {txs}=await history(row.recipient,row.created)
+    const candidates=incoming(txs,row.recipient).filter(({tx,amount})=>
+      tx.is_accepted===true&&tx.accepting_block_blue_score>row.startScore&&amount===BigInt(row.units)&&
+      !db.prepare('SELECT 1 FROM kas_payments WHERE tx=?').get(tx.transaction_id))
+    // A listing is a hint only. Verify the precise transaction through the normal claim path.
+    if(candidates.length===1&&tip>=candidates[0].tx.accepting_block_blue_score)
+      return verify(row,candidates[0].tx.transaction_id)
+    return view(get(id))
+  }
+  return {detect,create,createOrder,verify,view,get,byRequest,watch,sweep,waiting,
     list:(limit=100,pool=addresses)=>db.prepare(`SELECT * FROM ${invoices}
       WHERE recipient IN (SELECT value FROM json_each(?)) ORDER BY created DESC LIMIT ?`)
       .all(JSON.stringify(pool),limit).map(view)}

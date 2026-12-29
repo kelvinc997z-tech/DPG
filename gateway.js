@@ -322,11 +322,36 @@ function show(r){
    $('instructions').textContent=t('Gunakan dompet Kaspa Mainnet. Kirim tepat '+amount(r)+' satu kali ke alamat di atas. Bayar biaya jaringan terpisah. Pembayaran terdeteksi otomatis. Jika belum muncul setelah beberapa menit, tempel ID transaksi 64 digit heksadesimal tanpa 0x.','Use a Kaspa Mainnet wallet. Send exactly '+amount(r)+' once to the address above. Pay network fees separately. The payment is detected automatically. If it does not show after a few minutes, paste the 64-digit hexadecimal transaction ID without 0x.')
  }
  linkTo(r)
+ if(kas&&r.automatic&&r.status==='pending')$('instructions').textContent=t('Kirim nominal persis. Pembayaran diperiksa otomatis.','Send the exact amount. Payment is checked automatically.')
+ if(paid){
+   const source=sessionStorage.getItem('source:'+r.id)
+   if(/^product:[a-f0-9]{48}$/.test(source)){
+     sessionStorage.removeItem(source)
+     $('again').hidden=false
+     $('again').href='/product#'+source.slice(8)
+     $('again').textContent=t('Pesan lagi','Order again')
+   }
+   sessionStorage.removeItem('source:'+r.id)
+ }
  const qrBox=$('invoice-qr')
  if(!repeat||r.status!=='pending'){
    qrBox.replaceChildren()
-   const qr=typeof invoiceQR==='function' && invoiceQR(r,checkout?location.origin:checkoutOrigin,en)
-   if(qr)qrBox.append(qr)
+   if(r.automatic&&checkout&&r.status==='pending'){
+     const mode=document.createElement('button')
+     mode.type='button'
+     let alternate=false
+     function draw(){
+       const qr=kas&&!alternate?invoiceQR(r,location.origin,en):walletQR(r,en,bsc&&alternate)
+       mode.textContent=kas?(alternate?'DRACK Wallet':t('Dompet Kaspa lain','Other Kaspa wallets')):
+         (alternate?t('QR dengan nominal','QR with amount'):t('QR alamat saja','Address QR'))
+       if(qr)qrBox.replaceChildren(qr,mode)
+     }
+     mode.onclick=()=>{alternate=!alternate;draw()}
+     draw()
+   }else{
+     const qr=typeof invoiceQR==='function' && invoiceQR(r,checkout?location.origin:checkoutOrigin,en)
+     if(qr)qrBox.append(qr)
+   }
  }
  $('register').hidden=!(pending&&sepolia&&!checkout&&r.registerData)
  $('register').textContent=t('Daftarkan di Sepolia','Register on Sepolia')
@@ -350,10 +375,13 @@ function show(r){
  $('printReceipt').hidden=!paid
  $('printReceipt').textContent=t('Cetak bukti pembayaran','Print receipt')
  $('printReceipt').onclick=()=>window.print()
- $('verify').hidden=paid||(kas&&r.status==='confirming')
+ $('manual').hidden=!r.automatic||paid||r.status!=='pending'
+ $('manual').textContent=t('Sudah bayar? Periksa TX ID','Already paid? Check TX ID')
+ $('manual').onclick=()=>{$('verify').hidden=false;$('manual').hidden=true;$('verify').elements[0].focus()}
+ $('verify').hidden=!!r.automatic||paid||(kas&&r.status==='confirming')
  $('hashLabel').textContent=kas?'Kaspa Tx ID':t('Hash transaksi','Transaction hash')
  $('verifyButton').textContent=t('Verifikasi transaksi','Verify transaction')
- if(!repeat)box.scrollIntoView({block:'nearest'})
+ if(!repeat&&!checkout)box.scrollIntoView({block:'nearest'})
  if(kas)poll(r)
  if(paid){$('msg').textContent='';localStorage.removeItem(r.id);return}
  const input=$('verify').elements[0]
@@ -364,6 +392,7 @@ function show(r){
  if(bsc){
    $('instructions').textContent=input.value?t('Sudah mengirim USDT? Jangan kirim ulang. Verifikasi hash transaksi di bawah.','If you sent USDT, do not send it again. Verify the hash below.'):
      t('Kirim tepat '+amount(r)+' dari dompet pribadi dalam satu transfer. Siapkan BNB untuk biaya jaringan. Tempel hash transaksi setelah mengirim.','Send exactly '+amount(r)+' in one transfer from a personal wallet. Keep BNB for gas. Paste the hash after sending.')
+   if(r.automatic)$('instructions').textContent=t('Kirim USDT lewat BNB Smart Chain. Pembayaran diperiksa otomatis.','Send USDT on BNB Smart Chain. Payment is checked automatically.')
    if(input.value)$('copyRecipient').hidden=$('copyAmount').hidden=true
    input.oninput=()=>{$('progress').textContent='';clearTimeout(timer);poll(r)}
    $('verify').onsubmit=action(()=>verifyBsc(r,input.value.toLowerCase()))

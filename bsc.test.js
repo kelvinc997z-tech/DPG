@@ -20,7 +20,7 @@ async function fixture(t,sender=null){
     const base={transactionHash:hash,blockHash,blockNumber:'0x65',transactionIndex:'0x0'}
     const log={...base,topics:[event,topic(from),topic(address)],address:BSC_USDT,data:encode(units),removed:false}
     const result={
-      eth_chainId:'0x38',eth_blockNumber:'0x'+chain.height.toString(16),
+      eth_getLogs:[log],eth_chainId:'0x38',eth_blockNumber:'0x'+chain.height.toString(16),
       eth_getTransactionReceipt:{...base,status:'0x1',from,to:BSC_USDT,logs:[log]},
       eth_getBlockByNumber:{hash:blockHash,number:'0x65',transactions:[tx],timestamp:'0x'+Math.floor(Date.now()/1000).toString(16)}
     }
@@ -95,4 +95,14 @@ test('BEP-20 product invoice requires the sender recorded at checkout',async t=>
   const {store,row}=await fixture(t,'0x'+'e'.repeat(40))
   await assert.rejects(store.verify(row,tx),/Wrong sending wallet/)
   assert.equal(store.get(row.id).status,'pending')
+})
+
+test('Automatic USDT discovery checks both RPC receipts before settlement',async t=>{
+  const {store,row,chain}=await fixture(t)
+  chain.change=r=>{r.eth_getTransactionReceipt.status='0x0'}
+  assert.equal((await store.detect(row.id)).row.status,'pending')
+  chain.change=()=>{}
+  const match=await store.detect(row.id)
+  assert.equal(match.row.status,'paid')
+  assert.equal(match.row.tx,tx)
 })

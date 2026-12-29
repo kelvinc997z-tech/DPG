@@ -155,14 +155,13 @@ test('Direct checkout isolates concurrent buyers. Schedule updates commit with t
   const route=(kind,d)=>biz.route('merchant',kind,d)
   const product=route('products',{name:'Bag',token:'USDT',units:'230'}).id
   sql.exec('CREATE TABLE kas_orders(recipient TEXT,orderRef TEXT); CREATE TABLE wallets(recipient TEXT,owner TEXT)')
-  const account={name:()=> 'Store',addresses:()=>['0x'+'a'.repeat(40)]}
-  const request=(action,user='b',wallet=user)=>biz.checkout({action,product,key:user.repeat(64),sender:'0x'+wallet.repeat(40),units:'1'},account,()=>{},
-    (m,o,address,sender,guard,attach)=>bsc.create(m,o.ref,o.units,o.ref,address,guard,attach,sender))
+  const account={name:()=> 'Store',addresses:()=>['0x'+'e'.repeat(40),'0x'+'a'.repeat(40)]}
+  const request=(action,user='b')=>biz.checkout({action,product,key:user.repeat(64),units:'1'},account,()=>{},
+    (m,o,address,guard,attach)=>bsc.create(m,o.ref,o.units,o.ref,address,guard,attach))
   await assert.rejects(request('preview'),{status:404})
   assert.throws(()=>biz.route('other','orders',{id:product,published:true}),{status:400})
   route('orders',{id:product,published:true})
   assert.equal((await request('preview')).units,'230')
-  await assert.rejects(request('checkout','a'),{status:400})
   await assert.rejects(request('status'),{status:404})
   t.mock.method(globalThis,'fetch',async(url,opts)=>Response.json({jsonrpc:'2.0',id:1,result:JSON.parse(opts.body).method==='eth_chainId'?'0x38':'0x99'}))
   const [a,b,retry]=await Promise.all([request('checkout'),request('checkout','c'),request('checkout')])
@@ -170,7 +169,10 @@ test('Direct checkout isolates concurrent buyers. Schedule updates commit with t
   assert.notEqual(a.invoice,b.invoice)
   assert.equal(bsc.get(a.invoice).units,'230')
   assert.equal(bsc.get(a.invoice).senderKey,undefined)
-  await assert.rejects(request('checkout','d','b'),{status:409})
+  assert.equal(bsc.get(a.invoice).recipient,account.addresses()[1])
+  assert.equal(bsc.get(b.invoice).recipient,account.addresses()[0])
+  assert.equal(bsc.get(b.invoice).units,'230')
+  assert.equal((await request('checkout','d')).state,'busy')
   assert.equal(route('orders').length,2)
   assert.deepEqual(biz.route('other','orders'),[])
   route('orders',{id:product,published:false})

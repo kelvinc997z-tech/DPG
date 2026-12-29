@@ -32,24 +32,28 @@ export function catalog(db,check){
     }
     check(product?.published&&d.action==='checkout',404,'Not found')
     const m=item.merchant
-    const recipient=()=>accounts.addresses(m).findLast(a=>a.startsWith(product.token==='KAS'?'kaspa:':'0x'))
-    const expected=recipient()
-    check(expected,409,'Wallet unavailable')
-    const sender=typeof d.sender==='string'?d.sender.trim():''
-    check((product.token==='KAS'?validKaspa(sender):validBscAddress(sender))&&sender.toLowerCase()!==expected.toLowerCase(),400,'Invalid sending wallet')
-    limit()
     const {name,units,token}=product
+    const kas=token==='KAS'
+    const eligible=address=>kas?validKaspa(address):validBscAddress(address)
+    // Never route money to a client-supplied address. Newest registered wallet first.
+    const pool=accounts.addresses(m).filter(eligible).reverse()
+    check(pool.length,409,'Wallet unavailable')
+    const available=address=>kas
+      ?!get('SELECT 1 FROM kas_invoices WHERE recipient=? AND paidAt IS NULL',address)&&
+       !get('SELECT 1 FROM kas_orders WHERE recipient=? AND units=? AND paidAt IS NULL',address,units)
+      :!get('SELECT 1 FROM bsc_invoices WHERE recipient=? AND units=? AND paidAt IS NULL',address,units)
     const ref=prior?.ref||'DPG-'+proof.slice(0,24)
     const order={ref,name,units,token,shop:accounts.name(m),created:prior?.created||now}
-    const guard=()=>{
+    const guard=expected=>()=>{
       const live=listing(d.product)
-      check(live?.data===item.data&&live.merchant===m&&expected===recipient(),409,'Product changed')
+      check(live?.data===item.data&&live.merchant===m&&accounts.addresses(m).includes(expected),409,'Product changed')
+      check(available(expected),409,'Wallet occupied')
       check(!get('SELECT 1 FROM bsc_invoices WHERE merchant=? AND orderRef=?',m,ref)&&
         !get('SELECT 1 FROM kas_orders WHERE recipient IN (SELECT recipient FROM wallets WHERE owner=?) AND orderRef=?',m,ref),409,'Duplicate reference')
     }
     // Do not leave a pending request if RPC or validation fails. Commit in the invoice transaction.
     const attach=r=>{
-      check(r.units===units&&r.token===token&&r.orderRef===ref&&r.senderBound,409,'Invoice mismatch')
+      check(r.units===units&&r.token===token&&r.orderRef===ref&&!r.senderBound,409,'Invoice mismatch')
       if(prior){
         check(get("SELECT 1 FROM product_orders WHERE proof=? AND state='pending'",proof),409,'Order changed')
         db.exec("UPDATE product_orders SET state='issued',invoice=? WHERE proof=?",r.id,proof)
@@ -58,8 +62,21 @@ export function catalog(db,check){
         db.exec("INSERT INTO product_orders VALUES(?,?,?,?,?,'issued',?,?)",ref,proof,d.product,m,now,r.id,JSON.stringify({name,units,token}))
       }
     }
-    const row=await issue(m,order,expected,sender.toLowerCase(),guard,attach)
-    return {...order,state:'issued',invoice:row.id}
+    let started=false
+    for(const expected of pool){
+      if(!available(expected))continue
+      if(!started){limit();started=true}
+      try{
+        const row=await issue(m,order,expected,guard(expected),attach)
+        return {...order,state:'issued',invoice:row.id}
+      }catch(error){
+        // Another request can win the address during the chain height lookup.
+        const saved=get("SELECT * FROM product_orders WHERE proof=? AND state='issued'",proof)
+        if(saved)return {...details(saved),shop:accounts.name(m)}
+        if(error.status!==409||available(expected))throw error
+      }
+    }
+    return {state:'busy',shop:accounts.name(m),name,units,token}
   }
   function manage(m,d){
     if(!d)return db.prepare("SELECT * FROM product_orders WHERE merchant=? AND created>? AND state='issued' ORDER BY created DESC LIMIT 150")

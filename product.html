@@ -13,21 +13,13 @@ header{display:flex;align-items:center;gap:10px;font-size:20px;font-weight:650;l
 article{border-radius:28px;border:1px solid #36403f;background:#1b2221;padding:clamp(20px,5vw,36px)}
 h1{font-size:clamp(24px,5vw,32px);font-weight:550;letter-spacing:-.04em;margin:4px 0 18px}
 p{margin:8px 0;color:#b7c9c5}
-#shop{color:#9de5d3}
-#amount{font-size:clamp(26px,5vw,38px);letter-spacing:-.035em;font-weight:550}
-#status{padding-block:18px 8px;border-top:1px solid #374340;margin-top:24px}
 button,a{display:block;background:#9be5d2;color:#0e2922;padding:13px 20px;font:600 15px Onest,sans-serif;border-radius:32px;border:0;cursor:pointer;width:100%;text-align:center;margin-top:12px;text-decoration:none}
 button:disabled{opacity:.55}
 #language,#again{background:transparent;color:white;border:1px solid #435853}
 #language{margin:0 0 0 auto;width:auto;padding:9px 14px;font-size:13px}
 #ref{font:13px monospace}
 #error{color:#ffb09e}
-label{display:block;font-weight:550;margin:16px 0}
-input{display:block;width:100%;padding:14px;margin-top:6px;border-radius:13px;border:1px solid #47615a;background:#131817;color:white;font:16px Onest,sans-serif}
-input:focus{outline:2px solid #9be5d2}
 </style>
 <script src="/product.js" defer></script></head>
 <body><main><header><img alt="" width="36" height="36" src="/assets/logo.png">DRACK Pay<button id="language">EN</button></header>
-<article><p id="shop"></p><h1></h1><div id="amount"></div><p id="network"></p><p id="status" role="status">…</p><p id="ref"></p><p id="error" role="alert"></p>
-<a id="checkout" hidden></a><form hidden><label><span id="label"></span><input required id="sender" maxlength="72" spellcheck="false" autocapitalize="none" autocomplete="off"></label><button id="request"></button></form><button id="again" hidden></button>
-</article></main></body></html>
+<article><p id="status" role="status">…</p><button id="retry" hidden></button></article></main></body></html>
