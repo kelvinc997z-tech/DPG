@@ -99,3 +99,15 @@ nav a{padding:8px 12px;font-size:14px;text-decoration:none}nav a:hover{text-deco
 #applications form>*{max-width:100%;min-width:0;margin:0}
 #applications form input{flex:1 1 260px}
 #applications form button{background:var(--mint);color:#102620}
+
+#kas-checks{list-style:none;display:grid;gap:10px;padding:0;grid-template-columns:repeat(auto-fit,minmax(min(100%,215px),1fr))}
+#kas-checks li{border-radius:16px;border:1px solid var(--line);padding:16px;min-width:0}
+#kas-checks span{display:block;margin-top:6px;font-size:13px;color:#ffcd86;overflow-wrap:anywhere}
+#kas-checks .ready span{color:var(--mint)}
+#kas-orders article p{overflow-wrap:anywhere}
+#kas-buy form:not([hidden]),#kas-orders article{border:1px solid var(--line);background:#1c2221;padding:clamp(16px,3vw,24px);border-radius:20px;margin:16px 0;display:grid;gap:12px}
+#kas-buy form button,#kas-orders .link{justify-self:start}
+#kas-buy input{min-width:0;width:100%}
+#kas-buy h3,#kas-orders h2{margin:0}
+#kas-code-status{margin:14px 0}
+#kas-code{margin-top:10px;color:var(--mint)}
