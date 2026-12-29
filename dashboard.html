@@ -117,7 +117,10 @@
         <option value="7" data-en="Last 7 days">7 hari terakhir</option>
         <option value="30" data-en="Last 30 days">30 hari terakhir</option>
         <option value="90" data-en="Last 90 days">90 hari terakhir</option>
+        <option value="custom" data-en="Custom dates">Pilih tanggal</option>
       </select></label>
+      <label hidden id="fromLabel"><span data-en="From">Dari</span><input type="date" name="from" required disabled></label>
+      <label hidden id="toLabel"><span data-en="Through">Sampai</span><input type="date" name="to" required disabled></label>
       <label id="statusFilter"><span>Status</span><select name="status">
         <option value="" data-en="All statuses">Semua status</option>
         <option value="pending" data-en="Awaiting payment">Belum dibayar</option>
@@ -130,6 +133,8 @@
       <label class="grow"><span data-en="Search">Cari</span><input type="search" name="q" maxlength="120" autocomplete="off" spellcheck="false" placeholder="Pesanan, tagihan, transaksi, alamat" data-en-placeholder="Order, invoice, transaction, address"></label>
       <button type="button" id="export" data-en="Export CSV">Ekspor CSV</button>
     </form>
+    <p id="rangeError" role="alert" hidden></p>
+    <div id="paymentTotals" hidden></div>
     <p id="count" class="lede" role="status"></p>
     <div class="panel" id="results" aria-busy="true"></div>
     <button type="button" id="more" hidden data-en="Show more">Tampilkan lagi</button>

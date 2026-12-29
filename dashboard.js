@@ -358,6 +358,7 @@ function paymentTable(rows){
 function query(extra={}){
   const params=new URLSearchParams()
   for(const [key,value] of [...new FormData($('filters')),...Object.entries(extra)])if(value)params.set(key,value)
+  if(params.get('days')==='custom')params.delete('days')
   params.set('zone',zone)
   return '/api/report/'+view()+'?'+params
 }
@@ -384,6 +385,7 @@ let turn=0
 const view=()=>all('nav a[data-view]').some(a=>a.hash===location.hash)?location.hash.slice(1):'overview'
 async function load(){
   const mine=++turn,name=view(),box=name==='overview'?$('overview'):$('results')
+  if(['payments','invoices'].includes(name)&&!validRange())return
   box.setAttribute('aria-busy','true')
   try{
     if(name==='swap'){
@@ -393,7 +395,7 @@ async function load(){
     }
     const [report,list]=await Promise.all([
       call('/api/report?'+new URLSearchParams({days:$('period').value,zone})),
-      ['payments','invoices'].includes(name)&&call(query({limit:String(Math.min(1000,Math.max(50,shown.length)))}))])
+      ['payments','invoices'].includes(name)&&call(query({totals:name==='payments'?'1':'',limit:String(Math.min(1000,Math.max(50,shown.length)))}))])
     if(mine!==turn)return
     figures=report
     loaded=true
@@ -405,7 +407,14 @@ async function load(){
       $('workspace').replaceChildren(...nodes)
       if(name==='settings')$('workspace').prepend($('receiving'))
     }
-    if(list){shown=list.items;next=list.next;renderInvoices(list.total)}
+    if(list){
+      shown=list.items;next=list.next;renderInvoices(list.total)
+      const totals=$('paymentTotals')
+      totals.hidden=name!=='payments'||!list.totals?.length
+      totals.replaceChildren(...(list.totals||[]).map(g=>el('div',{},
+        el('small',{},t('Diterima','Received')+' · '+network(g.chain)),
+        el('strong',{},amount(g.units,g.token)))))
+    }
     problem()
     $('updated').textContent=t('Diperbarui ','Updated ')+clock(Date.now())
   }catch(error){if(mine===turn)problem(error)}
@@ -446,6 +455,7 @@ function show(){
   $('results').replaceChildren()
   delete $('results').dataset.key
   $('count').textContent=''
+  $('rangeError').hidden=$('paymentTotals').hidden=true
   $('more').hidden=true
   $('export').disabled=true
   clearTimeout(typing)
@@ -458,9 +468,29 @@ $('period').onchange=load
 $('assetView').onchange=()=>renderOverview(figures)
 $('refresh').onclick=$('retry').onclick=run(load)
 let typing
+function validRange(){
+  const {days,from,to}=$('filters').elements
+  const valid=days.value!=='custom'||(from.value&&to.value&&from.value<=to.value&&from.validity.valid&&to.validity.valid)
+  $('rangeError').hidden=!!valid
+  if(!valid)$('rangeError').textContent=t('Pilih tanggal awal dan akhir secara berurutan.','Choose a valid start and end date.')
+  return valid
+}
 $('filters').onsubmit=event=>event.preventDefault()
 $('filters').oninput=event=>{
+  const {days,from,to}=$('filters').elements
+  const custom=days.value==='custom'
+  $('fromLabel').hidden=$('toLabel').hidden=from.disabled=to.disabled=!custom
+  if(custom&&event.target===days&&!from.value&&!to.value){
+    to.value=new Date().toLocaleDateString('en-CA',{timeZone:zone,year:'numeric',month:'2-digit',day:'2-digit'})
+    from.value=to.value.slice(0,8)+'01'
+  }
+  ++turn
   shown=[]
+  $('results').replaceChildren()
+  delete $('results').dataset.key
+  $('results').setAttribute('aria-busy','false')
+  $('count').textContent=''
+  $('paymentTotals').hidden=$('more').hidden=$('export').disabled=true
   clearTimeout(typing)
   typing=setTimeout(load,event.target.name==='q'?250:0)
 }
@@ -472,7 +502,10 @@ $('more').onclick=run(async()=>{
   renderInvoices(list.total)
 })
 $('export').onclick=run(async()=>{
+  if(!validRange())return
   const rows=[],kind=view(),url=query({limit:'1000'})
+  const range=new URLSearchParams(url.split('?')[1])
+  const stamp=range.has('from')?range.get('from')+'_'+range.get('to'):new Date().toLocaleDateString('en-CA')
   let before=''
   do{
     const list=await call(url+(before?'&before='+encodeURIComponent(before):''))
@@ -488,7 +521,7 @@ $('export').onclick=run(async()=>{
     ...rows.map(row=>[new Date(row.created).toISOString(),row.id,row.orderRef,row.token,row.chain,isReal(row.token)?'real':'test',row.status,
       plain(row.units,row.token),plain(received(row),row.token),plain(row.missing??(row.status==='pending'?row.units:'0'),row.token),plain(row.excess??'0',row.token),
       row.paidAt?new Date(row.paidAt).toISOString():'',(row.payments?.map(p=>p.tx)||[row.tx]).filter(Boolean).join(' ')])]
-  const link=el('a',{download:'drack-pay-'+kind+'-'+new Date().toLocaleDateString('en-CA')+'.csv',
+  const link=el('a',{download:'drack-pay-'+kind+'-'+stamp+'.csv',
     href:URL.createObjectURL(new Blob([lines.map(line=>line.join(',')).join('\r\n')+'\r\n'],{type:'text/csv'}))})
   link.click()
   setTimeout(()=>URL.revokeObjectURL(link.href),1000)

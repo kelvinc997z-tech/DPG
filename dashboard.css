@@ -496,3 +496,12 @@ main.wrap,footer.wrap,.environment .wrap{width:calc(100% - clamp(40px,6vw,110px)
 .merchant-swap .swap-amount img{border-radius:50%}
 .merchant-swap p:empty,.merchant-swap .swap-offers:empty{display:none}
 .merchant-swap button{white-space:normal}
+
+#paymentTotals:not([hidden]){display:flex;flex-wrap:wrap;gap:16px 40px;margin-top:24px;padding:20px 0;border-block:1px solid var(--line)}
+#paymentTotals div{min-width:0;overflow-wrap:anywhere}
+#paymentTotals small{color:var(--soft)}
+#paymentTotals strong{display:block;font-size:22px;font-weight:550;margin-top:5px;font-variant-numeric:tabular-nums}
+#rangeError{color:var(--amber)}
+#filters input[type=date]{min-width:0;width:100%;min-height:42px}
+#filters label[hidden]{display:none}
+@media(max-width:680px){#filters label{min-width:0}#paymentTotals strong{font-size:19px}}
