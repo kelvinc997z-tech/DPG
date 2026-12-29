@@ -224,3 +224,16 @@ Setelah konfigurasi dipasang, buka checkout pilot dan ambil kuotasi asli pada no
 Di **Admin → Merchant**, pemilik dapat memilih **Bekukan** atau **Aktifkan kembali** dan memasukkan alasan internal. Riwayat pembekuan menampilkan 100 perubahan terakhir. Pembekuan mengakhiri sesi merchant dan staf toko. Login, penggunaan kunci API, pembuatan tagihan, dan penerimaan pembayaran baru melalui DRACK Pay dihentikan. Setelah aktivasi kembali, login ulang diperlukan dan kunci API yang belum dicabut dapat dipakai lagi.
 
 Checkout yang sudah dibuka menyembunyikan QR saat menerima pembaruan status. Verifikasi TX ID, pemantauan blockchain, bukti transaksi lunas, dan riwayat admin tetap tersedia. DRACK Pay tidak memegang kunci dompet merchant. Pembekuan tidak memblokir transfer langsung di blockchain atau membatalkan transaksi.
+
+## Pemeriksaan Cloudflare untuk drackpay.online
+
+Jalankan `node tools/cloudflare.js --public-only` untuk memeriksa respons enam URL tanpa login, OTP, atau transaksi. API admin harus mengembalikan 401. Pemeriksaan ini tidak menguji pembayaran atau efektivitas mitigasi serangan.
+
+Untuk laporan zona, sediakan `CLOUDFLARE_API_TOKEN` melalui pengelola rahasia dengan izin baca Zone, Zone WAF dan HTTP DDoS Managed Ruleset khusus drackpay.online. Jalankan `node tools/cloudflare.js`. Semua permintaan hanya membaca data. Token hanya dikirim ke api.cloudflare.com.
+
+- `null` berarti pemeriksaan gagal. HTTP 404 berarti endpoint tidak ditemukan. Keduanya belum membuktikan status proteksi.
+- Di fase managed, periksa aturan execute dengan enabled aktif. Akhiran ID 376e9aee dan dfb893ba masing-masing menandai Cloudflare Managed Ruleset dan Free Managed Ruleset. Periksa cakupan, pengecualian dan aturan skip di dasbor sebelum mengubah konfigurasi.
+- Proteksi HTTP DDoS berlaku otomatis. Fase ddos_l7 menunjukkan penyesuaian di zona. Laporan tidak mencakup pengaturan tingkat akun.
+- Kode keluar nol menunjukkan pembacaan berhasil. Evaluasi isi aturan secara terpisah.
+
+Rujukan [WAF](https://developers.cloudflare.com/waf/managed-rules/) dan [HTTP DDoS](https://developers.cloudflare.com/ddos-protection/managed-rulesets/http/http-overrides/configure-api/).
