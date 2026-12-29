@@ -156,6 +156,14 @@ Kirim satu transfer langsung sesuai nominal, lalu masukkan TX ID melalui tautan 
 
 SQLite menyimpan tagihan KAS lama dalam kas_invoices, pesanan KAS baru dalam kas_orders, pembayaran KAS dalam kas_payments, serta tagihan dan pembayaran USDT dalam bsc_invoices. Riwayat ini hanya mencakup pembayaran yang dikaitkan ke tagihan. Transfer lain di dompet tidak diimpor.
 
+### Tindak lanjut merchant
+
+Di Ringkasan, **Perlu ditindaklanjuti** menghitung pesanan lunas yang menunggu kode, tagihan manual yang sudah jatuh tempo, tagihan otomatis tertunda, pengembalian dana yang masih terbuka, transfer jatuh tempo atau belum diverifikasi, serta pengajuan yang perlu diperbaiki. Angka ini berlaku untuk seluruh toko yang sedang dibuka, terlepas dari periode grafik. Pilih kartu untuk melihat daftar tersaring. **Tampilkan semua** kembali ke menu lengkap.
+
+Hanya sesi merchant email aktif yang dapat membuka `GET /api/business/attention`. Respons berisi jumlah per kategori tanpa informasi pelanggan atau isi produk. Membuka ringkasan tidak mengirim pembayaran, menandai tagihan lunas, atau mengirim email.
+
+Di Langganan, **Riwayat** menampilkan tagihan otomatis per jadwal, 20 periode per halaman, termasuk status pembayaran dan waktu pengiriman email terakhir. Pilih **Buka tagihan** untuk melihat rincian. Riwayat tetap tersedia saat jadwal diubah ke manual. Menghapus jadwal menghapus riwayat periode terkait.
+
 ### Tagihan berulang otomatis
 
 Di menu Langganan, jadwal dengan pengiriman otomatis menerbitkan tagihannya sendiri tiap periode (7, 30, 90, atau 365 hari) lalu mengirim tautan checkout ke email pelanggan. Pelanggan tetap menyetujui setiap transfer dari dompetnya. Jadwal lama tetap manual sampai merchant menekan **Jadikan otomatis**. Kodenya ada di edge/recurring.js.

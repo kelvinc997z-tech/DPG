@@ -2,18 +2,26 @@ import {randomUUID} from 'node:crypto'
 import {validKaspa} from '../kaspa.js'
 import {BSC_USDT,validBscAddress,bscPayoutProof} from '../bsc.js'
 
-// A merchant signs every transfer in their wallet. A reference records an intended
-// transfer, never a payment confirmation or an instruction to broadcast funds.
-export function payouts(db,check,shop,data,now=Date.now(),context){
+export function preparePayouts(db){
   db.exec(`CREATE TABLE IF NOT EXISTS payout_plans(
     shop TEXT NOT NULL,ref TEXT NOT NULL,id TEXT UNIQUE NOT NULL,details TEXT NOT NULL,
     due INTEGER NOT NULL,state TEXT NOT NULL,tx TEXT,PRIMARY KEY(shop,ref),UNIQUE(shop,tx))`)
+}
+
+// A merchant signs every transfer in their wallet. A reference records an intended
+// transfer, never a payment confirmation or an instruction to broadcast funds.
+export function payouts(db,check,shop,data,now=Date.now(),context){
+  preparePayouts(db)
   const sql=s=>db.prepare(s)
   if(data?.action==='verify')return verifyTransfer(sql,db,check,shop,data,context)
   const active=()=>sql("SELECT COUNT(*) n FROM payout_plans WHERE shop=? AND state='planned'").get(shop).n
-  if(!data){
-    const rows=sql(`SELECT * FROM payout_plans WHERE shop=? ORDER BY state='planned' DESC,
-      CASE WHEN state='planned' THEN due ELSE -due END,ref LIMIT 300`).all(shop)
+  if(!data||data.action==='attention'){
+    // Older recorded transfers still need verification even if newer plans fill the default list.
+    const rows=data
+      ?sql(`SELECT * FROM payout_plans WHERE shop=? AND ((state='planned' AND due<=?) OR state='recorded')
+        ORDER BY state='planned' DESC,due,ref LIMIT 300`).all(shop,now)
+      :sql(`SELECT * FROM payout_plans WHERE shop=? ORDER BY state='planned' DESC,
+        CASE WHEN state='planned' THEN due ELSE -due END,ref LIMIT 300`).all(shop)
     return rows.map(({id,ref,due,state,tx,details})=>({id,ref,due,state,tx,...JSON.parse(details)}))
   }
   const add=(ref,due,details)=>{

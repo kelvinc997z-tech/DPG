@@ -1,3 +1,5 @@
+import {preparePayouts} from './payouts.js'
+import {attention} from './attention.js'
 import {paymentMonitor} from './monitor.js'
 import {commerce} from './commerce.js'
 import {billing,billingRoute} from './recurring.js'
@@ -90,6 +92,7 @@ export class Gateway extends DurableObject{
     this.qris=qrisSandbox(db,env,check,json,this.limit.bind(this))
     this.admin=administration(db,env,this.mail,check,json,this.qris)
     this.kas=kaspaStore(db,[],this.accounts.owner)
+    preparePayouts(db)
     this.monitor=paymentMonitor(db,this.kas,this.bsc)
     const lookup=(m,id)=>{
       check(typeof id==='string',400,'Invalid invoice')
@@ -253,6 +256,10 @@ export class Gateway extends DurableObject{
       if(path.startsWith('/api/business/')){
         check(!req.headers.has('Authorization')&&emailAccount&&(!post||req.headers.get('Origin')===origin),403,'Access denied')
         const kind=path.slice('/api/business/'.length)
+      if(kind==='attention'){
+        check(req.method==='GET',405,'Method not allowed')
+        return json(attention(db,id))
+      }
       if(kind==='subscriptions')return json(await this.billing.route(id,data,merchantEmail))
       if(kind==='products')return json(await this.goods.route(id,data,merchantEmail))
       if(kind==='orders'&&data?.published===true&&typeof data.id==='string')

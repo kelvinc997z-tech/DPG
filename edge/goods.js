@@ -16,6 +16,7 @@ export function digital(db,check,{business,lookup,limit},clock=Date.now){
   db.exec(`CREATE TABLE IF NOT EXISTS goods_orders(invoice TEXT PRIMARY KEY,product TEXT NOT NULL,name TEXT NOT NULL,
     merchant TEXT NOT NULL,created INTEGER NOT NULL,content TEXT,delivered INTEGER,short INTEGER NOT NULL DEFAULT 0)`)
   db.exec('CREATE INDEX IF NOT EXISTS goods_open ON goods_orders(product,created) WHERE content IS NULL')
+  db.exec('CREATE INDEX IF NOT EXISTS goods_waiting ON goods_orders(merchant) WHERE short=1 AND content IS NULL')
   db.exec('CREATE INDEX IF NOT EXISTS goods_sold ON goods_orders(product,delivered) WHERE content IS NOT NULL')
 
   const item=(merchant,id)=>get('SELECT * FROM goods WHERE product=? AND merchant=?',id,merchant)

@@ -538,3 +538,15 @@ input:read-only:not([type=date]){background:var(--sunken)}
  .receipt-view::backdrop,#detail::backdrop{display:none!important}
 }
 .receipt-sheet dl>div:nth-last-child(-n+2) dd{font:13px/1.5 monospace;word-break:break-all}
+
+#attention{margin:20px 0 24px}
+#attention h2{font-size:16px}
+#attention-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(270px,100%),1fr));gap:10px;margin-top:12px}
+#attention-list a{display:flex;gap:12px;align-items:center;padding:14px 16px;min-height:68px;border-radius:16px;border:1px solid var(--line);background:var(--surface);color:var(--ink);text-decoration:none;font-size:14px;font-weight:550}
+#attention-list a:hover,#attention-list a:focus-visible{border-color:var(--rule);background:var(--sunken)}
+#attention-list strong{flex:none;border-radius:12px;padding:7px 10px;min-width:36px;text-align:center;background:var(--warn-bg);color:var(--warn);font-size:16px}
+#attention-list a span:last-child{margin-left:auto;color:var(--soft);font-size:20px}
+#toolbox .periods{display:grid;gap:8px;min-width:0}
+#toolbox .periods .entry{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;padding:14px 0;gap:10px;border-bottom:1px solid var(--line)}
+#toolbox .periods .entry div{flex:1 1 220px;overflow-wrap:anywhere}
+#toolbox .periods small{display:block;color:var(--soft);margin-top:5px}
