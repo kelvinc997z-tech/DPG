@@ -58,3 +58,42 @@ test('Merchant gateway exposes only its own plans and partner applications',asyn
   assert.ok(list.every(item=>item.status==='pending'))
   assert.deepEqual(await body(await other(services)),[])
 })
+
+test('Outgoing confirmation is shop scoped, replay safe, and rechecks a freeze after network I/O',async t=>{
+  const {world,body}=await import('./world.js')
+  const {shop,sql,gateway}=await world(t)
+  const address=new PublicKey('0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798').toAddress(0).toString()
+  const other=new PublicKey('02c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee5').toAddress(0).toString()
+  const first=shop('alpha','Shop A',address),second=shop('beta','Shop B',other)
+  const url='/api/business/payouts'
+  const plan={action:'plan',due:Date.now(),interval:0,items:['ref1','ref2'].map(ref=>({ref,recipient:other,units:'100',token:'KAS'}))}
+  await body(await first(url,plan))
+  const [a,b]=await body(await first(url))
+  const original='a'.repeat(64),tx='b'.repeat(64)
+  await body(await first(url,{action:'record',id:a.id,tx:original}))
+  await body(await first(url,{action:'record',id:b.id,tx:'c'.repeat(64)}))
+  const verify={action:'verify',id:a.id,original,tx}
+  let from=other,freeze=false
+  const proof=t.mock.method(gateway.kas,'payoutProof',async data=>{
+    assert.equal(data.recipient,other)
+    assert.equal(data.units,'100')
+    if(freeze)sql.exec("INSERT INTO merchant_freezes VALUES('alpha',1,'review')")
+    return {from,blockHash:'e'.repeat(64)}
+  })
+  assert.equal((await second(url,verify)).status,409)
+  assert.equal(proof.mock.callCount(),0)
+  assert.equal((await first(url,verify)).status,409)
+  assert.equal((await body(await first(url))).find(r=>r.id===a.id).tx,original)
+  from=address
+  await body(await first(url,verify))
+  const done=(await body(await first(url))).find(r=>r.id===a.id)
+  assert.equal(done.state,'verified')
+  assert.equal(done.proof.previous,original)
+  assert.equal(done.proof.from,from)
+  assert.equal((await first(url,verify)).status,409)
+  const otherRow={...verify,id:b.id,original:'c'.repeat(64)}
+  assert.equal((await first(url,otherRow)).status,409)
+  freeze=true
+  assert.equal((await first(url,{...otherRow,tx:'d'.repeat(64)})).status,423)
+  assert.equal(sql.prepare('SELECT state FROM payout_plans WHERE id=?').get(b.id).state,'recorded')
+})

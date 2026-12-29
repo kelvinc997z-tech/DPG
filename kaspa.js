@@ -285,7 +285,23 @@ export function kaspaStore(db,addresses,owner=()=>null){
       return verify(row,candidates[0].tx.transaction_id)
     return view(get(id))
   }
-  return {detect,create,createOrder,verify,view,get,byRequest,watch,sweep,waiting,
+  async function payoutProof({recipient,units,created},hash){
+    requireValue(typeof hash==='string'&&hex.test(hash)&&validKaspa(recipient),400,'Invalid TX ID')
+    const tx=await mainnet('/transactions/'+hash+'?resolve_previous_outpoints=light')
+    requireValue(tx?.transaction_id===hash&&tx.subnetwork_id===native&&tx.inputs?.length>0&&
+      tx.inputs.every(i=>!!i.previous_outpoint_address)&&Array.isArray(tx.outputs)&&
+      tx.outputs.every(o=>Number.isSafeInteger(o.amount)&&o.amount>0),409,'Payout mismatch')
+    const from=tx.inputs[0].previous_outpoint_address
+    requireValue(validKaspa(from)&&tx.inputs.every(i=>i.previous_outpoint_address===from)&&
+      incoming([tx],recipient)[0]?.amount===BigInt(units),409,'Payout mismatch')
+    const accepted=tx.accepting_block_blue_score
+    requireValue(tx.is_accepted===true&&typeof tx.accepting_block_hash==='string'&&hex.test(tx.accepting_block_hash)&&
+      Number.isSafeInteger(accepted)&&accepted>0,425,'Waiting for Kaspa confirmations')
+    requireValue(Number.isSafeInteger(tx.block_time)&&tx.block_time>=created,409,'Transfer predates schedule')
+    requireValue(await score()-accepted>=CONFIRMATIONS,425,'Waiting for Kaspa confirmations')
+    return {from,blockHash:tx.accepting_block_hash}
+  }
+  return {payoutProof,detect,create,createOrder,verify,view,get,byRequest,watch,sweep,waiting,
     list:(limit=100,pool=addresses)=>db.prepare(`SELECT * FROM ${invoices}
       WHERE recipient IN (SELECT value FROM json_each(?)) ORDER BY created DESC LIMIT ?`)
       .all(JSON.stringify(pool),limit).map(view)}

@@ -335,3 +335,22 @@ test('same price and wallet, signed references isolate automatic and manual KAS 
     assert.equal(result.status,'paid')
   }
 })
+
+test('Kaspa outgoing proof checks maturity, time, source inputs, destination and exact units',async t=>{
+  const {chain,pay,store}=setup(t)
+  const info={created:Date.now(),recipient:address,units:String(KAS)}
+  const tx=pay('a',KAS,{inputs:[{previous_outpoint_address:other}]})
+  const proof=(overrides={})=>store.payoutProof({...info,...overrides},tx.transaction_id)
+  await assert.rejects(proof(),{status:425})
+  chain.tip=tx.accepting_block_blue_score+CONFIRMATIONS
+  const expected={from:other,blockHash:tx.accepting_block_hash}
+  assert.deepEqual(await proof(),expected)
+  await assert.rejects(proof({created:tx.block_time+1}),{status:409})
+  await assert.rejects(proof({units:String(KAS+1)}),{status:409})
+  await assert.rejects(proof({recipient:other}),{status:409})
+  tx.inputs.push({previous_outpoint_address:address})
+  await assert.rejects(proof(),{status:409})
+  tx.inputs.pop()
+  tx.is_accepted=false
+  await assert.rejects(proof(),{status:425})
+})

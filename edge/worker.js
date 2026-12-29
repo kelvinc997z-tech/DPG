@@ -96,7 +96,9 @@ export class Gateway extends DurableObject{
       const r=this.kas.view(this.kas.get(id))||this.bsc.get(id)
       return r&&this.accounts.owner(r.recipient)===m?r:null
     }
-    this.biz=commerce(db,check,this.admin,lookup)
+    this.biz=commerce(db,check,this.admin,lookup,{
+      kas:this.kas,owner:this.accounts.owner,frozen:this.admin.frozen,limit:this.limit.bind(this)
+    })
     this.goods=digital(db,check,{business:this.biz.route,lookup,limit:this.limit.bind(this)})
     // Every place that learns of a payment tells the webhook, and from here the digital item too.
     const emit=this.biz.emit

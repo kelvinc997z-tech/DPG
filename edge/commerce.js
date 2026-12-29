@@ -4,8 +4,8 @@ import {randomBytes,createHash,createHmac} from 'node:crypto'
 const rand=()=>randomBytes(24).toString('hex')
 const digest=s=>createHash('sha256').update(s).digest('hex')
 const day=86400000
-const allowed=['customers','products','subscriptions','refunds','services']
-export function commerce(db,check,admin,lookup){
+const allowed=['customers','products','subscriptions','refunds']
+export function commerce(db,check,admin,lookup,payoutContext){
   const get=(sql,...p)=>db.prepare(sql).get(...p),all=(sql,...p)=>db.prepare(sql).all(...p)
   db.exec('CREATE TABLE IF NOT EXISTS business(id TEXT PRIMARY KEY,merchant TEXT,kind TEXT,created INTEGER,data TEXT)')
   db.exec('CREATE INDEX IF NOT EXISTS by_shop ON business(merchant,kind,created)')
@@ -64,7 +64,8 @@ export function commerce(db,check,admin,lookup){
     return {secret}
   }
   function route(m,kind,d,actor){
-    if(kind==='payouts')return payouts(db,check,m,d)
+    if(kind==='services')return admin.applications(m,d)
+    if(kind==='payouts')return payouts(db,check,m,d,Date.now(),payoutContext)
     const now=Date.now()
     if(kind==='orders')return store.manage(m,d)
     if(kind==='team')return admin.team(m,d,actor)
@@ -159,9 +160,6 @@ export function commerce(db,check,admin,lookup){
       const email=text(d.email,254).toLowerCase()
       check(/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)&&!rows(m,kind).some(c=>c.email===email),400,'Invalid or duplicate email')
       value={name:text(d.name),email}
-    }else if(kind==='services'){
-      check(['KYB','Card','Bank','Advance','CrossBorder','Automatic','Batch','FiatSell'].includes(d.service)&&/^[A-Z]{2}$/.test(d.country)&&!rows(m,kind).some(r=>r.service===d.service&&r.status!=='rejected'),409,'Check service and country')
-      value={name:text(d.name),country:d.country,service:d.service,status:'pending'}
     }else{
       let token=d.token
       if(kind==='refunds'){

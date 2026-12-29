@@ -93,3 +93,9 @@ dd{margin:3px 0 16px;overflow-wrap:anywhere;user-select:all}
 #statusDialog .toolbar{justify-content:flex-end;margin-bottom:0}
 #statusError{color:#ffb7a6}
 nav a{padding:8px 12px;font-size:14px;text-decoration:none}nav a:hover{text-decoration:underline}
+#applications details{margin-block:12px;color:var(--sub)}
+#applications summary{cursor:pointer}
+#applications form{display:flex;gap:10px;flex-wrap:wrap;margin-top:16px}
+#applications form>*{max-width:100%;min-width:0;margin:0}
+#applications form input{flex:1 1 260px}
+#applications form button{background:var(--mint);color:#102620}

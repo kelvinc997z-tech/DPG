@@ -105,9 +105,15 @@ const translations={
   'No open invoice':'Tidak ada tagihan yang belum dibayar.',
   'Remove subscription first':'Hapus jadwal langganan pelanggan ini terlebih dahulu.',
   'Invoice already linked':'Tagihan sudah terhubung ke pelanggan lain.',
+  'Payout mismatch':'Tujuan, nominal, atau data transaksi tidak sesuai dengan jadwal.',
+  'Transfer predates schedule':'Transfer terjadi sebelum jadwal berlaku.',
+  'Waiting for Kaspa confirmations':'Menunggu konfirmasi Kaspa. Cek lagi nanti tanpa mengirim ulang.',
+  'Unregistered sending wallet':'Dompet pengirim belum terdaftar di toko ini.',
   'Duplicate payout reference':'Referensi sudah dipakai.',
   'Duplicate payout TX ID':'TX ID sudah dicatat.',
   'Invalid payout batch':'Periksa referensi, nominal dan alamat dompet. Maksimal 200 jadwal aktif.',
+  'Application changed':'Pengajuan berubah. Muat ulang untuk melihat status terbaru.',
+  'Invalid application details':'Periksa data usaha dan catatan Anda.',
   'Check service and country':'Periksa kode negara dan pengajuan yang sudah ada.',
   'Invalid TX ID':'Periksa format TX ID.',
   'Key limit reached':'Hapus kunci lama sebelum membuat kunci baru.',
@@ -959,7 +965,24 @@ function payoutWorkspace(data,submit,list){
           }))
       }
       if(r.interval)details.push(note(t('Interval ','Interval ')+r.interval+t(' hari',' days')))
-      if(r.tx)details.push(el('code',{},r.tx),note(t('Dicatat oleh merchant. Belum diverifikasi di blockchain.','Recorded by merchant. Not verified on-chain.')))
+      if(r.tx){
+        const explorer=r.token==='KAS'?'https://explorer.kaspa.org/txs/':'https://bscscan.com/tx/'
+        details.push(external(explorer+r.tx,t('Lihat transaksi','View transaction')))
+        if(r.proof){
+          details.push(entry(t('Terverifikasi','Verified'),moment(r.proof.at)),entry('TX ID',r.tx),
+            entry(t('Dompet pengirim','Sending wallet'),r.proof.from),entry(t('Hash blok','Block hash'),r.proof.blockHash))
+          if(r.proof.previous)details.push(entry(t('TX ID sebelumnya','Previous TX ID'),r.proof.previous))
+        }else{
+          details.push(note(t('Belum terverifikasi. Gunakan TX ID transfer dari alamat toko yang terdaftar.','Unverified. Use a TX ID from a registered store wallet.')),
+            editor([field('TX ID','tx','text',{value:r.tx,spellcheck:'false',maxlength:66})],
+            t('Verifikasi di blockchain','Verify on-chain'),async d=>{
+              const tx=d.tx.trim()
+              if(tx.toLowerCase()!==r.tx&&!confirm(t('Ganti TX ID jika transaksi cocok?','Replace TX ID if the transaction matches?')))return
+              await submit({action:'verify',id:r.id,original:r.tx,tx})
+              $('toolbox').close()
+            }))
+        }
+      }
       if(r.state==='planned')details.push(action(t('Batalkan jadwal','Cancel schedule'),async()=>{
         if(confirm(t('Batalkan jadwal ini?','Cancel this schedule?'))){
           await submit({action:'cancel',id:r.id})
@@ -1017,6 +1040,7 @@ function payoutWorkspace(data,submit,list){
     addRecipient,el('a',{download:'drack-payouts.csv',href:'data:text/csv;charset=utf-8,ref%2Ctoken%2Camount%2Caddress%0A'},t('Unduh format CSV','Download CSV template')),plan),
     list(t('Siap dikirim','Due now'),due.map(row)),list(t('Terjadwal','Scheduled'),open.filter(r=>r.due>now).map(row)),
     list(t('TX ID tercatat','Recorded transfers'),data.filter(r=>r.state==='recorded').map(row)),
+    list(t('Terverifikasi di blockchain','Verified on-chain'),data.filter(r=>r.state==='verified').map(row)),
     list(t('Dibatalkan','Cancelled'),data.filter(r=>r.state==='cancelled').map(row))]
 }
 
@@ -1193,15 +1217,42 @@ async function workspace(kind,report){
     list(t('Staf toko','Store staff'),data.map(r=>entry(r.email,date(r.created),remove(r))))]
   if(kind==='services'){
     const names={KYB:t('Verifikasi bisnis','Business verification'),Card:t('Pembelian dengan kartu','Card purchases'),Bank:t('Pencairan bank','Bank payouts'),Advance:t('Dana talangan','Early payouts'),CrossBorder:t('Transfer lintas negara','Cross-border payouts'),Automatic:t('Transfer otomatis','Automatic payouts'),Batch:t('Pencairan massal','Batch payouts'),FiatSell:t('Penjualan ke fiat','Fiat off-ramp')}
-    const statuses={pending:t('Diajukan','Submitted'),review:t('Dalam tinjauan','In review'),waiting:t('Menunggu mitra','Awaiting partner'),rejected:t('Ditolak','Declined')}
+    const statuses={pending:t('Diajukan','Submitted'),review:t('Dalam tinjauan','In review'),waiting:t('Menunggu mitra','Awaiting partner'),
+      needs_info:t('Perlu perbaikan','Changes requested'),cancelled:t('Dibatalkan','Cancelled'),referral:t('Lanjut di situs mitra','Continue with partner'),rejected:t('Ditolak','Declined')}
+    const identity=r=>[field(t('Nama badan usaha','Legal business name'),'name','text',{value:r?.name}),
+      field(t('Kode negara','Country code'),'country','text',{value:r?.country,pattern:'[A-Za-z]{2}',maxlength:2,placeholder:'ID'})]
+    const available=Object.entries(names).filter(([service])=>!data.some(r=>r.service===service&&!['rejected','cancelled'].includes(r.status)))
+    const details=r=>{
+      const send=async body=>{
+        await submit({...body,id:r.id,revision:r.revision})
+        $('toolbox').close()
+      }
+      const pending=r.status==='needs_info'
+      const actions=[]
+      if(pending)actions.push(
+        note(t('Jelaskan perubahan tanpa mencantumkan kredensial, nomor identitas, atau data kartu.','Describe the changes without credentials, identity numbers or card details.')),
+        editor([...identity(r),field(t('Tanggapan','Response'),'note','text',{minlength:3,maxlength:240})],t('Kirim perbaikan','Resubmit'),
+          d=>send({...d,country:d.country.toUpperCase(),action:'resubmit'})))
+      if(r.status==='referral')actions.push(r.partner?
+        el('a',{href:r.partner.url,target:'_blank',rel:'noopener noreferrer'},t('Lanjut ke ','Continue to ')+r.partner.host+' ↗'):
+        note(t('Tautan mitra tidak tersedia.','Partner link unavailable.')))
+      if(!['cancelled','rejected'].includes(r.status))actions.push(action(t('Batalkan pengajuan','Cancel application'),async()=>{
+        if(confirm(t('Batalkan pengajuan ini di DRACK Pay?','Cancel this application in DRACK Pay?')))await send({action:'cancel'})
+      }))
+      popup(names[r.service],note(r.name+' · '+r.country),el('strong',{},statuses[r.status]),
+        ...[...r.history].reverse().map(h=>entry(statuses[h.status]+' · '+moment(h.at),[h.name,h.country,h.note].filter(Boolean).join(' · '))),
+        ...actions)
+    }
     const review=report.review
     return [box(t('Identitas dan risiko','Identity and risk'),
       entry(t('Email merchant','Merchant email'),t('Terverifikasi dengan OTP','Verified via OTP')),
       entry(t('Tagihan kurang atau lebih bayar','Underpaid or overpaid invoices'),String(review.count),el('a',{href:'#overview'},t('Tinjau','Review'))),
       ...review.items.map(r=>entry(r.orderRef||short(r.id),difference(r),action(t('Buka','Open'),()=>openInvoice(r.id))))),
-      box(t('Ajukan layanan','Request service'),note(t('Layanan menunggu mitra. Pengajuan belum mengaktifkan transaksi.','Partner pending. Applications do not enable transactions.')),
-      editor([choices(t('Layanan','Service'),'service',Object.entries(names)),field(t('Nama badan usaha','Legal business name'),'name'),field(t('Kode negara','Country code'),'country','text',{pattern:'[A-Za-z]{2}',maxlength:2,placeholder:'ID'})],t('Ajukan','Submit'),d=>submit({...d,country:d.country.toUpperCase()}))),
-      list(t('Pengajuan','Applications'),data.map(r=>entry(names[r.service],r.name+' · '+r.country+' · '+date(r.created),statuses[r.status])))]
+      box(t('Ajukan layanan','Request service'),note(t('Pengajuan ditinjau oleh DRACK Pay. Transaksi memerlukan persetujuan mitra.','DRACK Pay reviews applications. Transactions require partner approval.')),
+        available.length?editor([choices(t('Layanan','Service'),'service',available),...identity()],t('Ajukan','Submit'),d=>submit({...d,country:d.country.toUpperCase()})):
+          note(t('Semua layanan sudah diajukan.','All services requested.'))),
+      list(t('Pengajuan','Applications'),data.map(r=>entry(names[r.service],r.name+' · '+r.country+' · '+date(r.created),
+        el('strong',{},statuses[r.status]),action(r.status==='needs_info'?t('Perbaiki','Update'):t('Rincian','Details'),()=>details(r)))))]
   }
   if(kind==='refunds'){
     const statuses={pending:t('Diajukan','Requested'),approved:t('Disetujui','Approved'),rejected:t('Ditolak','Rejected'),recorded:t('TX ID tercatat, belum diverifikasi','TX ID recorded, unverified')}

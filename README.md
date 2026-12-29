@@ -257,3 +257,19 @@ Untuk laporan zona, sediakan `CLOUDFLARE_API_TOKEN` melalui pengelola rahasia de
 - Kode keluar nol menunjukkan pembacaan berhasil. Evaluasi isi aturan secara terpisah.
 
 Rujukan [WAF](https://developers.cloudflare.com/waf/managed-rules/) dan [HTTP DDoS](https://developers.cloudflare.com/ddos-protection/managed-rulesets/http/http-overrides/configure-api/).
+
+### Tinjauan layanan dan rujukan mitra
+
+Merchant masuk ke `/dashboard#services` untuk mengajukan layanan, melihat riwayat, memperbaiki data atas permintaan pemilik, atau membatalkan pengajuan. Hanya pemilik di `/admin` yang dapat memproses pengajuan. Catatan bisa dibaca kedua pihak. Jangan masukkan nomor identitas, data kartu, kredensial, atau dokumen rahasia. Pengajuan tidak mengaktifkan transaksi keuangan atau menetapkan hasil KYB.
+
+Jika sudah ada mitra resmi, isi variabel Worker `SERVICE_PARTNERS` dengan JSON berupa layanan, kode negara badan usaha, dan URL HTTPS publik untuk pendaftaran di situs mitra. Contoh struktur dengan domain contoh yang tidak aktif:
+
+```json
+{"Bank":{"ID":"https://partner.example/onboarding"}}
+```
+
+Nama layanan yang dikenali adalah `KYB`, `Card`, `Bank`, `Advance`, `CrossBorder`, `Automatic`, `Batch`, dan `FiatSell`. Hanya masukkan situs yang disetujui untuk layanan dan negara tersebut. Hindari parameter, fragmen, kredensial dan tautan yang berisi data pribadi. Setelah peninjauan, pemilik bisa merujuk pengajuan yang sesuai. DRACK Pay tidak meneruskan data ke mitra. Mengubah atau menghapus URL menonaktifkan tautan pada rujukan yang sudah ada. Pembatalan di DRACK Pay tidak membatalkan kegiatan di sistem mitra.
+
+### Transfer keluar
+
+Di `/dashboard#payouts`, catat TX ID setelah menyetujui transfer di dompet. Di Rincian, pilih Verifikasi di blockchain. Verifikasi memeriksa pengirim terdaftar, penerima, nominal, waktu, dan konfirmasi. KAS memerlukan semua input dari satu alamat toko dan kedalaman 1.200 blue score. USDT memerlukan transfer langsung Binance-Peg BSC-USD dengan 15 konfirmasi dan dua RPC yang sepakat. Status hanya berlaku untuk transfer keluar ini. Pencatatan TX ID membuat jadwal berikutnya bila berulang. Koreksi TX ID baru berlaku saat lolos verifikasi. DRACK Pay tidak menandatangani atau mengirim dana.

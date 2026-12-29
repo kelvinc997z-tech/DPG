@@ -28,7 +28,7 @@ function row(table,...cells){
   }))
 }
 let user,stores=[],challenge,tab,offset=0,sequence=0
-const errors={'Invalid or expired code':'Kode salah atau kedaluwarsa.','Invalid email':'Periksa alamat email.','Account conflict':'Daftar akun berubah atau email sudah terdaftar. Muat ulang daftar.','Access denied':'Akses ditolak.','Invalid scope':'Pilih toko untuk akun staf.','Email unavailable':'OTP belum dapat dikirim.'}
+const errors={'Application changed':'Status berubah. Muat ulang pengajuan.','Partner unavailable':'Mitra belum tersedia untuk layanan dan negara ini.','Invalid application details':'Isi catatan 3–240 karakter.','Merchant frozen':'Akun merchant dibekukan.','Invalid or expired code':'Kode salah atau kedaluwarsa.','Invalid email':'Periksa alamat email.','Account conflict':'Daftar akun berubah atau email sudah terdaftar. Muat ulang daftar.','Access denied':'Akses ditolak.','Invalid scope':'Pilih toko untuk akun staf.','Email unavailable':'OTP belum dapat dikirim.'}
 async function api(path,body){
   const response=await fetch('/api/admin/'+path,body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{})
   if(response.status===401){
@@ -262,15 +262,52 @@ async function openTab(name){
   }
   if(tab==='applications'){
     const list=await api('applications')
-    const labels={review:'Dalam tinjauan',waiting:'Menunggu mitra',rejected:'Ditolak',pending:'Diajukan'}
-    $('applications').replaceChildren(...list.map(({name,id,created,data})=>el('article',
-      el('h2',name+' · '+data.service),el('p',data.name+' · '+data.country+' · '+date(created)+' · '+labels[data.status]),
-      ...['review','waiting','rejected'].filter(k=>data.status!==k&&data.status!=='rejected').map(status=>button(labels[status],run(async()=>{
+    const labels={pending:'Diajukan',review:'Dalam tinjauan',waiting:'Menunggu mitra',needs_info:'Perlu perbaikan',cancelled:'Dibatalkan',rejected:'Ditolak',referral:'Dirujuk ke mitra'}
+    const names={KYB:'Verifikasi bisnis',Card:'Pembelian dengan kartu',Bank:'Pencairan bank',Advance:'Dana talangan',CrossBorder:'Transfer lintas negara',Automatic:'Transfer otomatis',Batch:'Pencairan massal',FiatSell:'Penjualan ke fiat'}
+    const render=({name,id,created,data,frozen,provider})=>{
+      const {status,revision}=data
+      const history=el('details',el('summary','Riwayat pengajuan'),...[...data.history].reverse().map(h=>
+        el('p',[date(h.at),labels[h.status],h.name,h.country,h.note].filter(Boolean).join(' · '))))
+      const panel=el('article',el('h2',name+' · '+names[data.service]),el('p',data.name+' · '+data.country+' · '+date(created)),
+        el('strong',labels[status]),history)
+      if(frozen){panel.append(el('p','Akun merchant dibekukan.'));return panel}
+      const steps={pending:['review','needs_info','waiting','rejected'],review:['needs_info','waiting','rejected'],waiting:['review','needs_info','rejected'],referral:['review']}[status]
+      if(!steps)return panel
+      if(provider&&['review','waiting'].includes(status))steps.unshift('referral')
+      const options={review:'Tinjau',waiting:'Tunggu mitra',needs_info:'Minta perbaikan',rejected:'Tolak',referral:'Rujuk ke '+provider}
+      const select=el('select')
+      select.setAttribute('aria-label','Tindakan untuk '+data.name)
+      for(const key of steps)select.add(new Option(options[key],key))
+      const note=el('input')
+      note.minLength=3
+      note.maxLength=240
+      note.setAttribute('aria-label','Catatan untuk merchant')
+      select.onchange=()=>{
+        note.required=['needs_info','rejected'].includes(select.value)
+        note.placeholder=note.required?'Alasan untuk merchant':'Catatan untuk merchant (opsional)'
+      }
+      select.onchange()
+      const form=el('form',select,note,el('button','Simpan'))
+      form.onsubmit=run(async()=>{
+        const status=select.value
         if(status==='rejected'&&!confirm('Tolak pengajuan ini?'))return
-        await api('applications',{id,status})
+        await api('applications',{id,revision,status,note:note.value.trim(),provider})
         await openTab('applications')
-      })))
-    )))
+      })
+      panel.append(form)
+      return panel
+    }
+    const filter=el('select')
+    filter.setAttribute('aria-label','Status pengajuan')
+    filter.add(new Option('Semua status',''))
+    for(const [key,label] of Object.entries(labels))filter.add(new Option(label,key))
+    const results=el('div')
+    filter.onchange=()=>{
+      const items=list.filter(r=>!filter.value||r.data.status===filter.value)
+      results.replaceChildren(...(items.length?items.map(render):[el('p','Tidak ada pengajuan dengan status ini.')]))
+    }
+    filter.onchange()
+    $('applications').replaceChildren(filter,results)
     if(!list.length)$('applications').textContent='Belum ada pengajuan.'
   }
   if(tab==='transactions')await transactions()

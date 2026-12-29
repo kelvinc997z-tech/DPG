@@ -119,3 +119,17 @@ test('BSC requires matching signed calldata even with identical Transfer logs',a
   await assert.rejects(store.verify(row,tx),{status:409})
   assert.equal((await store.detect(marked.id)).row.status,'paid')
 })
+
+test('USDT payout proof checks both RPCs, the schedule, transfer logs and confirmations',async t=>{
+  const {bscPayoutProof}=await import('./bsc.js')
+  const {chain}=await fixture(t)
+  const data={created:Date.now(),recipient:address,units}
+  assert.deepEqual(await bscPayoutProof(data,tx),{from,blockHash})
+  await assert.rejects(bscPayoutProof({...data,created:Date.now()+5000},tx),{status:409})
+  await assert.rejects(bscPayoutProof({...data,units:'1'},tx),{status:409})
+  chain.height=114
+  await assert.rejects(bscPayoutProof(data,tx),{status:425})
+  chain.height=115
+  chain.change=(_,log)=>{log.removed=true}
+  await assert.rejects(bscPayoutProof(data,tx),{status:409})
+})

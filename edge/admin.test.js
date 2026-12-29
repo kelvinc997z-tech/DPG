@@ -50,7 +50,7 @@ test('Admin OTP isolation, per-store reporting, permission checks and revocation
   const route=(kind,d)=>biz.route(a,kind,d,'store@example.com')
   const ticket=route('services',{name:'Shop',service:'KYB',country:'ID'})
   assert.equal((await read('applications'))[0].id,ticket.id)
-  await call('applications',{id:ticket.id,status:'waiting'})
+  await call('applications',{id:ticket.id,status:'waiting',revision:0})
   assert.equal(route('services')[0].status,'waiting')
   assert.deepEqual(biz.route(b,'services'),[])
   route('team',{email:'member@example.com'})
@@ -137,4 +137,47 @@ test('Admin OTP isolation, per-store reporting, permission checks and revocation
   cookie=root
   await call('logout',{})
   await assert.rejects(call('me'),{status:401})
+})
+
+test('Service reviews require the current revision, preserve scope and do not enable a financial product',async t=>{
+  const {world,body}=await import('./world.js')
+  const config={Bank:{ID:'https://partner.example/onboard'}}
+  const {shop,sql,gateway}=await world(t,{SERVICE_PARTNERS:config})
+  const one=shop('merchantA','Company A','kaspa:one'),two=shop('merchantB','Company B','kaspa:two')
+  const route='/api/business/services'
+  const merchant=async input=>body(await one(route,input))
+  const application={name:'Alpha',service:'Bank',country:'ID'}
+  const {id}=await merchant({...application,status:'approved',destination:'https://wrong.example'})
+  const review=(revision,status,extra={})=>gateway.admin.applications(null,{id,revision,status,...extra},'owner@example.com')
+  assert.equal((await merchant())[0].status,'pending')
+  assert.equal((await one(route,application)).status,409)
+  assert.equal((await two(route,{id,revision:0,action:'cancel'})).status,404)
+  assert.throws(()=>review(0,'approved'),{status:409})
+  assert.throws(()=>review(0,'needs_info'),{status:400})
+  review(0,'needs_info',{note:'Check business name'})
+  assert.throws(()=>review(0,'review'),{status:409})
+  await merchant({action:'resubmit',id,revision:1,name:'Alpha Ltd',service:'KYB',country:'ID',note:'Legal name corrected'})
+  const [updated]=await merchant()
+  assert.equal(updated.service,'Bank')
+  assert.equal(updated.name,'Alpha Ltd')
+  assert.equal(updated.history[1].note,'Check business name')
+  assert.equal(updated.revision,2)
+  review(2,'waiting')
+  for(const url of ['http://partner.example','https://unsafe@partner.example','javascript:void(1)','https://partner.example/?token=abc']){
+    config.Bank.ID=url
+    assert.throws(()=>review(3,'referral',{provider:'partner.example'}),{status:409})
+  }
+  config.Bank.ID='https://partner.example/onboard'
+  review(3,'referral',{provider:'partner.example'})
+  assert.equal((await merchant())[0].partner.url,config.Bank.ID)
+  delete config.Bank.ID
+  assert.equal((await merchant())[0].partner,undefined)
+  assert.equal((await one(route,{id,action:'cancel',revision:1})).status,409)
+  await merchant({id,action:'cancel',revision:4})
+  assert.throws(()=>review(5,'review'),{status:409})
+  assert.equal(sql.prepare('SELECT count(*) n FROM admin_events WHERE target=?').get(id).n,3)
+  const {id:next}=await merchant(application)
+  assert.notEqual(next,id)
+  sql.exec("INSERT INTO merchant_freezes VALUES('merchantA',123,'review')")
+  assert.throws(()=>gateway.admin.applications(null,{id:next,status:'review',revision:0},'owner@example.com'),{status:423})
 })

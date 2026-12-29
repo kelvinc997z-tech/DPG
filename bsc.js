@@ -66,6 +66,18 @@ async function proof(node,row,tx){
   return {blockHash:canonical.hash,from:r.from.toLowerCase()}
 }
 
+// The same two independent RPC nodes must agree for both money in and money out.
+async function confirmed(row,tx){
+  const [a,b]=await Promise.all(nodes.map(node=>proof(node,row,tx)))
+  check(a.blockHash===b.blockHash&&a.from===b.from,503,'BNB Smart Chain nodes disagree')
+  return a
+}
+
+export async function bscPayoutProof({recipient,units,created},tx){
+  check(typeof tx==='string'&&hashPattern.test(tx)&&validBscAddress(recipient),400,'Invalid TX ID')
+  return confirmed({recipient:recipient.toLowerCase(),units,created,startBlock:0},tx.toLowerCase())
+}
+
 export function bscStore(db){
   db.exec(`CREATE TABLE IF NOT EXISTS bsc_invoices(
     id TEXT PRIMARY KEY, merchant TEXT NOT NULL, requestId TEXT NOT NULL, recipient TEXT NOT NULL,
@@ -120,9 +132,8 @@ export function bscStore(db){
       return view(current)
     }
     if(row.tx)return settled(row)
-    const [a,b]=await Promise.all(nodes.map(node=>proof(node,row,tx)))
+    const a=await confirmed(row,tx)
     check(!row.senderKey||row.senderKey.startsWith("tag:")||fingerprint(a.from)===row.senderKey,409,'Wrong sending wallet')
-    check(a.blockHash===b.blockHash&&a.from===b.from,503,'BNB Smart Chain nodes disagree')
     return atomic(db,()=>{
       const current=raw(row.id)
       if(current.tx)return settled(current)

@@ -1,3 +1,4 @@
+import {applications} from './services.js'
 import {createHash,randomBytes} from 'node:crypto'
 
 const hash=value=>createHash('sha256').update(value).digest('hex')
@@ -104,13 +105,8 @@ export function administration(db,env,mail,check,json,qris){
     }
     if(path==='applications'){
       check(user.role==='owner',403,'Access denied')
-      if(!post)return json(all("SELECT b.id,b.created,b.data,m.name FROM business b JOIN merchants m ON b.merchant=m.id WHERE kind='services' ORDER BY b.created DESC").map(r=>({...r,data:JSON.parse(r.data)})))
-      check(['review','rejected','waiting'].includes(data.status),400,'Invalid status')
-      const entry=get("SELECT * FROM business WHERE id=? AND kind='services'",data.id)
-      check(entry&&JSON.parse(entry.data).status!=='rejected',409,'Request closed')
-      run('UPDATE business SET data=? WHERE id=?',JSON.stringify({...JSON.parse(entry.data),status:data.status}),data.id)
-      run('INSERT INTO admin_events VALUES(?,?,?,?,?)',user.email,data.id,data.status,entry.merchant,Date.now())
-      return json({ok:true})
+      if(post)limit('applications:'+peer,30)
+      return json(handler.applications(null,post?data:null,user.email))
     }
     if(path==='pilot'){
       check(user.role==='owner',403,'Access denied')
@@ -183,6 +179,7 @@ export function administration(db,env,mail,check,json,qris){
 
   handler.isOwner=email=>hash(normalize(email))===owner
   handler.frozen=frozen
+  handler.applications=applications(db,check,env,frozen)
   handler.team=(merchant,data,actor)=>{
     if(!data)return all('SELECT email,created FROM admin_access WHERE merchant=?',merchant)
     const email=normalize(data.email),remove=data.action==='remove'

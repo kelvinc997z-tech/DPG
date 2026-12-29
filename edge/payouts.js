@@ -1,14 +1,15 @@
 import {randomUUID} from 'node:crypto'
 import {validKaspa} from '../kaspa.js'
-import {BSC_USDT,validBscAddress} from '../bsc.js'
+import {BSC_USDT,validBscAddress,bscPayoutProof} from '../bsc.js'
 
 // A merchant signs every transfer in their wallet. A reference records an intended
 // transfer, never a payment confirmation or an instruction to broadcast funds.
-export function payouts(db,check,shop,data,now=Date.now()){
+export function payouts(db,check,shop,data,now=Date.now(),context){
   db.exec(`CREATE TABLE IF NOT EXISTS payout_plans(
     shop TEXT NOT NULL,ref TEXT NOT NULL,id TEXT UNIQUE NOT NULL,details TEXT NOT NULL,
     due INTEGER NOT NULL,state TEXT NOT NULL,tx TEXT,PRIMARY KEY(shop,ref),UNIQUE(shop,tx))`)
   const sql=s=>db.prepare(s)
+  if(data?.action==='verify')return verifyTransfer(sql,db,check,shop,data,context)
   const active=()=>sql("SELECT COUNT(*) n FROM payout_plans WHERE shop=? AND state='planned'").get(shop).n
   if(!data){
     const rows=sql(`SELECT * FROM payout_plans WHERE shop=? ORDER BY state='planned' DESC,
@@ -30,7 +31,7 @@ export function payouts(db,check,shop,data,now=Date.now()){
         check(typeof ref==='string'&&/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,39}$/.test(ref)&&typeof recipient==='string'&&
           (kas?validKaspa(recipient):token==='USDT'&&validBscAddress(recipient))&&
           typeof units==='string'&&(kas?/^[1-9]\d{0,11}$/:/^[1-9]\d{0,23}$/).test(units),400,'Invalid payout batch')
-        add(ref,due,{token,units,recipient,interval,base:ref,chain:kas?'kaspa-mainnet':'0x38',contract:kas?null:BSC_USDT})
+        add(ref,due,{created:now,token,units,recipient,interval,base:ref,chain:kas?'kaspa-mainnet':'0x38',contract:kas?null:BSC_USDT})
       }
       return {planned:items.length}
     }
@@ -44,10 +45,41 @@ export function payouts(db,check,shop,data,now=Date.now()){
       check(!sql('SELECT 1 FROM payout_plans WHERE shop=? AND tx=?').get(shop,tx),409,'Duplicate payout TX ID')
       if(details.interval){
         const next=row.due+details.interval*86400000
-        add(details.base+'~'+next,next,details)
+        add(details.base+'~'+next,next,{...details,created:now})
       }
     }else check(data.action==='cancel',400,'Invalid action')
     sql('UPDATE payout_plans SET tx=?,state=? WHERE shop=? AND id=?').run(tx,tx?'recorded':'cancelled',shop,row.id)
+    return {ok:true}
+  })
+}
+
+// A recorded TX ID is a merchant note. Only a matching final transfer from a
+// registered wallet can be marked verified. No invoice or payment state changes.
+async function verifyTransfer(sql,db,check,shop,data,context){
+  check(context&&typeof data.id==='string'&&typeof data.tx==='string',400,'Invalid TX ID')
+  context.limit('proof:'+shop,6)
+  const get=()=>sql('SELECT * FROM payout_plans WHERE shop=? AND id=?').get(shop,data.id)
+  const row=get()
+  check(row&&row.state==='recorded'&&data.original===row.tx,409,'Schedule changed')
+  const details=JSON.parse(row.details),tx=data.tx.toLowerCase()
+  check(!details.proof,409,'Schedule changed')
+  const info={...details,created:Math.max(row.due,details.created||0)}
+  let evidence
+  try{
+    evidence=details.token==='KAS'?await context.kas.payoutProof(info,tx):await bscPayoutProof(info,tx)
+  }catch(error){
+    if(error.status===409)check(false,409,error.message.startsWith('Transfer predates')?'Transfer predates schedule':'Payout mismatch')
+    throw error
+  }
+  return db.transactionSync(()=>{
+    const current=get()
+    check(!context.frozen(shop),423,'Merchant frozen')
+    check(current?.state==='recorded'&&current.tx===row.tx&&current.details===row.details,409,'Schedule changed')
+    check(context.owner(evidence.from)===shop,409,'Unregistered sending wallet')
+    check(!sql('SELECT 1 FROM payout_plans WHERE shop=? AND tx=? AND id<>?').get(shop,tx,row.id),409,'Duplicate payout TX ID')
+    details.proof={...evidence,at:Date.now(),...(tx!==row.tx&&{previous:row.tx})}
+    sql("UPDATE payout_plans SET details=?,tx=?,state='verified' WHERE shop=? AND id=?")
+      .run(JSON.stringify(details),tx,shop,row.id)
     return {ok:true}
   })
 }
