@@ -485,3 +485,11 @@ main.wrap,footer.wrap,.environment .wrap{width:calc(100% - clamp(40px,6vw,110px)
  #detail::backdrop{background:white}
 }
 #menu{align-self:center}
+
+#unmatchedList .entry:first-child{border-top:0;padding-top:0}
+#unmatched details .entry{margin-top:14px}
+#toolbox label.tick{display:flex;align-items:center;gap:10px;font-size:14px}
+#toolbox label.tick input{width:auto}
+#toolbox .mono{font-size:12px;overflow-wrap:anywhere}
+#unmatched .lede{margin-bottom:14px}
+@media(max-width:560px){#unmatchedList .entry>div:first-child{flex-basis:100%}}

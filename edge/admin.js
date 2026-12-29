@@ -17,7 +17,7 @@ const history=`WITH invoices AS (
   FROM kas_payments p JOIN invoices i ON i.id=p.invoice JOIN wallets w ON w.recipient=i.recipient
   WHERE p.confirmedAt IS NOT NULL OR p.score IS NOT NULL
   UNION ALL
-  SELECT merchant,id,orderRef,recipient,'USDT',tx,units,paidAt,'confirmed' FROM bsc_invoices WHERE paidAt IS NOT NULL
+  SELECT i.merchant,i.id,i.orderRef,i.recipient,'USDT',p.tx,p.amount,p.seen,'confirmed' FROM bsc_payments p JOIN bsc_invoices i ON i.id=p.invoice
 )`
 export function administration(db,env,mail,check,json){
   const get=(sql,...args)=>db.prepare(sql).get(...args)

@@ -11,6 +11,7 @@ import {merchants} from '../merchants.js'
 import {bscStore,validBscAddress} from '../bsc.js'
 import {kaspaStore} from '../kaspa.js'
 import {merchantReport} from '../report.js'
+import {transferStore,transferDesk} from '../match.js'
 import files from './files.js'
 
 const shop='merchant.drackpay.online',pay='pay.drackpay.online'
@@ -80,15 +81,23 @@ export class Gateway extends DurableObject{
     this.accounts=merchants(db,[],check,secret)
     this.mail=emailAuth(db,secret,env)
     this.admin=administration(db,env,this.mail,check,json)
-    this.bsc=bscStore(db)
+    const transfers=transferStore(db)
+    this.bsc=bscStore(db,transfers)
     this.swap=swapPilot(db,env,check,json,this.limit.bind(this))
     this.qris=qrisSandbox(db,env,check,json,this.limit.bind(this))
-    this.kas=kaspaStore(db,[],this.accounts.owner)
+    this.kas=kaspaStore(db,[],this.accounts.owner,transfers)
     this.biz=commerce(db,check,this.admin,(m,id)=>{
       check(typeof id==='string',400,'Invalid invoice')
       const r=this.kas.view(this.kas.get(id))||this.bsc.get(id)
       return r&&this.accounts.owner(r.recipient)===m?r:null
     })
+    this.desk=transferDesk({transfers,stores:{KAS:this.kas,USDT:this.bsc},addresses:this.accounts.addresses,notify:r=>this.changed(r)})
+  }
+  // Tells the shop's webhook and returns the order as its owner may see it.
+  changed(row){
+    const r=row.token==='KAS'?row:publicBsc(row)
+    this.biz.emit(this.accounts.owner(row.recipient),r)
+    return r
   }
   limit(id,max,ttl=60000){
     const now=Date.now()
@@ -187,6 +196,10 @@ export class Gateway extends DurableObject{
         check(!req.headers.has('Authorization')&&emailAccount&&(!post||req.headers.get('Origin')===origin),403,'Access denied')
         return json(await this.biz.route(id,path.slice('/api/business/'.length),data,merchantEmail))
       }
+      if(path==='/api/transfers'){
+        check(!req.headers.has('Authorization')&&emailAccount&&(!post||req.headers.get('Origin')===origin),403,'Access denied')
+        return json(post?this.desk.act(id,data):this.desk.open(id))
+      }
       if(path==='/qris'&&!post){
         check(this.qris.allowed(merchantEmail),404,'QRIS Sandbox is not enabled for this account')
         return asset('qris-merchant.html')
@@ -204,7 +217,10 @@ export class Gateway extends DurableObject{
       if(!post&&path==='/api/methods')return json({emailAccount,qrisSandbox:this.qris?.allowed(merchantEmail)??false,shop:accounts.name(id),kaspa:true,stable:false,checkout:'https://'+pay,
         bsc:emailAccount,bscAddress:emailAccount?wallets.findLast(a=>a.startsWith('0x'))||null:null,
         nextAddress:emailAccount?(pool.at(-1)||null):pool.find(a=>!db.prepare('SELECT 1 FROM kas_invoices WHERE recipient=?').get(a))||null})
-      if(!post&&/^\/api\/report(?:\/|$)/.test(path))return json(merchantReport({db,kas,kaspa:pool,merchant:true,bscRows})(path+search))
+      if(!post&&/^\/api\/report(?:\/|$)/.test(path)){
+        const report=merchantReport({db,kas,kaspa:pool,merchant:true,bscRows})(path+search)
+        return json(path==='/api/report'&&emailAccount?{...report,unmatched:this.desk.count(id)}:report)
+      }
       if(path==='/api/invoices'){
         if(!post){
           const rows=pool.length?kas.list(100,pool):[]
@@ -251,29 +267,30 @@ export class Gateway extends DurableObject{
     }
     if(row.chain==='0x38'){
       check(row.merchant===owner,404,'Invoice not found')
-      const result=post?await bsc.verify(row,data.hash):row
+      bsc.watch(row)
+      const result=post?await bsc.verify(row,data.hash,r=>this.changed(r)):row
       if(post)this.biz.emit(owner,result)
       return json({...publicBsc(result),shop:accounts.name(owner)})
     }
-    kas.watch(row.id)
-    const result=post?await kas.verify(row,data.hash):kas.view(row)
+    kas.watch(row)
+    const result=post?await kas.verify(row,data.hash,r=>this.changed(r)):kas.view(row)
     if(post)this.biz.emit(owner,result)
     return json({...result,shop:accounts.name(owner)})
   }
   async alarm(){
-    try{
-      await this.biz.flush()
-      await this.kas.sweep(5,r=>this.biz.emit(this.accounts.owner(r.recipient),r))
-    }
+    // One network being down leaves the other, and the deliveries, running.
+    const work=[()=>this.biz.flush(),()=>this.kas.sweep(5,r=>this.changed(r)),()=>this.bsc.sweep(r=>this.changed(r))]
+    try{for(const step of work)await step().catch(()=>{})}
     finally{await this.plan()}
   }
   // Sets the next round, or none while there is nothing to check or deliver. A round every
   // 20 seconds around the clock would spend the free plan's daily allowance on idle checks.
   async plan(){
-    const soon=Date.now()+20000,delivery=this.biz.next()
-    const at=this.kas.waiting()?soon:delivery===null?null:Math.max(delivery,soon)
-    if(at===null)return
     const set=await this.ctx.storage.getAlarm()
+    if(set&&set<=Date.now()+21000)return
+    const due=[this.biz.next(),this.kas.next(),this.bsc.next()].filter(at=>at!==null)
+    if(!due.length)return
+    const at=Math.max(Math.min(...due),Date.now()+20000)
     if(!set||set>at+1000)await this.ctx.storage.setAlarm(at)
   }
 }

@@ -31,6 +31,9 @@ test('Worker protects per-merchant BSC invoices, reports and sessions',async t=>
     const row=api.bsc.get(id)
     return row?.merchant===m?row:null
   })
+  const {transferStore,transferDesk}=await import('../match.js')
+  const transfers=transferStore(sql)
+  api.desk=transferDesk({transfers,stores:{KAS:api.kas,USDT:api.bsc},addresses:api.accounts.addresses,notify:r=>api.changed(r)})
   api.mail={emailFor:id=>id+'@example.org'}
   sql.exec('CREATE TABLE sessions(id TEXT PRIMARY KEY, merchant TEXT, expires INTEGER); CREATE TABLE limits(id TEXT PRIMARY KEY,hits INTEGER,expires INTEGER)')
   const addr='0x'+'a'.repeat(40),other='0x'+'b'.repeat(40)
@@ -112,8 +115,23 @@ test('Worker protects per-merchant BSC invoices, reports and sessions',async t=>
   await biz('customers',{id:client.id,action:'revoke'})
   assert.equal((await request('/api/portal',{token},{},pay)).status,404)
   assert.equal((await biz('refunds',{invoice:invoice.id,name:'return',units:'5'})).status,409)
-  sql.prepare("UPDATE bsc_invoices SET tx='abc',paidAt=10 WHERE id=?").run(invoice.id)
-  const refund=await (await biz('refunds',{invoice:invoice.id,name:'return',units:invoice.units})).json()
+  assert.equal(invoice.price,'1200000000000000000')
+  // A customer rounds the amount. The merchant finds the transfer in the list and settles it.
+  const stray={recipient:addr,tx:'0x'+'e'.repeat(64)}
+  transfers.add({...stray,token:'USDT',amount:invoice.price,block:200,blockHash:'0x1',at:Date.now()})
+  assert.equal((await (await request('/api/report')).json()).unmatched,1)
+  const desk=await (await request('/api/transfers')).json()
+  assert.equal(desk.items[0].amount,invoice.price)
+  assert.deepEqual(desk.orders.map(o=>o.orderRef).sort(),['order-1','order-2'])
+  assert.equal((await request('/api/transfers',null,auth(writer))).status,403)
+  assert.equal((await request('/api/transfers',null,{},pay)).status,404)
+  assert.equal((await request('/api/transfers',{...stray,recipient:other,action:'assign',invoice:invoice.id})).status,404)
+  const settled=await (await request('/api/transfers',{...stray,action:'assign',invoice:invoice.id,accept:true})).json()
+  assert.equal(settled.status,'paid')
+  assert.equal(settled.merchant,undefined)
+  assert.equal((await request('/api/transfers',{...stray,action:'assign',invoice:invoice.id})).status,409)
+  assert.deepEqual((await (await request('/api/transfers')).json()).items,[])
+  const refund=await (await biz('refunds',{invoice:invoice.id,name:'return',units:invoice.price})).json()
   assert.ok(refund.id)
   assert.equal((await biz('refunds',{invoice:invoice.id,name:'return',units:'1'})).status,409)
   assert.equal((await biz('refunds',{action:'approve',id:refund.id})).status,200)
@@ -122,7 +140,7 @@ test('Worker protects per-merchant BSC invoices, reports and sessions',async t=>
   const requests=[]
   t.mock.method(globalThis,'fetch',async(url,opts)=>{requests.push(opts);return new Response(null,{status:503})})
   await api.biz.flush()
-  assert.equal(requests.length,2)
+  assert.equal(requests.length,3)
   for(const {headers,body,redirect} of requests){
     assert.equal(redirect,'manual')
     assert.equal(headers['Drack-Signature'],createHmac('sha256',secret).update(headers['Drack-Timestamp']+'.'+body).digest('hex'))

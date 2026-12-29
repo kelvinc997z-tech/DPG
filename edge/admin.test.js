@@ -28,6 +28,7 @@ test('Admin OTP isolation, per-store reporting, permission checks and revocation
   sql.exec(`INSERT INTO kas_invoices(id,requestId,recipient,units,created,startScore,orderRef) VALUES('i','r','kaspa:test','200',1,1,'K1');
     INSERT INTO kas_payments(invoice,tx,amount,score,seen,confirmedAt) VALUES('i','abc','100',1,3,4),('i','def','100',2,5,null),('i','dropped','50',null,6,null)`)
   sql.prepare('INSERT INTO bsc_invoices(id,merchant,requestId,recipient,units,created,startBlock,orderRef,tx,paidAt) VALUES(?,?,?,?,?,?,?,?,?,?)').run('j',b,'s','0x'+'b'.repeat(40),'12345678901234567890',2,1,'U1','ghi',8)
+  sql.exec("INSERT INTO bsc_payments VALUES('j','ghi','12345678901234567890',null,8)")
   let cookie=''
   const call=(path,data)=>admin(new Request('https://merchant.drackpay.online/api/admin/'+path,{method:data?'POST':'GET',headers:{cookie}}),data,()=>{},'local')
   const read=async path=>(await call(path)).json()

@@ -220,7 +220,7 @@ test('Old invoices are read less often, but late payments are still found',async
   await sweep()
   assert.equal(chain.calls,calls,'not read again after 20 seconds')
   pay('a',KAS)
-  store.watch(row.id)
+  store.watch(store.get(row.id))
   await sweep()
   assert.equal(read(row).status,'confirming','an open checkout brings it back to every 20 seconds')
   chain.tip+=1300
@@ -272,24 +272,4 @@ test('An older database keeps its paid invoice and resumes a confirming one',asy
   await sweep()
   assert.equal(read({id:'0x2'}).status,'confirming')
   assert.equal(read({id:'0x2'}).payments[0].confirmations,100)
-})
-
-test('Store wallet requires an exact TX ID per order and can be reused after settlement',async t=>{
-  const {chain,store,pay,read,sweep}=setup(t)
-  const create=(ref,value)=>store.createOrder(ref,String(value),ref,address,()=>{})
-  const first=await create('A',KAS),second=await create('B',2*KAS)
-  await assert.rejects(create('C',KAS),/still open/)
-  const tx=pay('a',KAS).transaction_id
-  await sweep()
-  assert.equal(read(first).status,'pending')
-  await assert.rejects(store.verify(store.get(second.id),tx),/does not match/)
-  assert.equal((await store.verify(store.get(first.id),tx)).status,'confirming')
-  chain.tip+=1300
-  await sweep()
-  assert.equal(read(first).status,'paid')
-  const third=await create('C',KAS)
-  await assert.rejects(store.verify(store.get(third.id),tx),/does not match/)
-  assert.equal(read(third).status,'pending')
-  assert.equal(store.list().length,3)
-  assert.equal(read(second).received,'0')
 })

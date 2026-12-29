@@ -13,12 +13,12 @@ async function fixture(t){
   const db=new DatabaseSync(':memory:')
   t.after(()=>db.close())
   const store=bscStore(db)
-  const chain={height:100,change:()=>{}}
+  const chain={height:100,units,change:()=>{}}
   t.mock.method(globalThis,'fetch',async (url,options)=>{
     const {method,params}=JSON.parse(options.body)
     const hash= method==='eth_getTransactionReceipt'?params[0]:tx
     const base={transactionHash:hash,blockHash,blockNumber:'0x65',transactionIndex:'0x0'}
-    const log={...base,topics:[event,topic(from),topic(address)],address:BSC_USDT,data:encode(units),removed:false}
+    const log={...base,topics:[event,topic(from),topic(address)],address:BSC_USDT,data:encode(chain.units),removed:false}
     const result={
       eth_chainId:'0x38',eth_blockNumber:'0x'+chain.height.toString(16),
       eth_getTransactionReceipt:{...base,status:'0x1',from,to:BSC_USDT,logs:[log]},
@@ -28,6 +28,7 @@ async function fixture(t){
     return Response.json({id:1,jsonrpc:'2.0',result:result[method]})
   })
   const row=await store.create('merchant','order-123',units,null,address)
+  chain.units=row.units
   chain.height=115
   return {row,chain,store}
 }
@@ -38,15 +39,19 @@ test('BEP-20 rejects malformed checksums, burn addresses and token contract',()=
     '0xA'+'a'.repeat(39),null])assert.equal(validBscAddress(invalid),false)
 })
 
-test('BSC rejects ambiguous open amounts and supports idempotent retries',async t=>{
+test('BSC gives equal prices different amounts and supports idempotent retries',async t=>{
   const {store,row}=await fixture(t)
   assert.deepEqual(await store.create('merchant','order-123',units,null,address),row)
   await assert.rejects(store.create('merchant','order-123','5',null,address),{status:409})
-  await assert.rejects(store.create('second','order-123',units,null,address),{status:409})
-  assert.deepEqual(store.list('second'),[])
+  const second=await store.create('second','order-123',units,null,address)
+  assert.equal(second.price,units)
+  assert.notEqual(second.units,row.units)
+  assert.equal(store.list('second').length,1)
   assert.equal(store.list('merchant').length,1)
   assert.equal(row.status,'pending')
-  assert.equal(row.units,units)
+  assert.equal(row.price,units)
+  const extra=BigInt(row.units)-BigInt(units)
+  assert.ok(extra>0n&&extra<10n**16n,'below 0.01 USDT')
   assert.equal(row.chain,'0x38')
   assert.equal(row.token,'USDT')
 })
@@ -77,7 +82,7 @@ test('one RPC disagreement or malformed transfer keeps BSC invoice unpaid',async
     a=>a.eth_getBlockByNumber.hash=tx,
     a=>a.eth_getBlockByNumber.transactions=[],
     (a,l)=>l.address=address,
-    (a,l)=>l.data=encode(BigInt(units)+1n),
+    (a,l)=>l.data=encode(BigInt(row.units)+1n),
     (a,l)=>l.topics[2]=topic(from),
     (a,l)=>l.topics[1]=topic(address),
     (a,l)=>l.removed=true,

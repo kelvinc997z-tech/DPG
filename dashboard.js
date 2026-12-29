@@ -110,12 +110,16 @@ const translations={
   'Transfer already claimed':'Transfer telah digunakan untuk tagihan lain.',
   'Invalid BNB Smart Chain recipient':'Periksa alamat penerima BNB Smart Chain.',
   'Expected a successful direct USDT transfer':'Gunakan hash transfer USDT langsung yang berhasil.',
-  'USDT transfer does not match invoice':'Transfer USDT tidak cocok dengan tagihan ini.',
-  'An invoice for this amount is still open':'Masih ada tagihan dengan nominal yang sama di alamat ini. Tunggu hingga lunas atau gunakan alamat toko lain.',
+  'USDT transfer does not match invoice':'Nominal transfer berbeda dari tagihan ini. Transfernya muncul di Ringkasan untuk dicocokkan.',
+  'No free amount for this price':'Terlalu banyak tagihan dengan harga ini di alamat yang sama. Gunakan alamat toko lain.',
+  'Transfer not found':'Transfer tidak ditemukan. Muat ulang halaman.',
+  'Order cannot be settled':'Tagihan ini belum menerima dana atau sudah lunas.',
+  'Order already has a transaction':'Tagihan ini sudah lunas dengan transaksi lain.',
+  'Invoice already paid':'Tagihan ini sudah lunas dengan transaksi lain.',
   'Order reference already used':'Nomor pesanan sudah digunakan.',
   'Order reference required':'Masukkan nomor pesanan.',
   'Legacy invoice still open':'Tagihan lama di alamat ini belum lunas. Selesaikan dahulu atau gunakan alamat lain.',
-  'Transfer does not match order or is not yet accepted':'Transaksi belum diterima atau tidak sesuai dengan pesanan.',
+  'Transfer does not match order':'Nominal transfer berbeda dari tagihan ini. Setelah terkonfirmasi, transfer muncul di Ringkasan untuk dicocokkan.',
   'Invalid BSC address':'Periksa alamat BNB Smart Chain.',
   'Invalid Kaspa mainnet address':'Periksa alamat Kaspa Mainnet.',
   'Wrong RPC network':'Gateway terhubung ke jaringan yang salah. Periksa RPC_URL.',
@@ -313,6 +317,7 @@ function renderOverview(data){
   draw($('charts'),[data.dates,assets.map(asset=>[asset.chain,asset.daily])],()=>assets.map(asset=>chart(asset,data.dates)))
   $('review').hidden=!data.review.count
   draw($('reviewList'),data.review.items.map(listed),()=>invoiceTable(data.review.items,difference))
+  renderUnmatched(data.unmatched||0).catch(problem)
   $('reviewMore').hidden=data.review.count<=data.review.items.length
   $('reviewMore').textContent=t('Menampilkan '+data.review.items.length+' dari '+data.review.count+'. Untuk melihat sisanya, buka Tagihan dan pilih status Kurang bayar atau Lebih bayar.','Showing '+data.review.items.length+' of '+data.review.count+'. To see the rest, open Invoices and filter by Underpaid or Overpaid.')
   draw($('latest'),data.latest.map(listed),()=>data.latest.length?invoiceTable(data.latest)
@@ -324,6 +329,55 @@ function renderOverview(data){
   if(kas)$('addresses').textContent=count(kas.free)+t(' dari ',' of ')+count(kas.total)+t(' tersedia',' available')
   $('retired').hidden=!kas?.retired
   $('retired').firstElementChild.textContent=kas?.retired?t(`${count(kas.retired)} tagihan KAS memakai alamat yang sudah tidak ada di KASPA_ADDRESSES. Tagihan itu tidak dipantau dan tidak masuk hitungan di sini.`,`${count(kas.retired)} KAS invoices use addresses that are no longer in KASPA_ADDRESSES. They are not monitored or counted here.`):''
+}
+// Transfers to the store wallet that fit no order. The merchant decides, nothing is guessed.
+let desk={items:[],orders:[],ignored:[]}
+async function renderUnmatched(n){
+  if(!n&&$('unmatched').hidden)return
+  desk=await call('/api/transfers')
+  $('unmatched').hidden=!desk.items.length&&!desk.ignored.length
+  const name=o=>o.orderRef||short(o.id)
+  const act=async body=>{await call('/api/transfers',{body});await load()}
+  draw($('unmatchedList'),desk,()=>[
+    ...desk.items.map(item=>{
+      const near=nearest(item)[0]
+      const why=item.twin?t('Nominalnya sama dengan pesanan '+item.twin+' yang sudah lunas. Mungkin dibayar dua kali.','Same amount as order '+item.twin+', which is already paid. It may be a second payment.')
+        :!item.direct?t('Dikirim lewat kontrak lain, jadi tidak dicocokkan otomatis.','Sent through another contract, so it is not matched automatically.')
+        :near?t('Paling dekat dengan pesanan ','Closest to order ')+name(near)+' ('+amount(near.units,near.token)+').'
+        :t('Tidak ada tagihan terbuka di alamat ini.','No open invoice at this address.')
+      return entry(amount(item.amount,item.token),moment(item.at)+' · '+why,
+        nearest(item).length>0&&action(t('Cocokkan','Match'),()=>matchTransfer(item,act)),
+        action(t('Abaikan','Dismiss'),()=>act({action:'ignore',recipient:item.recipient,tx:item.tx})))
+    }),
+    desk.ignored.length&&el('details',{},el('summary',{},t('Diabaikan','Dismissed')+' · '+count(desk.ignored.length)),
+      desk.ignored.map(item=>entry(amount(item.amount,item.token),moment(item.at),
+        action(t('Kembalikan','Restore'),()=>act({action:'restore',recipient:item.recipient,tx:item.tx})))))
+  ])
+}
+function nearest(item){
+  const gap=o=>{const d=BigInt(o.missing)-BigInt(item.amount);return d<0n?-d:d}
+  return desk.orders.filter(o=>o.recipient===item.recipient).sort((a,b)=>gap(a)<gap(b)?-1:gap(a)>gap(b)?1:b.created-a.created)
+}
+function matchTransfer(item,act){
+  const orders=nearest(item)
+  const pick=choices(t('Pesanan','Order'),'invoice',orders.map(o=>[o.id,(o.orderRef||short(o.id))+' · '+amount(o.missing,o.token)]))
+  const result=el('p',{role:'status'}),full=el('input',{type:'checkbox',name:'accept'})
+  const partial=el('label',{class:'tick'},full,el('span',{},t('Anggap lunas meski kurang','Count as fully paid')))
+  const describe=()=>{
+    const o=orders.find(o=>o.id===pick.lastChild.value),left=BigInt(o.missing)-BigInt(item.amount)
+    partial.hidden=left<=0n
+    // A shortfall below 0.01 is a customer who left out the extra digits.
+    full.checked=left>0n&&left<10n**BigInt(decimals(item.token)-2)
+    result.textContent=left===0n?t('Nominalnya pas.','The amount fits.'):left<0n?t('Lebih ','Over by ')+amount(String(-left),item.token)+'.':t('Kurang ','Short by ')+amount(String(left),item.token)+'.'
+  }
+  pick.lastChild.onchange=describe
+  describe()
+  popup(t('Cocokkan ','Match ')+amount(item.amount,item.token),
+    el('p',{class:'mono'},item.tx),
+    editor([pick,result,partial],t('Cocokkan','Match'),async d=>{
+      await act({action:'assign',recipient:item.recipient,tx:item.tx,invoice:d.invoice,accept:!partial.hidden&&full.checked})
+      $('toolbox').close()
+    }))
 }
 function renderNetworks(assets){
   const chains=[...new Map(assets.map(asset=>[asset.chain,asset])).values()]
@@ -521,9 +575,9 @@ function describe(){
   $('submit').hidden=$('submit').disabled=needsAddress
   $('createNotice').classList.toggle('real',isReal(token))
   $('createNotice').firstElementChild.textContent=bscToken(token)
-    ?t('Binance-Peg BSC-USD (BEP-20) · Satu transfer sesuai nominal. Verifikasi dengan hash transaksi.','Binance-Peg BSC-USD (BEP-20) · One transfer for the exact amount. Verify with the transaction hash.')
+    ?t('Binance-Peg BSC-USD (BEP-20) · Pembayaran dikenali otomatis dari nominalnya. Pelanggan membayar harga ini ditambah kurang dari 0,01 USDT sebagai penanda pesanan.','Binance-Peg BSC-USD (BEP-20) · Payments are recognised by their amount. The customer pays this price plus less than 0.01 USDT, which marks the order.')
     :isReal(token)
-    ?t('Kaspa Mainnet · Verifikasi dengan TX ID.','Kaspa Mainnet · Verify with the transaction ID.')
+    ?methods.emailAccount?t('Kaspa Mainnet · Pembayaran dikenali otomatis dari nominalnya. Pelanggan membayar harga ini ditambah kurang dari 0,01 KAS sebagai penanda pesanan.','Kaspa Mainnet · Payments are recognised by their amount. The customer pays this price plus less than 0.01 KAS, which marks the order.'):t('Kaspa Mainnet · Pembayaran dikenali otomatis.','Kaspa Mainnet · Payments are detected automatically.')
     :t('Token uji di '+network(assetOf(token)?.chain)+'. Tidak bernilai dan bukan pembayaran sungguhan.','Test tokens on '+network(assetOf(token)?.chain)+'. They have no value and are not real payment.')
 }
 const assetOf=token=>figures?.assets.find(asset=>asset.token===token)
@@ -662,10 +716,18 @@ function invoiceParts(row){
   }},t('Bagikan tautan','Share link')))
   if(over(row))parts.push(el('div',{class:'notice'},el('p',{},t('Diterima ','Received ')+amount(row.received,row.token)+', '+difference(row)+'. '+t('Hubungi pelanggan untuk mengembalikan kelebihan pembayaran.','Arrange a refund with your customer.'))))
   else if(row.status==='underpaid')parts.push(el('div',{class:'notice'},el('p',{},t('Diterima ','Received ')+amount(row.received,row.token)+', '+difference(row)+'. '+t('Pelanggan bisa mengirim kekurangannya ke alamat yang sama.','The customer can send the remainder to the same address.'))))
+  if(row.status==='underpaid'&&row.shared!==0&&(kas||bsc)&&methods.emailAccount)buttons.push(action(t('Terima sebagai lunas','Accept as paid'),async()=>{
+    if(!confirm(t('Tandai lunas meski kurang ','Mark as paid although it is short by ')+amount(row.missing,row.token)+'?'))return
+    await call('/api/transfers',{body:{action:'accept',invoice:row.id}})
+    await readInvoice(row.id)
+    load()
+  }))
+  if(row.accepted)parts.push(el('p',{class:'help'},t('Kamu menerima pembayaran ini sebagai lunas dengan nominal ','You accepted this payment as full with ')+amount(row.received,row.token)+'.'))
+  if(row.auto&&row.price!==row.units&&row.status==='pending')parts.push(el('p',{class:'help'},t('Harga ','Price ')+amount(row.price,row.token)+t(' ditambah penanda ',' plus a marker of ')+amount(String(BigInt(row.units)-BigInt(row.price)),row.token)+t('. Pelanggan harus mengirim nominal persis di atas.','. The customer has to send the exact amount above.')))
   const qr=typeof invoiceQR==='function' && invoiceQR(row,methods.checkout,en)
   if(qr)parts.push(qr)
   if(buttons.length)parts.push(el('div',{class:'actions'},buttons))
-  if(waiting&&bsc)parts.push(el('p',{class:'help'},t('Minta pelanggan memasukkan hash transaksi di checkout atau periksa sendiri di bawah.','Ask the customer to submit the transaction hash at checkout or verify it below.')))
+  if(waiting&&bsc&&!row.auto)parts.push(el('p',{class:'help'},t('Minta pelanggan memasukkan hash transaksi di checkout atau periksa sendiri di bawah.','Ask the customer to submit the transaction hash at checkout or verify it below.')))
   if(waiting&&!methods.checkout)parts.push(el('p',{class:'help'},t('Tautan ini hanya terbuka di komputer yang menjalankan gateway. Atur PUBLIC_URL supaya pelanggan bisa membukanya.','This link opens only on the computer running the gateway. Set PUBLIC_URL so customers can open it.')))
   if(row.status==='pending'&&sepolia)parts.push(el('p',{class:'help'},t('Daftarkan sekali dari dompet penerima sebelum membagikan tautan.','Register once from the receiving wallet before sharing the link.')))
   parts.push(status)
@@ -682,7 +744,7 @@ function invoiceParts(row){
     fact(t('Jaringan','Network'),network(row.chain)),
     fact(t('Dibuat','Created'),moment(row.created)),
     fact(t('Lunas','Paid'),moment(row.paidAt)),
-    kas&&fact(t('Terakhir diperiksa','Last checked'),moment(row.checkedAt)||t('Belum pernah','Not yet')),
+    kas&&!row.shared&&fact(t('Terakhir diperiksa','Last checked'),moment(row.checkedAt)||t('Belum pernah','Not yet')),
     fact(t('ID tagihan','Invoice ID'),row.id,{mono:true}),
     fact(kas||bsc?t('Alamat dompet toko','Store wallet address'):t('Alamat penerima','Receiving address'),row.recipient,{mono:true}),
     !kas&&!bsc&&fact(t('Kontrak pembayaran','Payment contract'),row.contract,{mono:true}),
@@ -700,7 +762,7 @@ function invoiceParts(row){
       await readInvoice(row.id)
       load()
     },detailError)},el('h3',{},t('Periksa transaksi','Check a transaction')),
-      el('p',{class:'lede'},row.shared?t('Masukkan TX ID untuk memverifikasi pesanan ini.','Enter the transaction ID to verify this order.'):kas?t('DRACK Pay memantau alamat ini secara otomatis. Masukkan ID transaksi hanya jika pembayaran belum muncul setelah beberapa menit.','DRACK Pay monitors this address automatically. Enter the transaction ID only if the payment has not appeared after a few minutes.')
+      el('p',{class:'lede'},!row.auto?t('Masukkan TX ID untuk memverifikasi pesanan ini.','Enter the transaction ID to verify this order.'):kas||bsc?t('DRACK Pay memantau alamat ini secara otomatis. Masukkan ID transaksi hanya jika pembayaran belum muncul setelah beberapa menit.','DRACK Pay monitors this address automatically. Enter the transaction ID only if the payment has not appeared after a few minutes.')
         :t('Tempel hash transaksi jika pembayaran belum tercatat.','Paste the transaction hash if a payment is not recorded yet.')),
       el('div',{class:'inline'},el('label',{},t('ID transaksi','Transaction ID'),input),el('button',{},t('Periksa','Check')))))
   }
