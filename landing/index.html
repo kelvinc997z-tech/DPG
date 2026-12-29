@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="id" data-theme="light" data-audience="personal">
+<html lang="id" data-theme="light" data-audience="business">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
@@ -21,8 +21,8 @@
 <header class="wrap top">
   <a href="#" class="brand"><img src="mark.svg" width="36" height="36" alt="">DRACK Pay</a>
   <div class="audience-switch" role="group" aria-label="Jenis layanan" data-en-label="Service audience">
-    <button type="button" data-audience-choice="personal" aria-pressed="true" data-en="Personal">Personal</button>
-    <button type="button" data-audience-choice="business" aria-pressed="false" data-en="Business">Bisnis</button>
+    <button type="button" data-audience-choice="personal" aria-pressed="false" data-en="Personal">Personal</button>
+    <button type="button" data-audience-choice="business" aria-pressed="true" data-en="Business">Bisnis</button>
   </div>
   <nav class="personal-nav" aria-label="Menu personal" data-en-label="Personal menu" data-audience-content="personal">
     <details class="head-menu" id="beli" name="top-nav">
@@ -103,13 +103,6 @@
           <a href="/#faq" data-en="Help center">Pusat bantuan</a>
       </div>
     </details>
-    <details class="head-menu" id="konversi" name="top-nav">
-      <summary><span data-en="Convert">Konversi</span></summary>
-      <div class="head-panel personal-links">
-          <a href="https://pay.drackpay.online/swap" data-en="USDT → KAS pilot">Pilot USDT → KAS</a>
-          <a href="/aset#kas" data-en="Kaspa network">Jaringan Kaspa</a>
-      </div>
-    </details>
     <details class="head-menu" id="harga" name="top-nav">
       <summary><span data-en="Prices">Harga</span></summary>
       <div class="head-panel personal-links">
@@ -151,16 +144,15 @@
       <button type="button" data-lang="id" aria-pressed="true" lang="id" aria-label="ID, Bahasa Indonesia">ID</button>
       <button type="button" data-lang="en" aria-pressed="false" lang="en" aria-label="EN, English">EN</button>
     </div>
-    <a class="pill" href="/aset#cara-beli" data-audience-content="personal" data-en="Buy crypto">Beli kripto</a>
+    <a class="pill" href="/aset" data-audience-content="personal" data-en="Browse assets">Lihat aset</a>
     <a class="pill" href="https://merchant.drackpay.online/login" data-audience-content="business" data-en="Sign in">Masuk</a>
   </div>
 </header>
 <div class="wrap hero" data-audience-content="personal">
   <h1 data-en="Explore crypto with DrackPay">Jelajahi kripto bersama DrackPay</h1>
-  <p data-en="Browse assets, check market prices, and try the USDT to KAS pilot if you have access.">Lihat daftar aset, cek harga pasar, dan coba pilot USDT ke KAS jika kamu punya akses.</p>
+  <p data-en="Browse the asset list and check market prices.">Lihat daftar aset dan cek harga pasar.</p>
   <div class="links">
     <a class="pill" href="/aset" data-en="Browse assets">Lihat aset</a>
-    <a class="pill alt swap-link" href="https://pay.drackpay.online/swap" data-en="Open swap pilot">Buka pilot swap</a>
   </div>
 </div>
 <div class="wrap hero" data-audience-content="business">
@@ -168,7 +160,6 @@
   <p data-en="Customers send KAS or USDT directly to your wallet. Track each payment in your dashboard.">Pelanggan mengirim KAS atau USDT langsung ke dompet Anda. Pantau setiap pembayaran di dasbor.</p>
   <div class="links">
     <a class="pill" id="start" href="https://merchant.drackpay.online/login#register" data-en="Create account">Buat akun</a>
-    <a class="pill alt swap-link" href="https://pay.drackpay.online/swap">Swap</a>
   </div>
 </div>
 <div id="drack-wallet" class="integration">

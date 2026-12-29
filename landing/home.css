@@ -188,7 +188,6 @@ h2{font-size:clamp(32px,4vw,54px);font-weight:450;letter-spacing:-.05em}
 
 .ribbon-window:has(a:focus-visible) .ribbon{animation:none}
 
-.swap-link:after{content:"⇄"}
 #world{margin-top:16px}
 @media(max-height:650px) and (min-width:800px){
  .hero{gap:13px;padding-top:12px}

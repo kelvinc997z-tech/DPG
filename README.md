@@ -181,7 +181,7 @@ Di DeFi, aktifkan dan verifikasi alamat Kaspa, buka Swap USDT → KAS, masukkan 
 
 Website dan DeFi Drack Wallet Android memakai `POST https://pay.drackpay.online/api/swap/estimate` dengan JSON `{"amount":"100"}`. Rute publik hanya untuk USDT BEP-20 ke KAS mainnet via StealthEX. Respons memuat amount, receive, network, from, to, destination, dan expiresAt (milidetik Unix). Tidak ada alamat, ID kuotasi, atau akses order. Batas per menit 10 permintaan per IP dan 120 total.
 
-Checkout terpisah di `https://pay.drackpay.online/swap`. StealthEX dan SwapSpace diakses dari Worker lewat API partner masing-masing. Checkout membandingkan kuotasi tetap yang tersedia, menerima pilihan pengguna, membuat order, dan membaca status serta TX ID pengiriman KAS. Untuk SwapSpace, hanya penawaran dari partner yang sudah disetujui yang ditampilkan. Jika respons pembuatan order hilang, tautan order tetap tersimpan di browser dan order ditandai untuk ditinjau. Selidiki melalui dasbor partner sebelum mengizinkan percobaan baru.
+Checkout terpisah di `https://pay.drackpay.online/swap`. Halaman publik drackpay.online tidak menautkannya. StealthEX dan SwapSpace diakses dari Worker lewat API partner masing-masing. Checkout membandingkan kuotasi tetap yang tersedia, menerima pilihan pengguna, membuat order, dan membaca status serta TX ID pengiriman KAS. Untuk SwapSpace, hanya penawaran dari partner yang sudah disetujui yang ditampilkan. Jika respons pembuatan order hilang, tautan order tetap tersimpan di browser dan order ditandai untuk ditinjau. Selidiki melalui dasbor partner sebelum mengizinkan percobaan baru.
 
 ### Konfigurasi Worker
 
