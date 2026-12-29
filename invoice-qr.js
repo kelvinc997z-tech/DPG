@@ -19,7 +19,7 @@ function walletQR(r,english,addressOnly=false){
     r.contract?.toLowerCase()!=='0x55d398326f99059ff775485246999027b3197955')return null
   if(addressOnly)return drawPaymentQR(r.recipient,english?'Address only. Select USDT BEP-20 and enter the exact amount.':'Alamat saja. Pilih USDT BEP-20 dan masukkan nominal persis.')
   return drawPaymentQR('ethereum:'+r.contract+'@56/transfer?address='+r.recipient+'&uint256='+r.units,
-    english?'EIP-681 · Confirm the store address in your wallet.':'EIP-681 · Periksa alamat toko di dompet Anda.')
+    english?'EIP-681 · Confirm the recipient address in your wallet.':'EIP-681 · Periksa alamat penerima di dompet Anda.')
 }
 
 function drawPaymentQR(payload,label){

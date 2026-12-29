@@ -1,3 +1,4 @@
+const merchantDestination='/dashboard'+(['#services','#subscriptions','#products','#payouts','#overview'].includes(location.hash)?location.hash:'')
 const $=id=>document.getElementById(id)
 const unavailable='Pengiriman OTP belum tersedia. Silakan coba lagi nanti atau hubungi support@drack.site.'
 const errors={
@@ -62,7 +63,7 @@ $('change').onclick=()=>location.reload()
 $('verify').onsubmit=action(async()=>{
   const data=await request('email/verify',{challenge,code:$('code').value})
   if(data.role==='owner')return location.replace('/admin')
-  if(data.ok)return location.replace('/dashboard')
+  if(data.ok)return location.replace(merchantDestination)
   grant=data.grant
   step('business','Daftarkan bisnis Anda','Gunakan alamat dompet toko. Jangan masukkan kunci privat atau seed phrase.')
 })
@@ -72,11 +73,11 @@ $('address').oninput=()=>{
 }
 $('business').onsubmit=action(async()=>{
   await request('register',{grant,name:$('shop').value.trim(),address:$('address').value.trim()})
-  location.replace('/dashboard')
+  location.replace(merchantDestination)
 })
 $('auth').onsubmit=action(async()=>{
   await request('login',{key:$('auth').elements[0].value})
-  location.replace('/dashboard')
+  location.replace(merchantDestination)
 })
 if(location.hash==='#merchant')$('title').textContent='Masuk sebagai merchant'
 if(location.hash==='#register')$('title').textContent='Daftar merchant'

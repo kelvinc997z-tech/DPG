@@ -105,6 +105,9 @@ const translations={
   'No open invoice':'Tidak ada tagihan yang belum dibayar.',
   'Remove subscription first':'Hapus jadwal langganan pelanggan ini terlebih dahulu.',
   'Invoice already linked':'Tagihan sudah terhubung ke pelanggan lain.',
+  'Duplicate payout reference':'Referensi sudah dipakai.',
+  'Duplicate payout TX ID':'TX ID sudah dicatat.',
+  'Invalid payout batch':'Periksa referensi, nominal dan alamat dompet. Maksimal 200 jadwal aktif.',
   'Check service and country':'Periksa kode negara dan pengajuan yang sudah ada.',
   'Invalid TX ID':'Periksa format TX ID.',
   'Key limit reached':'Hapus kunci lama sebelum membuat kunci baru.',
@@ -448,7 +451,7 @@ function show(){
   $('visual').hidden=true
   positionAction()
   const name=view()
-  $('new').hidden=name==='swap'
+  $('new').hidden=['swap','payouts'].includes(name)
   $('overview').hidden=name!=='overview'
   const payments=name==='payments'
   $('invoices').hidden=!['payments','invoices'].includes(name)
@@ -939,6 +942,84 @@ async function analytics(report){
   })
   return [el('div',{class:'tools'},period,note(t('Berdasarkan waktu pembuatan dan nilai tagihan.','By invoice creation time and face value.'))),el('div',{class:'pair'},groups)]
 }
+function payoutWorkspace(data,submit,list){
+  const now=Date.now(),open=data.filter(r=>r.state==='planned')
+  const due=open.filter(r=>r.due<=now)
+  const amountOf=r=>amount(r.units,r.token)
+  const row=r=>entry(r.ref+' · '+amountOf(r),moment(r.due)+' · '+network(r.chain),
+    action(t('Rincian','Details'),()=>{
+      const ready=r.state==='planned'&&r.due<=Date.now()
+      const details=[note(r.ref+' · '+network(r.chain)),el('strong',{},amountOf(r)),el('code',{},r.recipient)]
+      if(ready){
+        details.push(walletQR({...r,status:'pending'},en),
+          note(t('Cocokkan alamat dan nominal di dompet sebelum mengirim. Jika sudah dikirim, cukup catat TX ID.','Check the wallet address and amount before sending. If already sent, record the TX ID only.')),
+          editor([field('TX ID','tx','text',{spellcheck:'false',maxlength:66})],t('Catat TX ID','Record TX ID'),async d=>{
+            await submit({action:'record',id:r.id,tx:d.tx.trim()})
+            $('toolbox').close()
+          }))
+      }
+      if(r.interval)details.push(note(t('Interval ','Interval ')+r.interval+t(' hari',' days')))
+      if(r.tx)details.push(el('code',{},r.tx),note(t('Dicatat oleh merchant. Belum diverifikasi di blockchain.','Recorded by merchant. Not verified on-chain.')))
+      if(r.state==='planned')details.push(action(t('Batalkan jadwal','Cancel schedule'),async()=>{
+        if(confirm(t('Batalkan jadwal ini?','Cancel this schedule?'))){
+          await submit({action:'cancel',id:r.id})
+          $('toolbox').close()
+        }
+      }))
+      popup(t('Transfer dompet','Wallet transfer'),...details)
+    }))
+  const start=field(t('Jadwal lokal','Local schedule'),'due','datetime-local',{value:new Date(now-new Date().getTimezoneOffset()*60000).toISOString().slice(0,16)})
+  const interval=choices(t('Ulangi','Repeat'),'interval',[[0,t('Sekali','Once')],...[7,30,90].map(n=>[n,t('Setiap ','Every ')+n+t(' hari',' days')])])
+  const csv=el('textarea',{name:'csv',required:true,rows:4,spellcheck:'false',maxlength:1500,placeholder:'ref,token,amount,address'})
+  const file=el('input',{type:'file',accept:'.csv,text/csv',onchange:async()=>{
+    const f=file.files[0]
+    if(!f)return
+    csv.value=''
+    try{if(f.size>4096)throw Error();csv.value=await f.text()}
+    catch{problem(Error(t('Pilih CSV maksimal 4 KB.','Select a CSV up to 4 KB.')))}
+  }})
+  const addRecipient=action(t('Tambah penerima','Add recipient'),()=>{
+    popup(t('Penerima baru','New recipient'),editor([
+      field(t('Referensi unik','Unique reference'),'ref','text',{maxlength:40,pattern:'[A-Za-z0-9][A-Za-z0-9._\\-]{0,39}'}),
+      choices(t('Aset','Asset'),'token',[['KAS','KAS · Kaspa'],['USDT','USDT · BEP-20']]),
+      field(t('Nominal','Amount'),'value','text',{inputmode:'decimal',maxlength:26}),
+      field(t('Alamat penerima','Recipient address'),'recipient','text',{spellcheck:'false',maxlength:80})
+    ],t('Tambahkan ke daftar','Add to list'),d=>{
+      if(!/^(kaspa:[a-z0-9]{60,65}|0x[a-fA-F0-9]{40})$/.test(d.recipient.trim()))throw Error(t('Periksa alamat.','Check the address.'))
+      units(d.value,d.token)
+      csv.value=[csv.value.trim(),[d.ref,d.token,d.value.trim().replace(',','.'),d.recipient.trim()].join(',')].filter(Boolean).join('\n')
+      $('toolbox').close()
+      csv.focus()
+    }))
+  })
+  const plan=editor([el('label',{class:'wide'},t('Impor CSV','Import CSV'),file),
+    el('label',{class:'wide'},t('Referensi, aset, nominal, alamat','Reference, asset, amount, address'),csv),start,interval],
+    t('Tinjau daftar','Review batch'),d=>{
+      const items=d.csv.trim().split(/\r?\n/).filter((line,i)=>i||line.trim().toLowerCase()!=='ref,token,amount,address').map(line=>{
+        const fields=line.split(',').map(v=>v.trim())
+        if(fields.length!==4||!['KAS','USDT'].includes(fields[1]))throw Error(t('Periksa kolom CSV dan aset.','Check CSV columns and asset.'))
+        const [ref,token,value,recipient]=fields
+        return {ref,token,recipient,units:units(value,token)}
+      })
+      if(!items.length||items.length>10)throw Error(t('Masukkan 1–10 transfer.','Enter 1–10 transfers.'))
+      const due=new Date(d.due).getTime(),interval=Number(d.interval)
+      const totals=['KAS','USDT'].map(token=>({token,units:String(items.filter(r=>r.token===token).reduce((n,r)=>n+BigInt(r.units),0n))})).filter(r=>r.units!=='0')
+      popup(t('Periksa transfer','Review transfers'),note(moment(due)+' · '+zone),el('strong',{},totals.map(amountOf).join(' · ')),
+        ...items.map(r=>entry(r.ref+' · '+amountOf(r),r.recipient)),
+        editor([],t('Simpan jadwal','Save schedule'),async()=>{
+          await submit({action:'plan',items,due,interval})
+          $('toolbox').close()
+        }))
+    })
+  return [box(t('Siapkan transfer','Prepare transfers'),
+    note(t('KAS di Kaspa atau USDT di BNB Smart Chain. Gunakan titik desimal dan satu baris per penerima, maksimal 10 baris.','KAS on Kaspa or USDT on BNB Smart Chain. Use a decimal point and one row per recipient, up to 10 rows.')),
+    note(t('Jadwal berikutnya dibuat setelah TX ID dicatat. Setiap transfer perlu persetujuan di dompet.','The next date is scheduled after recording a TX ID. Approve each transfer in your wallet.')),
+    addRecipient,el('a',{download:'drack-payouts.csv',href:'data:text/csv;charset=utf-8,ref%2Ctoken%2Camount%2Caddress%0A'},t('Unduh format CSV','Download CSV template')),plan),
+    list(t('Siap dikirim','Due now'),due.map(row)),list(t('Terjadwal','Scheduled'),open.filter(r=>r.due>now).map(row)),
+    list(t('TX ID tercatat','Recorded transfers'),data.filter(r=>r.state==='recorded').map(row)),
+    list(t('Dibatalkan','Cancelled'),data.filter(r=>r.state==='cancelled').map(row))]
+}
+
 async function workspace(kind,report){
   if(kind==='analytics')return analytics(report)
   if(kind==='settings')return [box(methods.shop||'DRACK Pay',...report.assets.map(a=>entry(a.token,network(a.chain),recipient(a.token)||'—')),el('a',{href:'#team'},t('Kelola tim','Manage team')))]
@@ -947,6 +1028,7 @@ async function workspace(kind,report){
   const submit=d=>change(kind,d)
   const remove=r=>action(removeText,()=>{if(confirm(t('Hapus data ini?','Delete this record?')))return submit({action:'remove',id:r.id,email:r.email})})
   const list=(label,items)=>box(label+' · '+items.length,...(items.length?items:[note(t('Belum ada data.','No records yet.'))]))
+  if(kind==='payouts')return payoutWorkspace(data,submit,list)
   const email=field('Email','email','email',{maxlength:254})
   const price=[choices(t('Aset','Asset'),'token',report.assets.map(a=>[a.token,a.token])),field(t('Nominal','Amount'),'amount','text',{inputmode:'decimal'})]
   const priceData=d=>({token:d.token,units:units(d.amount,d.token)})
@@ -1110,9 +1192,14 @@ async function workspace(kind,report){
   if(kind==='team')return [box(t('Tambah staf','Add staff'),note(t('Staf hanya bisa melihat toko dan transaksi Anda.','Staff can only view your store and transactions.')),editor([email],t('Beri akses','Grant access'),submit),external('/admin',t('Masuk sebagai staf','Staff login'))),
     list(t('Staf toko','Store staff'),data.map(r=>entry(r.email,date(r.created),remove(r))))]
   if(kind==='services'){
-    const names={KYB:t('Verifikasi bisnis','Business verification'),Card:t('Pembelian dengan kartu','Card purchases'),Bank:t('Pencairan bank','Bank payouts')}
+    const names={KYB:t('Verifikasi bisnis','Business verification'),Card:t('Pembelian dengan kartu','Card purchases'),Bank:t('Pencairan bank','Bank payouts'),Advance:t('Dana talangan','Early payouts'),CrossBorder:t('Transfer lintas negara','Cross-border payouts'),Automatic:t('Transfer otomatis','Automatic payouts'),Batch:t('Pencairan massal','Batch payouts'),FiatSell:t('Penjualan ke fiat','Fiat off-ramp')}
     const statuses={pending:t('Diajukan','Submitted'),review:t('Dalam tinjauan','In review'),waiting:t('Menunggu mitra','Awaiting partner'),rejected:t('Ditolak','Declined')}
-    return [box(t('Ajukan layanan','Request service'),note(t('Layanan menunggu mitra. Pengajuan belum mengaktifkan transaksi.','Partner pending. Applications do not enable transactions.')),
+    const review=report.review
+    return [box(t('Identitas dan risiko','Identity and risk'),
+      entry(t('Email merchant','Merchant email'),t('Terverifikasi dengan OTP','Verified via OTP')),
+      entry(t('Tagihan kurang atau lebih bayar','Underpaid or overpaid invoices'),String(review.count),el('a',{href:'#overview'},t('Tinjau','Review'))),
+      ...review.items.map(r=>entry(r.orderRef||short(r.id),difference(r),action(t('Buka','Open'),()=>openInvoice(r.id))))),
+      box(t('Ajukan layanan','Request service'),note(t('Layanan menunggu mitra. Pengajuan belum mengaktifkan transaksi.','Partner pending. Applications do not enable transactions.')),
       editor([choices(t('Layanan','Service'),'service',Object.entries(names)),field(t('Nama badan usaha','Legal business name'),'name'),field(t('Kode negara','Country code'),'country','text',{pattern:'[A-Za-z]{2}',maxlength:2,placeholder:'ID'})],t('Ajukan','Submit'),d=>submit({...d,country:d.country.toUpperCase()}))),
       list(t('Pengajuan','Applications'),data.map(r=>entry(names[r.service],r.name+' · '+r.country+' · '+date(r.created),statuses[r.status])))]
   }

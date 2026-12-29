@@ -137,7 +137,7 @@ export class Gateway extends DurableObject{
       let text=''
       for await(const chunk of req.body||[]){
         text+=decoder.decode(chunk,{stream:true})
-        check(text.length<=2048,413,'Too large')
+        check(text.length<=(!customer&&path==='/api/business/payouts'?4096:2048),413,'Too large')
       }
       try{data=JSON.parse(text+decoder.decode())}catch{}
       check(data&&typeof data==='object'&&!Array.isArray(data),400,'Invalid JSON')

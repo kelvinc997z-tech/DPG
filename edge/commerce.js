@@ -1,3 +1,4 @@
+import {payouts} from './payouts.js'
 import {catalog} from './catalog.js'
 import {randomBytes,createHash,createHmac} from 'node:crypto'
 const rand=()=>randomBytes(24).toString('hex')
@@ -63,6 +64,7 @@ export function commerce(db,check,admin,lookup){
     return {secret}
   }
   function route(m,kind,d,actor){
+    if(kind==='payouts')return payouts(db,check,m,d)
     const now=Date.now()
     if(kind==='orders')return store.manage(m,d)
     if(kind==='team')return admin.team(m,d,actor)
@@ -158,7 +160,7 @@ export function commerce(db,check,admin,lookup){
       check(/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)&&!rows(m,kind).some(c=>c.email===email),400,'Invalid or duplicate email')
       value={name:text(d.name),email}
     }else if(kind==='services'){
-      check(['KYB','Card','Bank'].includes(d.service)&&/^[A-Z]{2}$/.test(d.country)&&!rows(m,kind).some(r=>r.service===d.service&&r.status!=='rejected'),409,'Check service and country')
+      check(['KYB','Card','Bank','Advance','CrossBorder','Automatic','Batch','FiatSell'].includes(d.service)&&/^[A-Z]{2}$/.test(d.country)&&!rows(m,kind).some(r=>r.service===d.service&&r.status!=='rejected'),409,'Check service and country')
       value={name:text(d.name),country:d.country,service:d.service,status:'pending'}
     }else{
       let token=d.token
