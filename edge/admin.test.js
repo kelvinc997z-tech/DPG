@@ -90,6 +90,7 @@ test('Admin OTP isolation, per-store reporting, permission checks and revocation
   await assert.rejects(call('merchant-status'),{status:403})
   assert.equal((await read('merchants')).length,2)
   await assert.rejects(call('accounts',staff),{status:403})
+  await assert.rejects(call('access-audit'),{status:403})
   await assert.rejects(call('pilot',issue),{status:403})
   const session=await login(staff.email)
   await assert.rejects(call('merchant-status',hold),{status:403})
@@ -102,6 +103,7 @@ test('Admin OTP isolation, per-store reporting, permission checks and revocation
   assert.equal((await read('transactions?token=USDT')).items.length,0)
   await assert.rejects(call('transactions?merchant='+b),{status:403})
   await assert.rejects(call('accounts'),{status:403})
+  await assert.rejects(call('access-audit'),{status:403})
   cookie=root
   sql.prepare('INSERT INTO sessions VALUES(?,?,?),(?,?,?)').run('A',a,Date.now()+60000,'B',b,Date.now()+60000)
   await assert.rejects(call('merchant-status',{...hold,reason:''}),{status:400})
@@ -125,6 +127,11 @@ test('Admin OTP isolation, per-store reporting, permission checks and revocation
   assert.equal(events[1].reason,hold.reason)
   await call('accounts',{action:'remove',email:staff.email})
   await call('accounts',staff)
+  const audit=await read('access-audit?merchant='+a+'&email=STAFF%40example.com')
+  assert.deepEqual(audit.items.map(event=>event.action),['add','remove','add'])
+  assert(audit.items.every(event=>event.actor===owner&&event.merchant===a&&event.target===staff.email&&event.at>0))
+  assert.deepEqual((await read('access-audit?merchant='+b)).items,[])
+  assert.equal((await read('access-audit?offset=1&merchant='+a+'&email=staff%40example.com')).items.length,2)
   cookie=session
   await assert.rejects(call('me'),{status:401})
   cookie=root
