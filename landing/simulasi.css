@@ -1,0 +1,74 @@
+/* Playable payment flow inside the three step panels */
+#dana{scroll-margin-top:8px}
+.sim-note{max-width:60ch;margin:16px auto 0;text-align:center}
+.steps article{display:flex;flex-direction:column;min-width:0}
+.steps article:has(.sim:not([hidden])){--ink:#f2faf6;--sub:#c8d6d3;--focus:#a9f1d9;padding:clamp(20px,2.2vw,30px)}
+.steps article:has(.sim:not([hidden]))>svg{margin-bottom:22px}
+.steps article:has(.sim:not([hidden]))>h3{margin-bottom:8px}
+.steps article:has(.sim:not([hidden]))>p{font-size:15px;line-height:1.5}
+.sim{display:flex;flex-direction:column;gap:14px;flex:1;margin-top:22px;min-width:0}
+.sim:focus{outline:0}
+.sim[hidden],.sim [hidden]{display:none!important}
+.sim p{margin:0}
+.sim-field{display:grid;gap:6px;font-size:14px;color:var(--sub)}
+.sim-field input{width:100%;min-width:0;min-height:46px;padding:0 14px;border:1px solid #7fa398;border-radius:14px;background:#0b1715;color:var(--ink);font-size:17px;font-weight:550}
+.sim-field input[aria-invalid=true]{border-color:#ffab97}
+.sim-assets{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.sim-assets legend{margin-bottom:6px;color:var(--sub);font-weight:450}
+.sim-assets label{position:relative}
+.sim-assets input{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;cursor:pointer}
+.sim-assets span{display:grid;place-items:center;min-height:46px;border:1px solid #7fa398;border-radius:14px;font-weight:550}
+.sim-assets input:checked+span{background:#b6e8d8;border-color:#b6e8d8;color:#12261f}
+.sim-assets input:focus-visible+span{outline:2px solid var(--focus);outline-offset:3px}
+.sim-go{min-height:48px;margin-top:auto;border:0;border-radius:50px;padding:10px 20px;background:#fff;color:#101817;font-weight:600}
+.sim-go:hover{background:#9ce4d1}
+#dana .sim-error{color:#ffc0b0;font-size:14px;line-height:1.45}
+.sim-error:empty{display:none}
+#dana .sim-empty{display:grid;place-items:center;flex:1;min-height:150px;padding:24px;border:1px dashed #6d8f85;border-radius:18px;text-align:center;font-size:15px}
+
+/* The customer's checkout is a light page, as on pay.drackpay.online */
+.sim-paper{--ink:#171d1d;--sub:#4d5a57;--focus:#08785a;display:flex;flex-direction:column;flex:1;gap:12px;padding:18px;border-radius:18px;background:#fff;color:var(--ink)}
+.sim-bill{display:flex;justify-content:space-between;gap:12px}
+.sim-bill>div{text-wrap:balance;display:grid;align-content:start;gap:3px;min-width:0;font-size:14px;color:var(--sub);overflow-wrap:anywhere}
+.sim-bill strong{font-size:24px;line-height:1.2;font-weight:600;letter-spacing:-.03em;color:var(--ink)}
+.sim-bill figure{flex:none;margin:0;text-align:center;font-size:12px;font-weight:600;color:#7c3d06}
+.sim-bill svg{display:block;width:92px;margin:0 0 2px;fill:#171d1d;stroke:none}
+#dana .sim-paper p{color:var(--sub);font-size:14px;line-height:1.45}
+.sim-address span{display:block}
+.sim-address code{font:500 14px/1.4 ui-monospace,Consolas,monospace;color:var(--ink);overflow-wrap:anywhere}
+.sim-paper .sim-field input{background:#fff;color:var(--ink);border-color:#71837e}
+.sim-paper .sim-field input:read-only{background:#eef3f1}
+#dana .sim-paper .sim-hint{overflow-wrap:anywhere}
+#dana .sim-paper .sim-hint[data-state=wrong],#dana .sim-paper:has([aria-invalid=true]) .sim-hint{color:#a12b15}
+.sim-paper .sim-go{background:#14342f;color:#fff}
+.sim-paper .sim-go:hover{background:#1f5047}
+
+#sim-rows{list-style:none;padding:0;display:grid}
+#sim-rows:empty{display:none}
+#sim-rows li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 12px;align-items:center;padding:12px 0;border-top:1px solid #ffffff2e}
+#sim-rows li:first-child{border:0;padding-top:0}
+#sim-rows strong{font-weight:600;overflow-wrap:anywhere}
+#sim-rows span{grid-area:2/1;color:var(--sub);font-size:15px;overflow-wrap:anywhere}
+#sim-rows b{grid-area:1/2/3/3;padding:5px 11px;border-radius:20px;background:#ffffff1f;font-size:13px;font-weight:600}
+#sim-rows [data-state=confirming] b{background:#f0d6a0;color:#3b2904}
+#sim-rows [data-state=paid] b{background:#a7ecdb;color:#0f2d25}
+#sim-dots{display:block;width:100%;height:100px;color:#a7ecdb;--off:#ffffff26}
+#dana #sim-count{margin-top:8px;color:var(--ink);font-size:15px;font-weight:600}
+#dana #sim-result{font-size:15px;line-height:1.5}
+#sim-result:empty{display:none}
+.sim-after{display:flex;flex-wrap:wrap;gap:8px 10px;margin-top:auto}
+.sim-after>*{display:inline-flex;align-items:center;justify-content:center;flex:1 1 auto;min-height:46px;padding:0 16px;border:1px solid #7fa398;border-radius:50px;background:none;color:var(--ink);font-size:15px;font-weight:600;text-decoration:none}
+.sim-after a{background:#fff;border-color:#fff;color:#101817}
+.sim-after>:hover{background:#9ce4d1;border-color:#9ce4d1;color:#14241e}
+
+/* A globe that can be turned by hand. Vertical swipes still scroll the page. */
+#world{cursor:grab;touch-action:pan-y}
+#world.held{cursor:grabbing}
+
+@media(max-width:1000px){
+  .steps{grid-template-columns:minmax(0,1fr)}
+  .steps article:has(.sim:not([hidden]))>svg{display:none}
+}
+@media(forced-colors:active){
+  .sim-assets input:checked+span{outline:3px solid Highlight;outline-offset:-3px}
+}
