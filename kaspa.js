@@ -93,6 +93,9 @@ export function kaspaStore(db,addresses,owner=()=>null){
     created INTEGER NOT NULL,startScore INTEGER NOT NULL,tx TEXT UNIQUE,blockHash TEXT,paidAt INTEGER,
     checkedAt INTEGER,orderRef TEXT NOT NULL)`)
   db.exec('CREATE UNIQUE INDEX IF NOT EXISTS kas_open ON kas_orders(recipient,units) WHERE paidAt IS NULL')
+  // A round of checks reads the orders that are open, not every order ever made.
+  db.exec('CREATE INDEX IF NOT EXISTS kas_claimed ON kas_orders(checkedAt) WHERE paidAt IS NULL AND tx IS NOT NULL')
+  db.exec('CREATE INDEX IF NOT EXISTS kas_recipient ON kas_orders(recipient)')
   const fields='id,requestId,recipient,units,created,startScore,tx,blockHash,paidAt,checkedAt,orderRef'
   const invoices=`(SELECT ${fields},0 AS shared FROM kas_invoices UNION ALL SELECT ${fields},1 AS shared FROM kas_orders)`
   const counted=id=>db.prepare(`SELECT * FROM kas_payments WHERE invoice=?
@@ -233,12 +236,16 @@ export function kaspaStore(db,addresses,owner=()=>null){
     const wait=active?0:Math.min((now-row.created)/60,86400000)
     return now-(row.checkedAt||0)>=Math.max(wait,19000)
   }
+  const claimed=`SELECT ${fields},1 AS shared FROM kas_orders INDEXED BY kas_claimed WHERE paidAt IS NULL AND tx IS NOT NULL`
+  const legacy=`SELECT ${fields},0 AS shared FROM kas_invoices i WHERE paidAt IS NULL
+    OR NOT EXISTS(SELECT 1 FROM kas_orders o WHERE o.recipient=i.recipient)`
+  const waiting=()=>!!(db.prepare(claimed+' LIMIT 1').get()||db.prepare(legacy+' LIMIT 1').get())
   // Called by a server timer, so payments are recorded with every checkout page closed.
   async function sweep(limit=5,notify){
     const now=Date.now()
     if(busy())return
     for(const [id,at] of watched)if(now-at>=600000)watched.delete(id)
-    const rows=db.prepare(`SELECT * FROM ${invoices} WHERE (shared=1 AND tx IS NOT NULL AND paidAt IS NULL) OR (shared=0 AND (paidAt IS NULL OR recipient NOT IN (SELECT recipient FROM kas_orders))) ORDER BY COALESCE(checkedAt,0)`).all()
+    const rows=db.prepare(claimed).all().concat(db.prepare(legacy).all()).sort((a,b)=>(a.checkedAt||0)-(b.checkedAt||0))
       .filter(row=>(addresses.includes(row.recipient)||owner(row.recipient))&&due(row,now)).slice(0,limit)
     if(!rows.length)return
     const tip=await score()
@@ -248,7 +255,7 @@ export function kaspaStore(db,addresses,owner=()=>null){
       catch{retry.set(row.id,now+60000)}
     }
   }
-  return {create,createOrder,verify,view,get,byRequest,watch,sweep,
+  return {create,createOrder,verify,view,get,byRequest,watch,sweep,waiting,
     list:(limit=100,pool=addresses)=>db.prepare(`SELECT * FROM ${invoices}
       WHERE recipient IN (SELECT value FROM json_each(?)) ORDER BY created DESC LIMIT ?`)
       .all(JSON.stringify(pool),limit).map(view)}

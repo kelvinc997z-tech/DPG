@@ -50,7 +50,7 @@ export function commerce(db,check,admin,lookup){
     check(u?.protocol==='https:'&&!u.port&&!u.username&&!u.password&&!u.search&&!u.hash&&/^[a-z0-9.-]+\.[a-z]{2,}$/.test(u.hostname)&&!/(^|\.)(localhost|local|internal|drackpay\.online)$/.test(u.hostname)&&u.href.length<300,400,'Invalid webhook URL')
     let records
     try{
-      const result=await fetch('https://cloudflare-dns.com/dns-query?type=TXT&name=_drackpay.'+u.hostname,{headers:{Accept:'application/dns-json'},redirect:'error',signal:AbortSignal.timeout(5000)})
+      const result=await fetch('https://cloudflare-dns.com/dns-query?type=TXT&name=_drackpay.'+u.hostname,{headers:{Accept:'application/dns-json'},redirect:'manual',signal:AbortSignal.timeout(5000)})
       if(result.ok)records=(await result.json()).Answer
     }catch{}
     check(records?.some(r=>r.type===16&&r.data==='"'+proof(m)+'"'),409,'Webhook domain not verified')
@@ -193,6 +193,8 @@ export function commerce(db,check,admin,lookup){
       db.exec('UPDATE deliveries SET attempts=attempts+1,code=?,due=? WHERE id=?',code,due,e.id)
     }))
   }
-  return {route,emit,flush,sandbox,portal,key:s=>get('SELECT merchant,scope FROM developer WHERE digest=?',digest(s))}
+  // When the next delivery is due, or null.
+  const next=()=>get('SELECT due FROM deliveries WHERE due IS NOT NULL ORDER BY due LIMIT 1')?.due??null
+  return {route,emit,flush,next,sandbox,portal,key:s=>get('SELECT merchant,scope FROM developer WHERE digest=?',digest(s))}
 }
 function reference(id,next){return 'SUB-'+id.slice(0,16)+'-'+next}
