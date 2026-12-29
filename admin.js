@@ -151,6 +151,25 @@ async function openTab(name){
     if(active){item.setAttribute('aria-current','page');$('heading').textContent=item.textContent}
     else item.removeAttribute('aria-current')
   }
+  if(tab==='swaps'){
+    const orders=await api('swaps')
+    $('swaps').replaceChildren(el('h2','100 permintaan terakhir · status terakhir tercatat'),
+      ...orders.map(r=>el('p',[date(r.updated),r.provider,r.network,r.amount+' USDT',r.status].join(' · '))))
+    if(!orders.length)$('swaps').textContent='Belum ada permintaan swap.'
+  }
+  if(tab==='applications'){
+    const list=await api('applications')
+    const labels={review:'Dalam tinjauan',waiting:'Menunggu mitra',rejected:'Ditolak',pending:'Diajukan'}
+    $('applications').replaceChildren(...list.map(({name,id,created,data})=>el('article',
+      el('h2',name+' · '+data.service),el('p',data.name+' · '+data.country+' · '+date(created)+' · '+labels[data.status]),
+      ...['review','waiting','rejected'].filter(k=>data.status!==k&&data.status!=='rejected').map(status=>button(labels[status],run(async()=>{
+        if(status==='rejected'&&!confirm('Tolak pengajuan ini?'))return
+        await api('applications',{id,status})
+        await openTab('applications')
+      })))
+    )))
+    if(!list.length)$('applications').textContent='Belum ada pengajuan.'
+  }
   if(tab==='transactions')await transactions()
   if(tab==='settings'){scope();await accounts();await invitations()}
 }
@@ -161,7 +180,7 @@ run(async()=>{
   user=await api('me')
   $('role').textContent=roles[user.role]+' · '+user.email
   $('nav').hidden=$('app').hidden=$('logout').hidden=false
-  tabs[2].hidden=user.role!=='owner'
+  tabs[4].hidden=tabs[3].hidden=tabs[2].hidden=user.role!=='owner'
   await loadStores()
   await openTab('merchants')
   setInterval(()=>api('me').catch(()=>{}),60000)

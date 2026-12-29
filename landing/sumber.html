@@ -39,6 +39,11 @@
   </section>
   <section id="api">
     <h2 data-en="API documentation">Dokumentasi API</h2>
+    <h3 data-en="Server access">Akses server</h3>
+    <p data-en="Create a key under Developers. Send Authorization: Bearer &lt;key&gt; to https://merchant.drackpay.online from your server only. Read keys can access methods, invoices and reports. Write keys also issue invoices. Use GET /api/methods to check the expected wallet.">Buat kunci di menu Pengembang. Kirim Authorization: Bearer &lt;kunci&gt; ke https://merchant.drackpay.online hanya dari server Anda. Akses baca mencakup metode, tagihan, dan laporan. Akses tulis juga dapat menerbitkan tagihan. Periksa alamat penerima lewat GET /api/methods.</p>
+    <p data-en="Test keys support GET and POST /api/invoices only. Up to 100 test orders are kept for 24 hours. No checkout, funds or webhook events.">Kunci uji hanya mendukung GET dan POST /api/invoices. Maksimal 100 tagihan uji tersimpan selama 24 jam tanpa checkout, dana, atau webhook.</p>
+    <h3>Webhook</h3>
+    <p data-en="Publish the TXT value shown in Developers at _drackpay.your-webhook-host before saving the HTTPS endpoint. Check Drack-Signature against the hex HMAC-SHA256 of Drack-Timestamp, a dot and the exact request body using the displayed secret as UTF-8. Reject timestamps older than five minutes (milliseconds), deduplicate by id and confirm invoice status via API before fulfillment. Return 2xx. Failed deliveries retry after 1, 4, 16 and 64 minutes.">Pasang nilai TXT dari menu Pengembang di _drackpay.nama-host-webhook sebelum menyimpan URL HTTPS. Cocokkan Drack-Signature dengan HMAC-SHA256 heksadesimal dari Drack-Timestamp, titik, dan isi permintaan asli. Gunakan kunci UTF-8 yang ditampilkan. Periksa waktu dalam milidetik dengan toleransi lima menit. Abaikan id yang sudah diproses dan periksa status tagihan lewat API sebelum mengirim barang. Balas dengan 2xx. Jika gagal, pengiriman diulang setelah 1, 4, 16, dan 64 menit.</p>
     <dl class="resource-api">
       <dt><code>POST /api/invoices</code></dt>
       <dd data-en="Create an invoice on the merchant host. Authentication and an Idempotency-Key header are required. Amounts are strings in the asset’s smallest unit.">Buat tagihan pada host merchant. Autentikasi dan header Idempotency-Key wajib disertakan. Gunakan string untuk nominal dalam satuan terkecil aset.</dd>

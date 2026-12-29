@@ -15,6 +15,8 @@
     <button data-tab="merchants">Merchant</button>
     <button data-tab="transactions">Transaksi</button>
     <button data-tab="settings" hidden>Pengaturan</button>
+    <button data-tab="applications" hidden>Pengajuan</button>
+    <button data-tab="swaps" hidden>Swap</button>
   </nav>
   <button hidden id="logout">Keluar</button>
 </header>
@@ -33,6 +35,8 @@
   </section>
   <div id="app" hidden>
     <div class="heading"><div><p id="role"></p><h1 id="heading"></h1></div><button id="refresh">Muat ulang</button></div>
+    <section id="swaps" hidden></section>
+    <section id="applications" hidden></section>
     <section id="merchants" hidden>
       <div class="toolbar"><input id="search" type="search" placeholder="Cari nama, email, atau ID merchant" aria-label="Cari merchant"><span id="count"></span></div>
       <div class="panel"><table><thead><tr><th>Merchant</th><th>Email</th><th>Transaksi terakhir</th><th>Transaksi</th><th></th></tr></thead><tbody id="stores"></tbody></table><p hidden class="empty" id="noStores">Tidak ada merchant.</p></div>

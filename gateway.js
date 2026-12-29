@@ -346,6 +346,9 @@ function show(r){
      await list()
    }else if(walletPay)await walletAction(r,false)
  })
+ $('printReceipt').hidden=!paid
+ $('printReceipt').textContent=t('Cetak bukti pembayaran','Print receipt')
+ $('printReceipt').onclick=()=>window.print()
  $('verify').hidden=paid||(kas&&r.status==='confirming')
  $('hashLabel').textContent=kas?'Kaspa Tx ID':t('Hash transaksi','Transaction hash')
  $('verifyButton').textContent=t('Verifikasi transaksi','Verify transaction')

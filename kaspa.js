@@ -234,7 +234,7 @@ export function kaspaStore(db,addresses,owner=()=>null){
     return now-(row.checkedAt||0)>=Math.max(wait,19000)
   }
   // Called by a server timer, so payments are recorded with every checkout page closed.
-  async function sweep(limit=5){
+  async function sweep(limit=5,notify){
     const now=Date.now()
     if(busy())return
     for(const [id,at] of watched)if(now-at>=600000)watched.delete(id)
@@ -244,7 +244,7 @@ export function kaspaStore(db,addresses,owner=()=>null){
     const tip=await score()
     for(const row of rows){
       if(busy())return
-      try{await scan(row,tip);retry.delete(row.id)}
+      try{await scan(row,tip);retry.delete(row.id);notify?.(view(get(row.id)))}
       catch{retry.set(row.id,now+60000)}
     }
   }

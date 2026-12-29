@@ -87,6 +87,16 @@ const state=row=>el('span',{class:'states'},
 // ---- requests
 
 const translations={
+  'Webhook domain not verified':'Catatan TXT belum ditemukan. Periksa nama host dan tunggu pembaruan DNS.',
+  'Invalid webhook URL':'Gunakan URL HTTPS publik tanpa parameter.',
+  'Account conflict':'Email sudah terdaftar atau akses telah berubah.',
+  'Invalid or duplicate email':'Periksa email. Alamat ini mungkin sudah ada.',
+  'Refund exceeds payment':'Jumlah melebihi sisa pembayaran yang terkonfirmasi.',
+  'Remove subscription first':'Hapus jadwal langganan pelanggan ini terlebih dahulu.',
+  'Invoice already linked':'Tagihan sudah terhubung ke pelanggan lain.',
+  'Check service and country':'Periksa kode negara dan pengajuan yang sudah ada.',
+  'Invalid TX ID':'Periksa format TX ID.',
+  'Key limit reached':'Hapus kunci lama sebelum membuat kunci baru.',
   'Receiving address changed':'Alamat penerima berubah. Muat ulang halaman dan periksa alamat.',
   'No unused Kaspa addresses':'Semua alamat KAS sudah terpakai. Tambahkan alamat penerima baru.',
   'Kaspa indexer unavailable':'Data Kaspa sedang tidak bisa dibaca. Coba lagi sebentar lagi.',
@@ -369,19 +379,25 @@ function renderInvoices(total){
 // ---- loading. A newer request always wins over an older, slower one.
 
 let turn=0
-const view=()=>['#invoices','#payments'].includes(location.hash)?location.hash.slice(1):'overview'
+const view=()=>all('nav a[data-view]').some(a=>a.hash===location.hash)?location.hash.slice(1):'overview'
 async function load(){
   const mine=++turn,name=view(),box=name==='overview'?$('overview'):$('results')
   box.setAttribute('aria-busy','true')
   try{
     const [report,list]=await Promise.all([
       call('/api/report?'+new URLSearchParams({days:$('period').value,zone})),
-      name!=='overview'&&call(query({limit:String(Math.min(1000,Math.max(50,shown.length)))}))])
+      ['payments','invoices'].includes(name)&&call(query({limit:String(Math.min(1000,Math.max(50,shown.length)))}))])
     if(mine!==turn)return
     figures=report
     loaded=true
     renderNetworks(report.assets)
     renderOverview(report)
+    if(!$('workspace').hidden){
+      const nodes=await workspace(name,report)
+      if(mine!==turn)return
+      $('workspace').replaceChildren(...nodes)
+      if(name==='settings')$('workspace').prepend($('receiving'))
+    }
     if(list){shown=list.items;next=list.next;renderInvoices(list.total)}
     problem()
     $('updated').textContent=t('Diperbarui ','Updated ')+clock(Date.now())
@@ -409,7 +425,12 @@ function show(){
   const name=view()
   $('overview').hidden=name!=='overview'
   const payments=name==='payments'
-  $('invoices').hidden=name==='overview'
+  $('invoices').hidden=!['payments','invoices'].includes(name)
+  $('workspace').hidden=name==='overview'||!$('invoices').hidden
+  $('positions').after($('receiving'))
+  $('workspace').replaceChildren()
+  $('rail').classList.remove('expanded')
+  $('menu').setAttribute('aria-expanded','false')
   $('statusFilter').hidden=payments
   $('filters').elements.status.disabled=payments
   $('dateLabel').textContent=payments?t('Diterima','Received'):t('Dibuat','Created')
@@ -465,8 +486,8 @@ $('export').onclick=run(async()=>{
   setTimeout(()=>URL.revokeObjectURL(link.href),1000)
 })
 // Session expiry is enforced by the server. Refresh only visible reports.
-setInterval(()=>{if(!document.hidden&&!$('overview').contains(document.activeElement?.closest('.bars')))load()},30000)
-document.addEventListener('visibilitychange',()=>{if(!document.hidden)load()})
+setInterval(()=>{if($('workspace').hidden&&!document.hidden&&!$('overview').contains(document.activeElement?.closest('.bars')))load()},30000)
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&$('workspace').hidden)load()})
 window.addEventListener('pageshow',event=>{if(event.persisted)location.reload()})
 
 // ---- dialogs
@@ -520,6 +541,7 @@ function addAddress(token){
 }
 $('addAddress').onclick=()=>{
   $('create').close()
+  if(!['overview','settings'].includes(view()))location.hash='overview'
   addAddress(form.elements.token.value)
 }
 function openCreate(){
@@ -618,6 +640,19 @@ function invoiceParts(row){
   if(row.status==='pending'&&sepolia&&row.registerData)buttons.unshift(el('button',{type:'button',class:'primary',onclick:run(()=>register(row,status),detailError)},t('Daftarkan di Sepolia','Register on Sepolia')))
 
   const parts=[el('div',{class:'sum'},el('b',{},format(row.units,row.token),' ',el('span',{class:'unit'},row.token)),el('div',{class:'states'},[...state(row).children],tag(kas||bsc)))]
+  if(methods.emailAccount)buttons.push(action(t('Tautkan pelanggan','Link customer'),async()=>{
+    const clients=await business('customers')
+    popup(t('Pelanggan','Customers'),clients.length?editor([choices(t('Pilih pelanggan','Choose customer'),'id',clients.map(c=>[c.id,c.name+' · '+c.email]))],save,async d=>{
+      await business('customers',{action:'link',id:d.id,invoice:row.id})
+      $('toolbox').close()
+      if(view()==='customers')load()
+    }):note(t('Tambahkan pelanggan dari menu Pelanggan.','Add a customer from Customers.')))
+  }))
+  if(waiting)buttons.push(action(t('Kode tombol','Button code'),()=>reveal(t('Sematkan di toko','Embed in store'),'<a href="'+link+'" target="_blank" rel="noopener">DRACK Pay</a>')))
+  if(row.status==='paid'){
+    buttons.push(action(t('Cetak bukti','Print receipt'),()=>window.print()))
+    if(methods.emailAccount)buttons.push(action(t('Ajukan pengembalian','Request refund'),()=>refundRequest(row)))
+  }
   if(row.orderRef)parts.push(el('p',{class:'order'},t('Pesanan ','Order '),el('strong',{},row.orderRef)))
   if(waiting&&methods.checkout&&navigator.share&&(kas||bsc))buttons.push(el('button',{type:'button',onclick:async()=>{
     try{
@@ -717,3 +752,177 @@ async function profile(){
   showAddress()
 }
 profile().then(show).catch(problem)
+
+// Merchant workspace
+$('menu').onclick=()=>$('menu').setAttribute('aria-expanded',String($('rail').classList.toggle('expanded')))
+$('navigation').onclick=e=>{if(e.target.closest('a')&&$('rail').classList.contains('expanded'))$('menu').click()}
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&$('rail').classList.contains('expanded'))$('menu').click()})
+const business=(name,body)=>call('/api/business/'+name,{body})
+const note=text=>el('p',{},text)
+const box=(label,...nodes)=>el('div',{class:'box'},el('h2',{},label),...nodes)
+const action=(label,onclick)=>el('button',{type:'button',onclick:run(onclick)},label)
+const entry=(title,sub,...actions)=>el('div',{class:'entry'},el('div',{},el('strong',{},title),el('small',{},sub)),...actions)
+const field=(label,name,type='text',props={})=>el('label',{},label,el('input',{name,type,required:true,maxlength:80,...props}))
+const choices=(label,name,items)=>el('label',{},label,el('select',{name,required:true},items.map(([value,text])=>el('option',{value},text))))
+const external=(href,text)=>el('a',{href,target:'_blank',rel:'noopener'},text+' ↗')
+const save=t('Simpan','Save'),removeText=t('Hapus','Delete')
+function editor(fields,label,submit){
+  const error=el('p',{class:'error',role:'alert'})
+  const f=el('form',{},fields,el('button',{class:'primary'},label))
+  f.onsubmit=run(async()=>{await submit(Object.fromEntries(new FormData(f)))},error)
+  return el('div',{},f,error)
+}
+function popup(title,...contents){
+  const dialog=$('toolbox')
+  dialog.replaceChildren(box(title,...contents,action(t('Tutup','Close'),()=>dialog.close())))
+  dialog.onclose=()=>dialog.replaceChildren()
+  if(!dialog.open)dialog.showModal()
+}
+function reveal(title,value){
+  const copy=el('textarea',{readonly:true,'aria-label':title},value)
+  popup(title,copy,action(t('Salin','Copy'),async e=>{
+    copy.select()
+    await navigator.clipboard.writeText(value)
+    e.target.textContent=t('Disalin','Copied')
+  }))
+}
+async function change(kind,data){
+  const result=await business(kind,data)
+  if(result.secret)reveal(t('Simpan sekarang. Kunci hanya ditampilkan sekali.','Save now. This key is shown only once.'),result.secret)
+  await load()
+}
+function refundRequest(row){
+  popup(t('Pengembalian dana','Refund')+' · '+row.orderRef,
+    note(t('Catat permintaan. Transfer dilakukan sendiri dari dompet toko.','Record the request. Transfer funds separately from your wallet.')),
+    editor([field(t('Nominal','Amount')+' · '+row.token,'amount','text',{inputmode:'decimal'}),field(t('Alasan','Reason'),'name')],save,async d=>{
+      await business('refunds',{invoice:row.id,name:d.name,units:units(d.amount,row.token)})
+      $('toolbox').close()
+      $('detail').close()
+      if(view()==='refunds')load()
+      else location.hash='refunds'
+    }))
+}
+async function analytics(report){
+  const days=report.days,now=Date.now(),span=days*86400000
+  const rows=[]
+  let before=''
+  do{
+    const page=await call('/api/report/invoices?'+new URLSearchParams({limit:1000,...(before?{before}:{})}))
+    rows.push(...page.items)
+    before=page.next
+  }while(before&&rows.at(-1)?.created>=now-2*span)
+  const period=choices(t('Periode','Period'),'range',[7,30,90].map(n=>[n,n+t(' hari',' days')]))
+  period.lastChild.value=days
+  period.lastChild.onchange=e=>{$('period').value=e.target.value;load()}
+  const groups=report.assets.map(a=>{
+    const cohort=n=>rows.filter(r=>r.token===a.token&&r.created>=now-(n+1)*span&&r.created<now-n*span)
+    const current=cohort(0),prev=cohort(1)
+    const paid=list=>list.filter(r=>r.status==='paid')
+    const rate=list=>list.length?(100*paid(list).length/list.length).toLocaleString(locale,{maximumFractionDigits:1})+'%':'—'
+    const total=list=>amount(paid(list).reduce((sum,r)=>sum+BigInt(r.units),0n).toString(),a.token)
+    return box(a.token+' · '+network(a.chain),note(t('Persentase tagihan lunas','Paid invoice rate')),
+      el('div',{class:'big'},rate(current)),el('progress',{max:current.length||1,value:paid(current).length}),
+      entry(t('Periode ini','Current period'),paid(current).length+' / '+current.length,total(current)),
+      entry(t('Periode sebelumnya','Previous period'),paid(prev).length+' / '+prev.length,total(prev)),
+      ...['pending','confirming','underpaid'].map(s=>entry(statusName(s),current.filter(r=>r.status===s).length)))
+  })
+  return [el('div',{class:'tools'},period,note(t('Berdasarkan waktu pembuatan dan nilai tagihan.','By invoice creation time and face value.'))),el('div',{class:'pair'},groups)]
+}
+async function workspace(kind,report){
+  if(kind==='analytics')return analytics(report)
+  if(kind==='swap')return [box('USDT → KAS',note(t('Estimasi terbuka untuk umum. Pesanan memerlukan kode pilot dan wilayah yang disetujui.','Public quotes. Orders require a pilot code and an eligible location.')),external('https://pay.drackpay.online/swap',t('Lihat estimasi','Get quote')))]
+  if(kind==='settings')return [box(methods.shop||'DRACK Pay',...report.assets.map(a=>entry(a.token,network(a.chain),recipient(a.token)||'—')),el('a',{href:'#team'},t('Kelola tim','Manage team')))]
+  if(!methods.emailAccount)return [box(t('Akun email diperlukan','Email account required'),note(t('Masuk dengan email merchant untuk mengakses menu ini.','Sign in with a merchant email to access this page.')))]
+  const data=await business(kind)
+  const submit=d=>change(kind,d)
+  const remove=r=>action(removeText,()=>{if(confirm(t('Hapus data ini?','Delete this record?')))return submit({action:'remove',id:r.id,email:r.email})})
+  const list=(label,items)=>box(label+' · '+items.length,...(items.length?items:[note(t('Belum ada data.','No records yet.'))]))
+  const email=field('Email','email','email',{maxlength:254})
+  const price=[choices(t('Aset','Asset'),'token',report.assets.map(a=>[a.token,a.token])),field(t('Nominal','Amount'),'amount','text',{inputmode:'decimal'})]
+  const priceData=d=>({token:d.token,units:units(d.amount,d.token)})
+  if(kind==='customers')return [
+    box(t('Pelanggan baru','New customer'),editor([field(t('Nama','Name'),'name'),email],save,submit)),
+    list(t('Daftar pelanggan','Customers'),data.map(c=>entry(c.name,c.email,!!c.invoices?.length&&action(t('Tagihan','Invoices')+' · '+c.invoices.length,async()=>{
+      const rows=[]
+      for(let i=0;i<c.invoices.length;i+=5)rows.push(...await Promise.all(c.invoices.slice(i,i+5).map(id=>call('/api/invoices/'+id))))
+      popup(c.name,...rows.map(r=>entry(r.orderRef,amount(r.units,r.token)+' · '+statusName(r.status),
+        action(t('Detail','Details'),()=>{$('toolbox').close();openInvoice(r.id)}),
+        action(t('Lepas','Unlink'),async()=>{
+          if(!confirm(t('Lepas tagihan dan cabut tautan portal?','Unlink invoice and revoke portal link?')))return
+          await submit({action:'unlink',id:c.id,invoice:r.id})
+          $('toolbox').close()
+        }))),
+        note(t('Siapa pun yang memiliki tautan dapat membuka semua tagihan di atas selama 24 jam. Tautan baru menggantikan yang lama.','Anyone with the link can open the invoices above for 24 hours. New links replace older ones.')),
+        action(t('Buat tautan portal','Create portal link'),async()=>{
+          const {url}=await business(kind,{action:'portal',id:c.id,snapshot:c.snapshot})
+          reveal(t('Bagikan hanya kepada pelanggan ini','Share only with this customer'),url)
+          load()
+        }),
+        c.expires&&action(t('Cabut tautan','Revoke link'),async()=>{
+          await submit({action:'revoke',id:c.id});$('toolbox').close()
+        }))
+    }),remove(c))))]
+  if(kind==='products')return [
+    box(t('Produk baru','New product'),editor([field(t('Nama produk','Product name'),'name'),...price],save,d=>submit({name:d.name,...priceData(d)}))),
+    list(t('Katalog','Catalog'),data.map(p=>entry(p.name,amount(p.units,p.token),action(t('Buat tautan','Create link'),()=>{
+      openCreate()
+      form.elements.token.value=p.token
+      form.elements.amount.value=plain(p.units,p.token).replace(/0+$/,'').replace(/\.$/,'')
+      describe()
+      form.elements.orderRef.focus()
+    }),remove(p))))]
+  if(kind==='subscriptions'){
+    const clients=await business('customers')
+    if(!clients.length)return [box(t('Jadwal tagihan','Billing schedule'),el('a',{href:'#customers'},t('Tambahkan pelanggan terlebih dahulu','Add a customer first')))]
+    return [box(t('Jadwal baru','New schedule'),note(t('Buat tagihan saat jatuh tempo. Pelanggan membayar setiap periode secara manual.','Issue an invoice when due. Customers pay manually each cycle.')),
+      editor([choices(t('Pelanggan','Customer'),'customer',clients.map(c=>[c.id,c.name+' · '+c.email])),...price,choices(t('Setiap','Every'),'days',[7,30,90,365].map(n=>[n,n+t(' hari',' days')])),field(t('Mulai','Start'),'next','date',{value:new Date().toLocaleDateString('sv-SE')})],save,d=>submit({...priceData(d),customer:d.customer,next:Date.parse(d.next),days:Number(d.days)}))),
+      list(t('Jadwal tagihan','Billing schedule'),data.sort((a,b)=>a.next-b.next).map(s=>{
+        const due=new Date(s.next).toISOString().slice(0,10)
+        return entry(clients.find(c=>c.id===s.customer)?.name||'—',amount(s.units,s.token)+' · '+s.days+t(' hari',' days')+' · '+day(due,{dateStyle:'medium'}),
+          action(t('Kalender','Calendar'),()=>{
+            const stamp=new Date().toISOString().replace(/[-:]/g,'').split('.')[0]+'Z'
+            const lines=['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//DRACK Pay//Billing//EN','BEGIN:VEVENT','UID:'+s.id+'@drackpay.online','DTSTAMP:'+stamp,'DTSTART;VALUE=DATE:'+due.replaceAll('-',''),'RRULE:FREQ=DAILY;INTERVAL='+s.days,'SUMMARY:DRACK Pay '+s.token+' '+plain(s.units,s.token),'URL:https://merchant.drackpay.online/dashboard#subscriptions','END:VEVENT','END:VCALENDAR','']
+            const href=URL.createObjectURL(new Blob([lines.join('\r\n')],{type:'text/calendar'}))
+            el('a',{href,download:'drack-pay.ics'}).click()
+            setTimeout(()=>URL.revokeObjectURL(href),5000)
+          }),
+          s.last&&action(t('Terakhir','Latest'),()=>openInvoice(s.last)),
+          due<=new Date().toLocaleDateString('sv-SE')&&action(t('Terbitkan tagihan','Issue invoice'),async()=>{
+            if(!confirm(t('Buat tagihan untuk ','Issue invoice for ')+amount(s.units,s.token)+'?'))return
+            const orderRef='SUB-'+s.id.slice(0,16)+'-'+s.next
+            const row=await call('/api/invoices',{key:orderRef,expected:recipient(s.token),body:{orderRef,units:s.units,token:s.token}})
+            await business('customers',{action:'link',id:s.customer,invoice:row.id})
+            await submit({action:'advance',id:s.id,next:s.next,invoice:row.id})
+            openInvoice(row.id)
+          }),remove(s))
+      }))]
+  }
+  if(kind==='team')return [box(t('Tambah staf','Add staff'),note(t('Staf hanya bisa melihat toko dan transaksi Anda.','Staff can only view your store and transactions.')),editor([email],t('Beri akses','Grant access'),submit),external('/admin',t('Masuk sebagai staf','Staff login'))),
+    list(t('Staf toko','Store staff'),data.map(r=>entry(r.email,date(r.created),remove(r))))]
+  if(kind==='services'){
+    const names={KYB:t('Verifikasi bisnis','Business verification'),Card:t('Pembelian dengan kartu','Card purchases'),Bank:t('Pencairan bank','Bank payouts')}
+    const statuses={pending:t('Diajukan','Submitted'),review:t('Dalam tinjauan','In review'),waiting:t('Menunggu mitra','Awaiting partner'),rejected:t('Ditolak','Declined')}
+    return [box(t('Ajukan layanan','Request service'),note(t('Layanan menunggu mitra. Pengajuan belum mengaktifkan transaksi.','Partner pending. Applications do not enable transactions.')),
+      editor([choices(t('Layanan','Service'),'service',Object.entries(names)),field(t('Nama badan usaha','Legal business name'),'name'),field(t('Kode negara','Country code'),'country','text',{pattern:'[A-Za-z]{2}',maxlength:2,placeholder:'ID'})],t('Ajukan','Submit'),d=>submit({...d,country:d.country.toUpperCase()}))),
+      list(t('Pengajuan','Applications'),data.map(r=>entry(names[r.service],r.name+' · '+r.country+' · '+date(r.created),statuses[r.status])))]
+  }
+  if(kind==='refunds'){
+    const statuses={pending:t('Diajukan','Requested'),approved:t('Disetujui','Approved'),rejected:t('Ditolak','Rejected'),recorded:t('TX ID tercatat, belum diverifikasi','TX ID recorded, unverified')}
+    return [box(t('Pengembalian manual','Manual refunds'),note(t('Buka transaksi lunas untuk mengajukan pengembalian. Persetujuan tidak mengirim dana.','Open a paid transaction to request a refund. Approval does not transfer funds.')),el('a',{href:'#payments'},t('Lihat transaksi','View transactions'))),
+      list(t('Riwayat','History'),data.map(r=>entry(amount(r.units,r.token)+' · '+statuses[r.status],r.name+' · '+(r.tx||date(r.created)),
+        action(r.orderRef,()=>openInvoice(r.invoice)),r.status==='pending'&&action(t('Setujui','Approve'),()=>submit({id:r.id,action:'approve'})),
+        ['pending','approved'].includes(r.status)&&action(t('Tolak','Reject'),()=>submit({id:r.id,action:'reject'})),
+        r.status==='approved'&&action(t('Catat TX ID','Record TX ID'),()=>popup(t('Transfer dari dompet toko','Transfer from store wallet'),editor([field('TX ID','tx')],save,async d=>{
+          await submit({...d,id:r.id,action:'record'});$('toolbox').close()
+        }))))))]
+  }
+  if(kind==='developers')return [
+    box(t('Kunci API','API keys'),editor([field(t('Nama kunci','Key name'),'name','text',{maxlength:64}),choices(t('Akses','Scope'),'scope',[['test',t('Uji API','Sandbox')],['read',t('Baca laporan','Read reports')],['write',t('Baca dan buat tagihan','Read and issue invoices')]])],t('Buat kunci','Create key'),submit),
+      ...data.keys.map(r=>entry(r.name,r.scope+' · '+date(r.created),remove(r))),
+      note(t('Gunakan Authorization: Bearer <key> dari server Anda. Kunci hanya tampil sekali. Mode uji menyimpan tagihan selama 24 jam tanpa alamat pembayaran.','Send Authorization: Bearer <key> from your server. Keys are shown once. Test orders have no payment address and expire in 24 hours.')),external('https://drackpay.online/sumber#api',t('Dokumentasi API','API documentation'))),
+    box('Webhook',!data.url&&note(t('Tambahkan TXT pada _drackpay.<host webhook> dengan nilai berikut.','Add a TXT record at _drackpay.<webhook host> with this value.')),!data.url&&el('code',{},data.proof),data.url?entry(data.url,'HTTPS',action(t('Putuskan','Disconnect'),()=>{if(confirm(t('Hapus webhook dan riwayatnya?','Remove webhook and history?')))return submit({action:'disconnect'})})):
+      editor([field('URL HTTPS','url','url',{maxlength:299,placeholder:'https://example.com/events'})],save,d=>submit({...d,action:'hook'})),
+      note('Drack-Signature = HMAC-SHA256(secret, Drack-Timestamp + "." + rawBody) · hex')),
+    list(t('Pengiriman terbaru','Recent deliveries'),data.logs.map(r=>entry(short(r.invoice)+' · '+statusName(r.state),r.attempts+' × · '+(r.code?'HTTP '+r.code:'—')+(r.due?' · '+moment(r.due):''),!r.due&&!(r.code>=200&&r.code<300)&&action(t('Kirim ulang','Retry'),()=>submit({id:r.id,action:'retry'})))))]
+  return []
+}

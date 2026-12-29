@@ -76,3 +76,5 @@ dd{margin:3px 0 16px;overflow-wrap:anywhere;user-select:all}
 #invite input[name=country]{max-width:135px;text-transform:uppercase}
 #issued:not(:empty){padding:14px;margin-bottom:12px;background:#23302c;border-radius:12px;color:var(--mint)}
 #issued code{display:block;margin-block:8px;user-select:all;overflow-wrap:anywhere;color:white;font-size:15px}
+#applications article,#swaps p{border-bottom:1px solid var(--line);padding:16px 0;overflow-wrap:anywhere}
+#applications button{margin:8px 16px 0 0}

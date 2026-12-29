@@ -409,3 +409,79 @@ body{min-height:100dvh}
  #create[open]:has(#preview:not([hidden])){width:min(920px,95vw);display:grid;grid-template-columns:1fr 1fr;gap:36px;padding:32px}
  #preview{align-self:center}
 }
+
+/* Merchant navigation */
+:root{--rail:246px}
+body{padding-left:var(--rail)}
+#rail{position:fixed;inset:0 auto 0 0;width:var(--rail);background:#111817;color:white;border:0;border-right:1px solid #ffffff13;z-index:5}
+#rail .bar{width:100%;display:flex;flex-flow:column nowrap;align-items:stretch;min-height:0;height:100%;gap:0;padding:0 14px}
+#rail .brand{display:grid;grid-template-columns:36px 1fr;flex:none;padding:22px 10px 12px;gap:3px 10px;align-items:center}
+#rail .brand img{width:36px;height:36px;grid-row:span 2}
+#rail .brand strong{font-size:19px;line-height:1.15}
+#rail .brand span{display:block;border:0;padding:0;color:#aabfba;font-size:12px;max-width:145px}
+#navigation{flex:1;min-height:0;flex-direction:column;align-self:stretch;justify-content:flex-start;border:0;background:none;border-radius:0;gap:2px;padding:0 2px 14px;overflow:auto;scrollbar-width:thin;order:0}
+#navigation small{font-size:10px;font-weight:650;letter-spacing:.14em;text-transform:uppercase;color:#91a7a1;margin:17px 12px 6px}
+#navigation a{padding:0 12px;min-height:clamp(36px,4.65vh,46px);color:#c5d3d0;font-size:14px;font-weight:500;gap:12px;border:0;border-radius:12px}
+#navigation a:hover{background:#ffffff0b;color:white}
+#navigation a[aria-current]{background:#203c36;color:#a3f4df}
+#navigation svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+#rail .controls{flex:none;justify-content:space-between;border-top:1px solid #ffffff19;padding:15px 0;gap:4px}
+#rail .controls button,#menu{background:transparent;color:white;border:1px solid #ffffff30;min-height:36px;font-size:13px;padding:0 12px;border-radius:30px}
+#rail #logout{background:#e1f7f0;color:#102620}
+#menu{display:none}
+main.wrap,footer.wrap,.environment .wrap{width:calc(100% - clamp(40px,6vw,110px));max-width:1540px}
+.environment .bar{min-height:58px}
+#main{min-height:calc(100dvh - 160px)}
+#main h1:before{display:none}
+#workspace{display:grid;gap:20px;min-width:0}
+#workspace>*{min-width:0}
+.box{padding:clamp(16px,2vw,28px);background:var(--surface);border-radius:22px;border:1px solid var(--line);display:grid;gap:16px;align-content:start;min-width:0;overflow-wrap:anywhere}
+.box h2{font-size:18px;letter-spacing:-.025em}
+.box p,.entry small{color:var(--soft)}
+.box strong{font-weight:600}
+.box a{color:var(--accent)}
+.pair{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,310px),1fr));gap:18px}
+.entry,.tools{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.entry{border-top:1px solid var(--line);padding-top:14px}
+.entry>div:first-child{flex:1;min-width:min(160px,100%);display:grid;gap:4px}
+.entry small{font-size:13px}
+.box form,#toolbox form{display:grid;gap:14px;grid-template-columns:repeat(auto-fit,minmax(min(160px,100%),1fr));align-items:end}
+.box :is(input,select),#toolbox input{width:100%;border-radius:12px}
+.box label,#toolbox label{display:grid;min-width:0;gap:6px;font-size:13px}
+.box button,#toolbox button{border-radius:28px}
+.box .big{font-size:30px;font-weight:550;letter-spacing:-.035em}
+.box progress{width:100%;accent-color:var(--accent)}
+#toolbox{max-width:min(94vw,530px);border-radius:22px}
+#toolbox .box{border:none;padding:4px}
+#toolbox textarea{width:100%;min-height:120px;color:var(--ink);background:var(--page);padding:12px;border:1px solid var(--line);border-radius:12px}
+#workspace #receiving{margin:0}
+@media(max-width:1140px){
+ :root{--rail:218px}
+ #rail .bar{padding:0 9px}
+ #navigation a{font-size:13px;gap:9px;padding:0 8px}
+ .single #metrics>div:first-child .amount{font-size:34px}
+ .single #metrics>div:not(:first-child){padding:14px}
+}
+@media(max-width:939px){
+ body{padding:0}
+ #rail{position:sticky;width:100%;top:0}
+ #rail .bar{display:grid;grid-template-columns:1fr auto;padding:0 16px}
+ #rail .brand{padding:14px 0}
+ #rail .brand span{max-width:38vw}
+ #menu{display:block}
+ #navigation,#rail .controls{display:none;grid-column:1/-1}
+ #rail.expanded :is(#navigation,.controls){display:flex}
+ #navigation{max-height:calc(100dvh - 150px)}
+ #navigation a{font-size:15px;min-height:42px}
+ #rail .controls{justify-content:flex-start;gap:10px}
+ .environment .bar{min-height:44px}
+ main.wrap,footer.wrap,.environment .wrap{width:calc(100% - 32px)}
+}
+@media print{
+ body{padding:0}
+ body>*:not(#detail),#detail :is(button,.actions,.help,form){display:none!important}
+ #detail[open]{position:static;width:100%;max-width:none;height:auto;max-height:none;overflow:visible;border:none;box-shadow:none}
+ #detail:before{content:"DRACK Pay";font-size:22px}
+ #detail::backdrop{background:white}
+}
+#menu{align-self:center}

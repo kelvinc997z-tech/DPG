@@ -25,6 +25,12 @@ test('Worker protects per-merchant BSC invoices, reports and sessions',async t=>
   api.accounts=merchants(sql,[],assert.ok)
   api.kas=kaspaStore(sql,[],api.accounts.owner)
   api.bsc=bscStore(sql)
+  const {commerce}=await import('./commerce.js')
+  api.ctx={storage:{getAlarm:()=>null,setAlarm:()=>{}}}
+  api.biz=commerce(api.db,(ok,status,msg)=>{if(!ok)throw Object.assign(Error(msg),{status})},{},(m,id)=>{
+    const row=api.bsc.get(id)
+    return row?.merchant===m?row:null
+  })
   api.mail={emailFor:id=>id+'@example.org'}
   sql.exec('CREATE TABLE sessions(id TEXT PRIMARY KEY, merchant TEXT, expires INTEGER); CREATE TABLE limits(id TEXT PRIMARY KEY,hits INTEGER,expires INTEGER)')
   const addr='0x'+'a'.repeat(40),other='0x'+'b'.repeat(40)
@@ -48,6 +54,34 @@ test('Worker protects per-merchant BSC invoices, reports and sessions',async t=>
   const methods=await (await request('/api/methods')).json()
   assert.equal(methods.bscAddress,addr)
   assert.equal(methods.nextAddress,null)
+  const biz=(kind,d)=>request('/api/business/'+kind,d)
+  const make=async scope=>(await (await biz('developers',{scope,name:'store'})).json()).secret
+  const auth=key=>({Authorization:'Bearer '+key})
+  const testKey=await make('test'),reader=await make('read'),writer=await make('write')
+  const draft={token:'KAS',units:'120',orderRef:'ORDER-TEST'}
+  const testHeaders={...auth(testKey),'Idempotency-Key':'test-orders'}
+  const fake=await (await request('/api/invoices',draft,testHeaders)).json()
+  assert.equal(fake.test,true)
+  assert.equal(fake.recipient,undefined)
+  assert.equal((await (await request('/api/invoices',draft,testHeaders)).json()).id,fake.id)
+  assert.equal((await request('/api/report',null,auth(testKey))).status,403)
+  assert.equal((await request('/api/invoices',draft,auth(reader))).status,403)
+  assert.equal((await request('/api/report',null,auth(reader))).status,200)
+  assert.equal((await request('/api/business/customers',null,auth(writer))).status,403)
+  assert.equal((await request('/api/wallets',{},auth(writer))).status,403)
+  assert.equal((await request('/api/business/customers',null,{},pay)).status,404)
+  const customer=await (await biz('customers',{email:'abc@example.com',name:'Buyer'})).json()
+  const keys=(await (await biz('developers')).json()).keys
+  assert.equal(keys.length,3)
+  assert.ok(!JSON.stringify(keys).includes(reader))
+  await biz('developers',{action:'remove',id:keys.find(k=>k.scope==='read').id})
+  assert.equal((await request('/api/report',null,auth(reader))).status,401)
+  assert.equal((await biz('developers',{action:'hook',url:'https://127.0.0.1/'})).status,400)
+  const {proof}=await (await biz('developers')).json()
+  const rpc=globalThis.fetch
+  t.mock.method(globalThis,'fetch',async(url,opts)=>url.startsWith('https://cloudflare-dns.com/')?
+    Response.json({Answer:[{type:16,data:JSON.stringify(proof)}]}):rpc(url,opts))
+  const {secret}=await (await biz('developers',{action:'hook',url:'https://shop.example.org/orders'})).json()
   const create=recipient=>request('/api/invoices',{token:'USDT',units:'1200000000000000000',orderRef:'order-1'},
     {'Idempotency-Key':'order001','X-Expected-Recipient':recipient})
   assert.equal((await create(other)).status,409)
@@ -67,8 +101,39 @@ test('Worker protects per-merchant BSC invoices, reports and sessions',async t=>
     {'Idempotency-Key':'order002','X-Expected-Recipient':addr})).status,200)
   const checkout=await (await request(path,null,{},pay)).json()
   assert.deepEqual(checkout,{...invoice,shop:'Alpha'})
+  assert.equal((await biz('customers',{action:'link',id:customer.id,invoice:invoice.id})).status,200)
+  const client=(await (await biz('customers')).json())[0]
+  const issued=await (await biz('customers',{id:client.id,action:'portal',snapshot:client.snapshot})).json()
+  const token=issued.url.split('#')[1]
+  const portal=await (await request('/api/portal',{token},{},pay)).json()
+  assert.equal(portal.shop,'Alpha')
+  assert.deepEqual(portal.items.map(r=>r.id),[invoice.id])
+  assert.ok(!JSON.stringify(portal).includes('abc@example.com'))
+  await biz('customers',{id:client.id,action:'revoke'})
+  assert.equal((await request('/api/portal',{token},{},pay)).status,404)
+  assert.equal((await biz('refunds',{invoice:invoice.id,name:'return',units:'5'})).status,409)
+  sql.prepare("UPDATE bsc_invoices SET tx='abc',paidAt=10 WHERE id=?").run(invoice.id)
+  const refund=await (await biz('refunds',{invoice:invoice.id,name:'return',units:invoice.units})).json()
+  assert.ok(refund.id)
+  assert.equal((await biz('refunds',{invoice:invoice.id,name:'return',units:'1'})).status,409)
+  assert.equal((await biz('refunds',{action:'approve',id:refund.id})).status,200)
+  assert.equal((await biz('refunds',{action:'record',id:refund.id,tx:'0x'+'a'.repeat(64)})).status,200)
+  const {createHmac}=await import('node:crypto')
+  const requests=[]
+  t.mock.method(globalThis,'fetch',async(url,opts)=>{requests.push(opts);return new Response(null,{status:503})})
+  await api.biz.flush()
+  assert.equal(requests.length,2)
+  for(const {headers,body,redirect} of requests){
+    assert.equal(redirect,'manual')
+    assert.equal(headers['Drack-Signature'],createHmac('sha256',secret).update(headers['Drack-Timestamp']+'.'+body).digest('hex'))
+    assert.ok(!body.includes('abc@example.com'))
+  }
+  assert.ok((await (await biz('developers')).json()).logs.every(l=>l.code===503&&l.attempts===1&&l.due>Date.now()))
   sql.prepare('UPDATE sessions SET merchant=?').run(second)
   assert.equal((await request(path)).status,404)
+  assert.deepEqual(await (await biz('customers')).json(),[])
+  assert.equal((await biz('customers',{action:'remove',id:customer.id})).status,400)
+  assert.equal((await biz('refunds',{invoice:invoice.id,name:'return',units:'1'})).status,409)
   assert.equal((await (await request('/api/report')).json()).assets[1].open.count,0)
   assert.equal((await request('/api/logout',{})).status,200)
   assert.equal((await request('/login')).status,200)

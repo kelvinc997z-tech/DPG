@@ -37,7 +37,7 @@ export function administration(db,env,mail,check,json){
     run('DELETE FROM admin_sessions WHERE email=?',email)
     run("DELETE FROM challenges WHERE email=? AND scope='admin'",email)
   }
-  return async(req,data,limit,peer)=>{
+  const handler=async(req,data,limit,peer)=>{
     const {pathname,searchParams:params}=new URL(req.url)
     const path=pathname.slice('/api/admin/'.length),post=req.method==='POST'
     const sid=hash(req.headers.get('Cookie')?.match(/(?:^|;\s*)__Host-drack-admin=([a-f0-9]{64})(?:;|$)/)?.[1]||'')
@@ -63,6 +63,23 @@ export function administration(db,env,mail,check,json){
     const session=get('SELECT email FROM admin_sessions WHERE id=? AND expires>?',sid,Date.now())
     const user=session&&access(session.email)
     check(user,401,'Unauthorized')
+    if(path==='swaps'){
+      check(!post&&user.role==='owner',403,'Access denied')
+      return json(all('SELECT provider,data,result,updated FROM swap_pilot_quotes WHERE claimed=1 ORDER BY rowid DESC LIMIT 100').map(r=>{
+        const q=JSON.parse(r.data)
+        return {provider:r.provider,amount:q.amount,network:q.route.id,status:JSON.parse(r.result||'null')?.status||'unknown',updated:r.updated}
+      }))
+    }
+    if(path==='applications'){
+      check(user.role==='owner',403,'Access denied')
+      if(!post)return json(all("SELECT b.id,b.created,b.data,m.name FROM business b JOIN merchants m ON b.merchant=m.id WHERE kind='services' ORDER BY b.created DESC").map(r=>({...r,data:JSON.parse(r.data)})))
+      check(['review','rejected','waiting'].includes(data.status),400,'Invalid status')
+      const entry=get("SELECT * FROM business WHERE id=? AND kind='services'",data.id)
+      check(entry&&JSON.parse(entry.data).status!=='rejected',409,'Request closed')
+      run('UPDATE business SET data=? WHERE id=?',JSON.stringify({...JSON.parse(entry.data),status:data.status}),data.id)
+      run('INSERT INTO admin_events VALUES(?,?,?,?,?)',user.email,data.id,data.status,entry.merchant,Date.now())
+      return json({ok:true})
+    }
     if(path==='pilot'){
       check(user.role==='owner',403,'Access denied')
       if(!post)return json(all('SELECT id,country,expires FROM swap_invites WHERE expires>? ORDER BY expires DESC',Date.now()))
@@ -120,4 +137,19 @@ export function administration(db,env,mail,check,json){
       ORDER BY t.at DESC,t.id,t.tx LIMIT 26 OFFSET ?`,merchant,merchant,token,token,q,q,q,q,q,offset)
     return json({items:rows.slice(0,25),more:rows.length>25})
   }
+
+  handler.team=(merchant,data,actor)=>{
+    if(!data)return all('SELECT email,created FROM admin_access WHERE merchant=?',merchant)
+    const email=normalize(data.email),remove=data.action==='remove'
+    check(actor&&actor!==email&&email.length<=254&&emailPattern.test(email)&&hash(email)!==owner,400,'Invalid email')
+    check(remove?access(email)?.merchant===merchant:!access(email),409,'Account conflict')
+    db.transactionSync(()=>{
+      clear(email)
+      if(remove)run('DELETE FROM admin_access WHERE email=? AND merchant=?',email,merchant)
+      else run('INSERT INTO admin_access VALUES(?,?,?)',email,merchant,Date.now())
+      run('INSERT INTO admin_events VALUES(?,?,?,?,?)',actor,email,remove?'remove':'add',merchant,Date.now())
+    })
+    return {ok:true}
+  }
+  return handler
 }

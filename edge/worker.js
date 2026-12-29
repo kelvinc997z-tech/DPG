@@ -1,3 +1,4 @@
+import {commerce} from './commerce.js'
 import {swapPilot,swapRoute} from './swap.js'
 import {qrisRoute,qrisSandbox} from './qris.js'
 import {administration} from './admin.js'
@@ -33,8 +34,9 @@ export default {
     if(protocol!=='https:')return Response.redirect(req.url.replace(/^http:/,'https:'),308)
     const customer=hostname===pay
     if(req.method==='GET'||req.method==='HEAD'){
-      if(shared.includes(path)||(customer?['/gateway.js','/swap-ui.js','/swap.css']:['/admin.js','/admin.css','/dashboard.css','/dashboard.js','/login.js','/wallet.js']).includes(path))return asset(path.slice(1))
+      if(shared.includes(path)||(customer?['/portal.js','/gateway.js','/swap-ui.js','/swap.css']:['/admin.js','/admin.css','/dashboard.css','/dashboard.js','/login.js','/wallet.js']).includes(path))return asset(path.slice(1))
       if(customer&&(path==='/'||path==='/checkout'))return asset('gateway.html')
+      if(customer&&path==='/portal')return asset('portal.html')
       if(customer&&path==='/swap')return asset('swap-checkout.html')
       if(customer&&path==='/qris')return asset('qris-checkout.html')
       if(!customer&&path==='/admin')return asset('admin.html')
@@ -44,7 +46,7 @@ export default {
       }
       if(!customer&&path==='/api/registration')return json({enabled:!!env.RESEND_API_KEY,method:'email'})
     }
-    if(customer&&!invoice.test(path)&&!qrisRoute.test(path)&&!swapRoute.test(path))return json({error:'Not found'},404)
+    if(customer&&path!=='/api/portal'&&!invoice.test(path)&&!qrisRoute.test(path)&&!swapRoute.test(path))return json({error:'Not found'},404)
     if(!customer&&!['/','/dashboard','/qris'].includes(path)&&!path.startsWith('/api/'))return json({error:'Not found'},404)
     if(customer && swapRoute.test(path)){
       const forwarded = new Request(req)
@@ -81,6 +83,11 @@ export class Gateway extends DurableObject{
     this.swap=swapPilot(db,env,check,json,this.limit.bind(this))
     this.qris=qrisSandbox(db,env,check,json,this.limit.bind(this))
     this.kas=kaspaStore(db,[],this.accounts.owner)
+    this.biz=commerce(db,check,this.admin,(m,id)=>{
+      check(typeof id==='string',400,'Invalid invoice')
+      const r=this.kas.view(this.kas.get(id))||this.bsc.get(id)
+      return r&&this.accounts.owner(r.recipient)===m?r:null
+    })
   }
   limit(id,max,ttl=60000){
     const now=Date.now()
@@ -114,6 +121,11 @@ export class Gateway extends DurableObject{
     if(!customer&&path.startsWith('/api/admin/')){
       check(!post||req.headers.get('Origin')===origin,403,'Invalid origin')
       return this.admin(req,data,this.limit.bind(this),peer)
+    }
+    if(customer&&path==='/api/portal'){
+      check(post,405,'Method not allowed')
+      const {merchant,...summary}=this.biz.portal(data.token)
+      return json({...summary,shop:accounts.name(merchant)})
     }
     const swapMatch=customer&&path.match(swapRoute)
     if(swapMatch)return this.swap(req,path,swapMatch,data,peer)
@@ -150,7 +162,15 @@ export class Gateway extends DurableObject{
         db.exec('DELETE FROM sessions WHERE id=?',sid)
         return json({ok:true},200,cookie('',0))
       }
-      id=path!=='/login'&&req.headers.has('Authorization')?accounts.identify(req.headers.get('Authorization').match(/^Bearer (.+)$/)?.[1]):
+      const bearer=req.headers.get('Authorization')?.match(/^Bearer (dp_(?:test|live)_[a-f0-9]{48})$/)?.[1]
+      if(bearer){
+        const key=this.biz.key(bearer)
+        check(key,401,'Unauthorized')
+        if(key.scope==='test')return json(this.biz.sandbox(key.merchant,req,path,data))
+        check(post?key.scope==='write'&&path==='/api/invoices':
+          path==='/api/methods'||path==='/api/invoices'||invoice.test(path)||path.startsWith('/api/report'),403,'Access denied')
+        id=key.merchant
+      }else id=path!=='/login'&&req.headers.has('Authorization')?accounts.identify(req.headers.get('Authorization').match(/^Bearer (.+)$/)?.[1]):
         db.prepare('SELECT merchant FROM sessions WHERE id=? AND expires>?').get(sid,Date.now())?.merchant
       if(path==='/login')return id?redirect('/dashboard'):asset('login.html')
       if(path==='/')return redirect(id?'/dashboard':'/login')
@@ -158,6 +178,10 @@ export class Gateway extends DurableObject{
       if(path==='/qris'&&!id)return redirect('/login')
       check(id,401,'Unauthorized')
       const merchantEmail=this.mail.emailFor(id),emailAccount=!!merchantEmail
+      if(path.startsWith('/api/business/')){
+        check(!req.headers.has('Authorization')&&emailAccount&&(!post||req.headers.get('Origin')===origin),403,'Access denied')
+        return json(await this.biz.route(id,path.slice('/api/business/'.length),data,merchantEmail))
+      }
       if(path==='/qris'&&!post){
         check(this.qris.allowed(merchantEmail),404,'QRIS Sandbox is not enabled for this account')
         return asset('qris-merchant.html')
@@ -199,7 +223,10 @@ export class Gateway extends DurableObject{
           check(/^[1-9][0-9]{0,23}$/.test(units),400,'Invalid USDT units')
           check(validBscAddress(expected)&&accounts.owner(expected.toLowerCase())===id,409,'Receiving address changed')
           check(!kas.byRequest(id+':'+rid),409,'Idempotency conflict')
-          return json(publicBsc(await bsc.create(id,rid,units,orderRef,expected,guard)))
+          const r=publicBsc(await bsc.create(id,rid,units,orderRef,expected,guard))
+          this.biz.emit(id,r)
+          if(!await this.ctx.storage.getAlarm())await this.ctx.storage.setAlarm(Date.now()+20000)
+          return json(r)
         }
         check(token==='KAS'&&/^[1-9][0-9]{0,11}$/.test(units),400,'Expected KAS and integer units')
         check(pool.length,409,'No unused Kaspa addresses')
@@ -207,6 +234,7 @@ export class Gateway extends DurableObject{
         if(emailAccount)check(expected===pool.at(-1),409,'Receiving address changed')
         const row=emailAccount?await kas.createOrder(id+':'+rid,units,orderRef,expected,guard):await kas.create(id+':'+rid,units,orderRef,pool,expected)
         if(!await this.ctx.storage.getAlarm())await this.ctx.storage.setAlarm(Date.now()+20000)
+        this.biz.emit(id,row)
         return json(row)
       }
     }
@@ -221,14 +249,19 @@ export class Gateway extends DurableObject{
     if(row.chain==='0x38'){
       check(row.merchant===owner,404,'Invoice not found')
       const result=post?await bsc.verify(row,data.hash):row
+      if(post)this.biz.emit(owner,result)
       return json({...publicBsc(result),shop:accounts.name(owner)})
     }
     kas.watch(row.id)
     const result=post?await kas.verify(row,data.hash):kas.view(row)
+    if(post)this.biz.emit(owner,result)
     return json({...result,shop:accounts.name(owner)})
   }
   async alarm(){
-    try{await this.kas.sweep()}
+    try{
+      await this.biz.flush()
+      await this.kas.sweep(5,r=>this.biz.emit(this.accounts.owner(r.recipient),r))
+    }
     finally{await this.ctx.storage.setAlarm(Date.now()+20000)}
   }
 }
