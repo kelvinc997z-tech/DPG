@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="id" data-theme="light">
+<html lang="id" data-theme="light" data-audience="personal">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
@@ -20,7 +20,114 @@
 <section class="sky">
 <header class="wrap top">
   <a href="#" class="brand"><img src="mark.svg" width="36" height="36" alt="">DRACK Pay</a>
-  <nav aria-label="Menu utama" data-en-label="Main menu">
+  <div class="audience-switch" role="group" aria-label="Jenis layanan" data-en-label="Service audience">
+    <button type="button" data-audience-choice="personal" aria-pressed="true" data-en="Personal">Personal</button>
+    <button type="button" data-audience-choice="business" aria-pressed="false" data-en="Business">Bisnis</button>
+  </div>
+  <nav class="personal-nav" aria-label="Menu personal" data-en-label="Personal menu" data-audience-content="personal">
+    <details class="head-menu" id="beli" name="top-nav">
+      <summary><span data-en="Buy">Beli</span></summary>
+      <div class="head-panel buy-panel">
+        <div class="buy-intro">
+          <h2 data-en="Explore crypto assets">Jelajahi aset kripto</h2>
+          <p data-en="See which assets and payment methods are available for each service.">Lihat aset dan metode pembayaran yang tersedia untuk tiap layanan.</p>
+          <a href="https://dl.drack.site/drack-wallet.apk" data-en="Download Drack Wallet">Unduh Drack Wallet</a>
+          <a href="/aset" data-en="See all cryptocurrencies">Lihat semua aset</a>
+        </div>
+        <div class="buy-popular">
+          <h2 data-en="Popular assets">Aset populer</h2>
+          <div class="popular-grid">
+          <a class="asset-chip" href="/aset#btc">
+            <img class="asset-logo" src="/crypto/btc.png" width="36" height="36" loading="lazy" decoding="async" alt="">
+            <span class="asset-chip-copy"><span data-en="Buy Bitcoin">Beli Bitcoin</span><small>BTC</small></span>
+          </a>
+          <a class="asset-chip" href="/aset#doge">
+            <img class="asset-logo" src="/crypto/doge.png" width="36" height="36" loading="lazy" decoding="async" alt="">
+            <span class="asset-chip-copy"><span data-en="Buy Dogecoin">Beli Dogecoin</span><small>DOGE</small></span>
+          </a>
+          <a class="asset-chip" href="/aset#xrp">
+            <img class="asset-logo" src="/crypto/xrp.png" width="36" height="36" loading="lazy" decoding="async" alt="">
+            <span class="asset-chip-copy"><span data-en="Buy XRP">Beli XRP</span><small>XRP</small></span>
+          </a>
+          <a class="asset-chip" href="/aset#eth">
+            <img class="asset-logo" src="/crypto/eth.png" width="36" height="36" loading="lazy" decoding="async" alt="">
+            <span class="asset-chip-copy"><span data-en="Buy Ethereum">Beli Ethereum</span><small>ETH</small></span>
+          </a>
+          <a class="asset-chip" href="/aset#ada">
+            <img class="asset-logo" src="/crypto/ada.png" width="36" height="36" loading="lazy" decoding="async" alt="">
+            <span class="asset-chip-copy"><span data-en="Buy Cardano">Beli Cardano</span><small>ADA</small></span>
+          </a>
+          <a class="asset-chip" href="/aset#ltc">
+            <img class="asset-logo" src="/crypto/ltc.png" width="36" height="36" loading="lazy" decoding="async" alt="">
+            <span class="asset-chip-copy"><span data-en="Buy Litecoin">Beli Litecoin</span><small>LTC</small></span>
+          </a>
+          <a class="asset-chip" href="/aset#pol">
+            <img class="asset-logo" src="/crypto/pol.png" width="36" height="36" loading="lazy" decoding="async" alt="">
+            <span class="asset-chip-copy"><span data-en="Buy Polygon">Beli Polygon</span><small>POL</small></span>
+          </a>
+          <a class="asset-chip" href="/aset#avax">
+            <img class="asset-logo" src="/crypto/avax.png" width="36" height="36" loading="lazy" decoding="async" alt="">
+            <span class="asset-chip-copy"><span data-en="Buy Avalanche">Beli Avalanche</span><small>AVAX</small></span>
+          </a>
+          <a class="asset-chip" href="/aset#link">
+            <img class="asset-logo" src="/crypto/link.png" width="36" height="36" loading="lazy" decoding="async" alt="">
+            <span class="asset-chip-copy"><span data-en="Buy Chainlink">Beli Chainlink</span><small>LINK</small></span>
+          </a>
+          <a class="asset-chip" href="/aset#sol">
+            <img class="asset-logo" src="/crypto/sol.png" width="36" height="36" loading="lazy" decoding="async" alt="">
+            <span class="asset-chip-copy"><span data-en="Buy Solana">Beli Solana</span><small>SOL</small></span>
+          </a>
+          <a class="asset-chip" href="/aset#bnb">
+            <img class="asset-logo" src="/crypto/bnb.png" width="36" height="36" loading="lazy" decoding="async" alt="">
+            <span class="asset-chip-copy"><span data-en="Buy BNB">Beli BNB</span><small>BNB</small></span>
+          </a>
+          <a class="asset-chip" href="/aset#bch">
+            <img class="asset-logo" src="/crypto/bch.png" width="36" height="36" loading="lazy" decoding="async" alt="">
+            <span class="asset-chip-copy"><span data-en="Buy Bitcoin Cash">Beli Bitcoin Cash</span><small>BCH</small></span>
+          </a>
+          </div>
+        </div>
+        <div class="buy-start">
+          <h2 data-en="Get started">Mulai di sini</h2>
+          <a href="/aset#cara-beli" data-en="How to buy crypto">Cara beli kripto</a>
+          <a href="/aset#metode" data-en="Payment methods">Metode pembayaran</a>
+          <a href="/#faq" data-en="Help center">Pusat bantuan</a>
+        </div>
+      </div>
+    </details>
+    <details class="head-menu" id="jual" name="top-nav">
+      <summary><span data-en="Sell">Jual</span></summary>
+      <div class="head-panel personal-links">
+          <a href="/aset#jual" data-en="Sell crypto">Jual kripto</a>
+          <a href="/platform#pencairan" data-en="Bank payouts">Pencairan ke bank</a>
+          <a href="/#faq" data-en="Help center">Pusat bantuan</a>
+      </div>
+    </details>
+    <details class="head-menu" id="konversi" name="top-nav">
+      <summary><span data-en="Convert">Konversi</span></summary>
+      <div class="head-panel personal-links">
+          <a href="https://pay.drackpay.online/swap" data-en="USDT → KAS pilot">Pilot USDT → KAS</a>
+          <a href="/aset#kas" data-en="Kaspa network">Jaringan Kaspa</a>
+      </div>
+    </details>
+    <details class="head-menu" id="harga" name="top-nav">
+      <summary><span data-en="Prices">Harga</span></summary>
+      <div class="head-panel personal-links">
+          <a href="/#market" data-en="Market calculator">Kalkulator pasar</a>
+          <a href="/aset" data-en="Asset catalog">Katalog aset</a>
+      </div>
+    </details>
+    <details class="head-menu" id="perusahaan" name="top-nav">
+      <summary><span data-en="Company">Perusahaan</span></summary>
+      <div class="head-panel personal-links">
+          <a href="/aset#tentang" data-en="About DrackPay">Tentang DrackPay</a>
+          <a href="/#drack-wallet" data-en="Drack ecosystem">Ekosistem Drack</a>
+          <a href="/terms" data-en="Terms and conditions">Syarat dan ketentuan</a>
+          <a href="mailto:support@drack.site" data-en="Contact support">Hubungi dukungan</a>
+      </div>
+    </details>
+  </nav>
+  <nav aria-label="Menu bisnis" data-en-label="Business menu" data-audience-content="business">
     <a href="#dana" data-en="How it works">Cara kerja</a>
     <details class="head-menu" id="platform" name="top-nav">
       <summary><span data-en="Platform">Platform</span></summary>
@@ -44,10 +151,19 @@
       <button type="button" data-lang="id" aria-pressed="true" lang="id" aria-label="ID, Bahasa Indonesia">ID</button>
       <button type="button" data-lang="en" aria-pressed="false" lang="en" aria-label="EN, English">EN</button>
     </div>
-    <a class="pill" href="https://merchant.drackpay.online/login" data-en="Sign in">Masuk</a>
+    <a class="pill" href="/aset#cara-beli" data-audience-content="personal" data-en="Buy crypto">Beli kripto</a>
+    <a class="pill" href="https://merchant.drackpay.online/login" data-audience-content="business" data-en="Sign in">Masuk</a>
   </div>
 </header>
-<div class="wrap hero">
+<div class="wrap hero" data-audience-content="personal">
+  <h1 data-en="Explore crypto with DrackPay">Jelajahi kripto bersama DrackPay</h1>
+  <p data-en="Browse assets, check market prices, and try the USDT to KAS pilot if you have access.">Lihat daftar aset, cek harga pasar, dan coba pilot USDT ke KAS jika kamu punya akses.</p>
+  <div class="links">
+    <a class="pill" href="/aset" data-en="Browse assets">Lihat aset</a>
+    <a class="pill alt swap-link" href="https://pay.drackpay.online/swap" data-en="Open swap pilot">Buka pilot swap</a>
+  </div>
+</div>
+<div class="wrap hero" data-audience-content="business">
   <h1 data-en="Accept crypto payments by link">Terima pembayaran kripto lewat tautan</h1>
   <p data-en="Customers send KAS or USDT directly to your wallet. Track each payment in your dashboard.">Pelanggan mengirim KAS atau USDT langsung ke dompet Anda. Pantau setiap pembayaran di dasbor.</p>
   <div class="links">
