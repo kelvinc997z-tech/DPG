@@ -137,7 +137,7 @@ export function kaspaStore(db,addresses,owner=()=>null){
       return view(row)
     })
   }
-  async function createOrder(requestId,units,orderRef,recipient,guard){
+  async function createOrder(requestId,units,orderRef,recipient,guard,issued){
     const start=byRequest(requestId)?null:await score()
     return atomic(db,()=>{
       const old=byRequest(requestId)
@@ -150,7 +150,9 @@ export function kaspaStore(db,addresses,owner=()=>null){
       requireValue(!db.prepare('SELECT 1 FROM kas_orders WHERE recipient=? AND units=? AND paidAt IS NULL').get(recipient,units),409,'An invoice for this amount is still open')
       db.prepare('INSERT INTO kas_orders(id,requestId,recipient,units,created,startScore,orderRef) VALUES(?,?,?,?,?,?,?)')
         .run('0x'+randomBytes(32).toString('hex'),requestId,recipient,units,Date.now(),start,orderRef)
-      return view(byRequest(requestId))
+      const created=view(byRequest(requestId))
+      issued?.(created)
+      return created
     })
   }
   function record(row,{txs,complete},tip,claim){

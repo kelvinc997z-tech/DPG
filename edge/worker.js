@@ -35,8 +35,9 @@ export default {
     if(protocol!=='https:')return Response.redirect(req.url.replace(/^http:/,'https:'),308)
     const customer=hostname===pay
     if(req.method==='GET'||req.method==='HEAD'){
-      if(shared.includes(path)||(customer?['/portal.js','/gateway.js','/swap-ui.js','/swap.css']:['/admin.js','/admin.css','/dashboard.css','/dashboard.js','/login.js','/wallet.js']).includes(path))return asset(path.slice(1))
+      if(shared.includes(path)||(customer?['/product.js','/portal.js','/gateway.js','/swap-ui.js','/swap.css']:['/admin.js','/admin.css','/dashboard.css','/dashboard.js','/login.js','/wallet.js']).includes(path))return asset(path.slice(1))
       if(customer&&(path==='/'||path==='/checkout'))return asset('gateway.html')
+      if(customer&&path==='/product')return asset('product.html')
       if(customer&&path==='/portal')return asset('portal.html')
       if(customer&&path==='/swap')return asset('swap-checkout.html')
       if(customer&&path==='/qris')return asset('qris-checkout.html')
@@ -47,7 +48,7 @@ export default {
       }
       if(!customer&&path==='/api/registration')return json({enabled:!!env.RESEND_API_KEY,method:'email'})
     }
-    if(customer&&path!=='/api/portal'&&!invoice.test(path)&&!qrisRoute.test(path)&&!swapRoute.test(path))return json({error:'Not found'},404)
+    if(customer&&path!=='/api/product'&&path!=='/api/portal'&&!invoice.test(path)&&!qrisRoute.test(path)&&!swapRoute.test(path))return json({error:'Not found'},404)
     if(!customer&&!['/','/dashboard','/qris'].includes(path)&&!path.startsWith('/api/'))return json({error:'Not found'},404)
     if(customer && swapRoute.test(path)){
       const forwarded = new Request(req)
@@ -126,6 +127,10 @@ export class Gateway extends DurableObject{
     if(!customer&&path.startsWith('/api/admin/')){
       check(!post||req.headers.get('Origin')===origin,403,'Invalid origin')
       return this.admin(req,data,this.limit.bind(this),peer)
+    }
+    if(customer&&path==='/api/product'){
+      check(post&&req.headers.get('Origin')===origin,403,'Invalid origin')
+      return json(this.biz.customer(data,accounts.name,()=>this.limit('request-product:'+peer,6,600000)))
     }
     if(customer&&path==='/api/portal'){
       check(post,405,'Method not allowed')
@@ -212,7 +217,10 @@ export class Gateway extends DurableObject{
         }
         const rid=req.headers.get('Idempotency-Key'),{token,units,orderRef=null}=data
         check(rid&&/^[a-zA-Z0-9_-]{8,80}$/.test(rid),400,'Missing idempotency key')
-        check(Object.keys(data).every(k=>['token','units','orderRef'].includes(k))&&typeof units==='string',400,'Expected integer units')
+        const source=data.source
+        if(source!==undefined)check(emailAccount&&!req.headers.has('Authorization')&&typeof source==='string'&&(source==='product'||/^[a-f0-9]{48}$/.test(source)),403,'Access denied')
+        const issued=r=>this.biz.issued(id,r,source)
+        check(Object.keys(data).every(k=>['token','units','orderRef','source'].includes(k))&&typeof units==='string',400,'Expected integer units')
         check(orderRef===null||typeof orderRef==='string'&&/^[A-Za-z0-9][A-Za-z0-9._-]{0,47}$/.test(orderRef),400,'Invalid order reference')
         const expected=req.headers.get('X-Expected-Recipient')
         if(emailAccount)check(orderRef,400,'Order reference required')
@@ -228,7 +236,7 @@ export class Gateway extends DurableObject{
           check(/^[1-9][0-9]{0,23}$/.test(units),400,'Invalid USDT units')
           check(validBscAddress(expected)&&accounts.owner(expected.toLowerCase())===id,409,'Receiving address changed')
           check(!kas.byRequest(id+':'+rid),409,'Idempotency conflict')
-          const r=publicBsc(await bsc.create(id,rid,units,orderRef,expected,guard))
+          const r=publicBsc(await bsc.create(id,rid,units,orderRef,expected,guard,issued))
           this.biz.emit(id,r)
           return json(r)
         }
@@ -236,7 +244,7 @@ export class Gateway extends DurableObject{
         check(pool.length,409,'No unused Kaspa addresses')
         check(!db.prepare('SELECT 1 FROM bsc_invoices WHERE merchant=? AND requestId=?').get(id,rid),409,'Idempotency conflict')
         if(emailAccount)check(expected===pool.at(-1),409,'Receiving address changed')
-        const row=emailAccount?await kas.createOrder(id+':'+rid,units,orderRef,expected,guard):await kas.create(id+':'+rid,units,orderRef,pool,expected)
+        const row=emailAccount?await kas.createOrder(id+':'+rid,units,orderRef,expected,guard,issued):await kas.create(id+':'+rid,units,orderRef,pool,expected)
         this.biz.emit(id,row)
         return json(row)
       }

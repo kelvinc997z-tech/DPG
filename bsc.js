@@ -75,7 +75,7 @@ export function bscStore(db){
   }
   const get=id=>view(raw(id))
   const list=merchant=>db.prepare('SELECT * FROM bsc_invoices WHERE merchant=? ORDER BY created DESC,rowid DESC').all(merchant).map(view)
-  async function create(merchant,rid,units,orderRef=null,recipient,guard=()=>{}){
+  async function create(merchant,rid,units,orderRef=null,recipient,guard=()=>{},issued){
     check(typeof units==='string'&&/^[1-9][0-9]{0,77}$/.test(units)&&BigInt(units)<2n**256n,400,'Invalid USDT units')
     check(validBscAddress(recipient),400,'Invalid BNB Smart Chain recipient')
     recipient=recipient.toLowerCase()
@@ -95,7 +95,9 @@ export function bscStore(db){
       const id='0x'+randomBytes(32).toString('hex')
       db.prepare('INSERT INTO bsc_invoices(id,merchant,requestId,recipient,units,orderRef,created,startBlock) VALUES(?,?,?,?,?,?,?,?)')
         .run(id,merchant,rid,recipient,units,orderRef,Date.now(),floor)
-      return get(id)
+      const created=get(id)
+      issued?.(created)
+      return created
     })
   }
   async function verify(invoice,hash){

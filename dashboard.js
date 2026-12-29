@@ -89,6 +89,8 @@ const state=row=>el('span',{class:'states'},
 const translations={
   'Webhook domain not verified':'Catatan TXT belum ditemukan. Periksa nama host dan tunggu pembaruan DNS.',
   'Invalid webhook URL':'Gunakan URL HTTPS publik tanpa parameter.',
+  'Order changed':'Pesanan sudah diproses atau kedaluwarsa. Muat ulang daftar.',
+  'Schedule changed':'Jadwal berubah. Muat ulang daftar.',
   'Account conflict':'Email sudah terdaftar atau akses telah berubah.',
   'Invalid or duplicate email':'Periksa email. Alamat ini mungkin sudah ada.',
   'Refund exceeds payment':'Jumlah melebihi sisa pembayaran yang terkonfirmasi.',
@@ -862,15 +864,44 @@ async function workspace(kind,report){
           await submit({action:'revoke',id:c.id});$('toolbox').close()
         }))
     }),remove(c))))]
-  if(kind==='products')return [
-    box(t('Produk baru','New product'),editor([field(t('Nama produk','Product name'),'name'),...price],save,d=>submit({name:d.name,...priceData(d)}))),
-    list(t('Katalog','Catalog'),data.map(p=>entry(p.name,amount(p.units,p.token),action(t('Buat tautan','Create link'),()=>{
-      openCreate()
-      form.elements.token.value=p.token
-      form.elements.amount.value=plain(p.units,p.token).replace(/0+$/,'').replace(/\.$/,'')
-      describe()
-      form.elements.orderRef.focus()
-    }),remove(p))))]
+  if(kind==='products'){
+    const orders=await business('orders')
+    const publish=p=>change('orders',{id:p.id,published:!p.published})
+    const link=p=>'https://pay.drackpay.online/product#'+p.id
+    const pending=orders.filter(o=>o.state==='pending')
+    const activity=el('button',{type:'button',id:'orderNotice',hidden:true,onclick:run(load)})
+    activity.dataset.refs=pending.map(o=>o.ref).join(',')
+    const history=orders.filter(o=>o.state!=='pending')
+    return [
+      box(t('Produk baru','New product'),editor([field(t('Nama produk','Product name'),'name'),...price],save,d=>submit({name:d.name,...priceData(d)}))),
+      activity,
+      list(t('Pesanan masuk','Incoming orders'),pending.map(o=>entry(o.name+' · '+amount(o.units,o.token),o.ref+' · '+moment(o.created),
+        action(t('Terbitkan tagihan','Issue invoice'),async()=>{
+          const expected=recipient(o.token)
+          if(!expected)throw Error(t('Tambahkan dompet penerima di Pengaturan.','Add a receiving wallet in Settings.'))
+          if(!confirm(o.name+' · '+amount(o.units,o.token)+' → '+expected+'?'))return
+          const row=await call('/api/invoices',{key:o.ref,expected,body:{source:'product',orderRef:o.ref,units:o.units,token:o.token}})
+          await load()
+          openInvoice(row.id)
+        }),action(t('Tolak','Decline'),()=>{if(confirm(t('Tolak pesanan ini?','Decline this order?')))return change('orders',{action:'decline',ref:o.ref})})))),
+      box(t('Katalog','Catalog'),note(t('Satu tautan produk dapat dipakai berulang kali. Setiap pesanan memerlukan persetujuan Anda sebelum checkout.','Reuse a product link for multiple orders. Approve each order before checkout.')),
+        ...data.map(p=>entry(p.name,amount(p.units,p.token),
+          p.published&&action(t('Bagikan','Share'),()=>reveal(p.name,link(p))),
+          p.published&&external(link(p),t('Lihat','View')),
+          action(p.published?t('Nonaktifkan','Unpublish'):t('Terbitkan','Publish'),async()=>{
+            if(!p.published&&!recipient(p.token))throw Error(t('Tambahkan dompet penerima di Pengaturan.','Add a receiving wallet in Settings.'))
+            await publish(p)
+            if(!p.published)reveal(p.name,link(p))
+          }),
+          action(t('Tagihan langsung','Direct invoice'),()=>{
+            openCreate()
+            form.elements.token.value=p.token
+            form.elements.amount.value=plain(p.units,p.token).replace(/0+$/,'').replace(/\.$/,'')
+            describe()
+            form.elements.orderRef.focus()
+          }),remove(p)))),
+      list(t('Riwayat pesanan · 7 hari','Order history · 7 days'),history.map(o=>entry(o.name+' · '+amount(o.units,o.token),o.ref+' · '+moment(o.created),o.invoice?action(t('Lihat tagihan','View invoice'),()=>openInvoice(o.invoice)):t('Ditolak','Declined'))))]
+  }
   if(kind==='subscriptions'){
     const clients=await business('customers')
     if(!clients.length)return [box(t('Jadwal tagihan','Billing schedule'),el('a',{href:'#customers'},t('Tambahkan pelanggan terlebih dahulu','Add a customer first')))]
@@ -886,13 +917,13 @@ async function workspace(kind,report){
             el('a',{href,download:'drack-pay.ics'}).click()
             setTimeout(()=>URL.revokeObjectURL(href),5000)
           }),
-          s.last&&action(t('Terakhir','Latest'),()=>openInvoice(s.last)),
-          due<=new Date().toLocaleDateString('sv-SE')&&action(t('Terbitkan tagihan','Issue invoice'),async()=>{
+          s.last&&action(t('Terakhir','Latest')+' · '+statusName(s.lastStatus||'—'),()=>openInvoice(s.last)),
+          action(s.paused?t('Lanjutkan','Resume'):t('Jeda','Pause'),()=>submit({id:s.id,action:'pause',paused:!s.paused})),
+          !s.paused&&due<=new Date().toLocaleDateString('sv-SE')&&action(t('Terbitkan tagihan','Issue invoice'),async()=>{
             if(!confirm(t('Buat tagihan untuk ','Issue invoice for ')+amount(s.units,s.token)+'?'))return
             const orderRef='SUB-'+s.id.slice(0,16)+'-'+s.next
-            const row=await call('/api/invoices',{key:orderRef,expected:recipient(s.token),body:{orderRef,units:s.units,token:s.token}})
-            await business('customers',{action:'link',id:s.customer,invoice:row.id})
-            await submit({action:'advance',id:s.id,next:s.next,invoice:row.id})
+            const row=await call('/api/invoices',{key:orderRef,expected:recipient(s.token),body:{orderRef,units:s.units,token:s.token,source:s.id}})
+            await load()
             openInvoice(row.id)
           }),remove(s))
       }))]
@@ -926,3 +957,19 @@ async function workspace(kind,report){
     list(t('Pengiriman terbaru','Recent deliveries'),data.logs.map(r=>entry(short(r.invoice)+' · '+statusName(r.state),r.attempts+' × · '+(r.code?'HTTP '+r.code:'—')+(r.due?' · '+moment(r.due):''),!r.due&&!(r.code>=200&&r.code<300)&&action(t('Kirim ulang','Retry'),()=>submit({id:r.id,action:'retry'})))))]
   return []
 }
+
+
+// Notify without replacing forms or clearing unsaved edits.
+async function refreshOrders(){
+  const target=$('orderNotice')
+  if(document.hidden||!target||target.disabled)return
+  try{
+    const orders=await business('orders')
+    const pending=orders.filter(o=>o.state==='pending')
+    if(target!==$('orderNotice'))return
+    target.hidden=target.dataset.refs===pending.map(o=>o.ref).join(',')
+    target.textContent=t('Pesanan berubah · Muat ulang','Orders changed · Refresh')+' ('+pending.length+')'
+  }catch(error){if(target===$('orderNotice'))problem(error)}
+}
+setInterval(refreshOrders,30000)
+document.addEventListener('visibilitychange',refreshOrders)
