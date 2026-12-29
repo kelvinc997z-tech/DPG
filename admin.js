@@ -151,10 +151,16 @@ async function openTab(name){
     if(active){item.setAttribute('aria-current','page');$('heading').textContent=item.textContent}
     else item.removeAttribute('aria-current')
   }
+  if(tab!=='kas-buy')$('kas-code').textContent=''
   if(tab==='kas-buy'){
-    const {enabled,orders}=await api('kas-buy')
+    const {enabled,walletRate,codeExpires,orders}=await api('kas-buy')
     $('kas-info').textContent=enabled?'Uji dengan simulator Midtrans. Jangan kirim KAS asli.':'Midtrans Sandbox belum dikonfigurasi.'
     $('kas-quote').hidden=!enabled
+    $('kas-rate').elements.rate.value=walletRate ?? ''
+    $('kas-issue-code').disabled=!enabled || !walletRate
+    $('kas-code-status').textContent=codeExpires>Date.now()
+      ?'Kode Wallet aktif sampai '+date(codeExpires)
+      :'Belum ada kode Wallet aktif.'
     $('kas-orders').replaceChildren(...orders.map(order=>{
       const {id,status,providerId,reviewed,completed}=order
       const label={paid:'Lunas di sandbox',pending:'Menunggu pembayaran',creating:'Menyiapkan QR',failed:'Gagal',expired:'Kedaluwarsa',cancelled:'Dibatalkan',refunded:'Dikembalikan',partially_refunded:'Dikembalikan sebagian'}
@@ -246,6 +252,16 @@ $('invite').onsubmit=run(async()=>{
   await invitations()
 })
 
+$('kas-rate').onsubmit=run(async()=>{
+  await api('kas-buy',{action:'set-rate',rate:$('kas-rate').elements.rate.valueAsNumber})
+  await openTab('kas-buy')
+})
+$('kas-issue-code').onclick=run(async()=>{
+  if(!confirm('Buat kode Wallet baru? Kode sebelumnya akan berhenti berlaku.'))return
+  const {code}=await api('kas-buy',{action:'issue-code'})
+  $('kas-code').textContent='Salin kode untuk penguji: '+code
+  await openTab('kas-buy')
+})
 let quoteAttempt
 $('kas-quote').onsubmit=run(async()=>{
   const f=$('kas-quote').elements

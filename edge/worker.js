@@ -49,7 +49,7 @@ export default {
       }
       if(!customer&&path==='/api/registration')return json({enabled:!!env.RESEND_API_KEY,method:'email'})
     }
-    if(customer&&path!=='/api/product'&&path!=='/api/portal'&&!invoice.test(path)&&!qrisRoute.test(path)&&!swapRoute.test(path))return json({error:'Not found'},404)
+    if(customer&&path!=='/api/product'&&path!=='/api/portal'&&path!=='/api/qris/kas'&&!invoice.test(path)&&!qrisRoute.test(path)&&!swapRoute.test(path))return json({error:'Not found'},404)
     if(!customer&&!['/','/dashboard','/qris'].includes(path)&&!path.startsWith('/api/'))return json({error:'Not found'},404)
     if(customer && swapRoute.test(path)){
       const forwarded = new Request(req)
@@ -150,6 +150,7 @@ export class Gateway extends DurableObject{
     }
     const swapMatch=customer&&path.match(swapRoute)
     if(swapMatch)return this.swap(req,path,swapMatch,data,address)
+    if(customer&&path==='/api/qris/kas')return this.qris.walletPurchase(req,data,peer)
     const sandboxCheckout=customer&&path.match(qrisRoute)
     if(sandboxCheckout){
       check(!post,405,'Method not allowed')

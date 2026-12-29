@@ -168,6 +168,8 @@ Jika semua alamat toko untuk harga dan aset yang sama sedang dipakai, QR memakai
 
 ### QRIS Sandbox Midtrans
 
+Pilot Android **DeFi → Beli → QRIS** memerlukan kurs uji yang disimpan pemilik di panel **Beli KAS · Uji**. Pemilik juga membuat kode akses di panel itu dan membagikannya kepada penguji terpilih. Kode berdurasi tujuh hari dan pembuatan kode baru mengganti kode sebelumnya. Aplikasi tidak menyimpan kode di APK. Rute publik `GET /api/qris/kas` melaporkan status sandbox dan kurs uji. `POST /api/qris/kas` memerlukan kode sebagai bearer dan menghitung KAS dari kurs server. Order muncul di panel **Beli KAS · Uji** untuk ditinjau pemilik. Pengaturan Midtrans Sandbox di bawah tetap diperlukan.
+
 Pemilik admin dapat membuat tautan pembelian KAS uji di **Beli KAS · Uji**. Isi harga dalam rupiah, KAS bersih dan alamat publik uji pembeli. Periksa pembayaran melalui Midtrans sebelum menyimulasikan pengiriman. Server memeriksa ulang status saat verifikasi dan simulasi. Alur ini tidak mengirim KAS atau menampung rupiah sungguhan. Gunakan data uji saja.
 
 
