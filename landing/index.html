@@ -10,8 +10,10 @@
 <link rel="preload" href="Onest-var.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="main.css">
 <link rel="stylesheet" href="/home.css">
+<link rel="stylesheet" href="/simulasi.css">
 <script type="module" src="/globe.js"></script>
 <script type="module" src="/market.js"></script>
+<script type="module" src="/simulasi.js"></script>
 </head>
 <body>
 <a class="skip" href="#isi" data-en="Skip to content">Langsung ke isi</a>
@@ -160,6 +162,7 @@
   <p data-en="Customers send KAS or USDT directly to your wallet. Track each payment in your dashboard.">Pelanggan mengirim KAS atau USDT langsung ke dompet Anda. Pantau setiap pembayaran di dasbor.</p>
   <div class="links">
     <a class="pill" id="start" href="https://merchant.drackpay.online/login#register" data-en="Create account">Buat akun</a>
+    <a class="pill alt" href="#dana" data-en="Try the simulation">Coba simulasi</a>
   </div>
 </div>
 <div id="drack-wallet" class="integration">
@@ -177,10 +180,50 @@
 </section>
 <section class="wrap" id="dana">
   <h2 data-en="From invoice to confirmation">Dari tagihan hingga konfirmasi</h2>
+  <p class="sim-note" hidden data-en="Play both sides: the store and the customer. This is a simulation in your browser. No funds move and nothing is stored.">Coba jadi toko sekaligus pelanggan. Ini simulasi di browser, tidak ada dana yang berpindah dan tidak ada data yang disimpan.</p>
   <div class="steps">
-    <article><svg viewBox="0 0 24 24"><path d="M10 13a5 5 0 0 0 7 0l4-4a5 5 0 0 0-7-7l-3 3M14 11a5 5 0 0 0-7 0l-4 4a5 5 0 0 0 7 7l3-3"/></svg><h3 data-en="Create a payment link">Buat tautan pembayaran</h3><p data-en="Enter an order number, choose KAS or USDT and set the amount.">Masukkan nomor pesanan, pilih KAS atau USDT, lalu tentukan nominal.</p></article>
-    <article><svg viewBox="0 0 24 24"><path d="M20 8H5a3 3 0 0 1 0-6h13v6M2 5v13q0 3 3 3h15V8M21 12h-5a2 2 0 0 0 0 4h5Z"/></svg><h3 data-en="Share the link">Kirim tautan</h3><p data-en="Customers pay from their wallet and enter the transaction ID at checkout.">Pelanggan membayar dari dompet mereka dan memasukkan TX ID di checkout.</p></article>
-    <article><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="m7 12 3 3 7-7"/></svg><h3 data-en="Track payment status">Pantau pembayaran</h3><p data-en="DRACK Pay checks the amount and recipient on the blockchain. Track each payment in your dashboard.">DRACK Pay memeriksa nominal dan alamat penerima di blockchain. Pantau statusnya di dasbor.</p></article>
+    <article><svg viewBox="0 0 24 24"><path d="M10 13a5 5 0 0 0 7 0l4-4a5 5 0 0 0-7-7l-3 3M14 11a5 5 0 0 0-7 0l-4 4a5 5 0 0 0 7 7l3-3"/></svg><h3 data-en="Create a payment link">Buat tautan pembayaran</h3><p data-en="Enter an order number, choose KAS or USDT and set the amount.">Masukkan nomor pesanan, pilih KAS atau USDT, lalu tentukan nominal.</p>
+      <form class="sim" id="sim-create" hidden novalidate>
+        <label class="sim-field"><span data-en="Order number">Nomor pesanan</span><input name="ref" value="ORD-2481" maxlength="48" autocomplete="off" spellcheck="false" aria-describedby="sim-create-error"></label>
+        <fieldset class="sim-assets"><legend data-en="Asset">Aset</legend>
+          <label><input type="radio" name="token" value="KAS" checked><span>KAS</span></label>
+          <label><input type="radio" name="token" value="USDT"><span>USDT</span></label>
+        </fieldset>
+        <label class="sim-field"><span data-en="Amount">Nominal</span><input name="amount" value="250" inputmode="decimal" maxlength="25" autocomplete="off" aria-describedby="sim-create-error"></label>
+        <p class="sim-error" id="sim-create-error" role="alert"></p>
+        <button class="sim-go" data-en="Create invoice">Buat tagihan</button>
+      </form>
+    </article>
+    <article><svg viewBox="0 0 24 24"><path d="M20 8H5a3 3 0 0 1 0-6h13v6M2 5v13q0 3 3 3h15V8M21 12h-5a2 2 0 0 0 0 4h5Z"/></svg><h3 data-en="Share the link">Kirim tautan</h3><p data-en="Customers pay from their wallet and enter the transaction ID at checkout.">Pelanggan membayar dari dompet mereka dan memasukkan TX ID di checkout.</p>
+      <div class="sim" id="sim-checkout" hidden tabindex="-1" role="group" aria-label="Checkout simulasi" data-en-label="Simulated checkout">
+        <p class="sim-empty" id="sim-wait" data-en="The customer's checkout appears here once the invoice exists.">Checkout pelanggan muncul di sini setelah tagihan dibuat.</p>
+        <form class="sim-paper" id="sim-pay" hidden novalidate>
+          <div class="sim-bill">
+            <div><strong id="sim-due"></strong><span id="sim-network"></span><span id="sim-ref"></span></div>
+            <figure><svg viewBox="-2 -2 29 29" role="img" aria-label="Kode QR contoh, bukan alamat pembayaran" data-en-label="Sample QR code, not a payment address"><path d="M0 0h7v1h-7zM9 0h1v1h-1zM11 0h1v1h-1zM13 0h4v1h-4zM18 0h7v1h-7zM0 1h1v1h-1zM6 1h1v1h-1zM12 1h1v1h-1zM14 1h2v1h-2zM18 1h1v1h-1zM24 1h1v1h-1zM0 2h1v1h-1zM2 2h3v1h-3zM6 2h1v1h-1zM8 2h4v1h-4zM13 2h1v1h-1zM15 2h2v1h-2zM18 2h1v1h-1zM20 2h3v1h-3zM24 2h1v1h-1zM0 3h1v1h-1zM2 3h3v1h-3zM6 3h1v1h-1zM8 3h2v1h-2zM11 3h2v1h-2zM15 3h1v1h-1zM18 3h1v1h-1zM20 3h3v1h-3zM24 3h1v1h-1zM0 4h1v1h-1zM2 4h3v1h-3zM6 4h1v1h-1zM8 4h1v1h-1zM10 4h4v1h-4zM16 4h1v1h-1zM18 4h1v1h-1zM20 4h3v1h-3zM24 4h1v1h-1zM0 5h1v1h-1zM6 5h1v1h-1zM8 5h2v1h-2zM11 5h2v1h-2zM15 5h1v1h-1zM18 5h1v1h-1zM24 5h1v1h-1zM0 6h7v1h-7zM8 6h1v1h-1zM10 6h1v1h-1zM12 6h1v1h-1zM14 6h1v1h-1zM16 6h1v1h-1zM18 6h7v1h-7zM8 7h1v1h-1zM13 7h4v1h-4zM0 8h1v1h-1zM2 8h5v1h-5zM10 8h1v1h-1zM12 8h5v1h-5zM18 8h5v1h-5zM1 9h4v1h-4zM7 9h1v1h-1zM9 9h2v1h-2zM12 9h2v1h-2zM15 9h2v1h-2zM18 9h6v1h-6zM1 10h3v1h-3zM6 10h5v1h-5zM13 10h3v1h-3zM18 10h1v1h-1zM21 10h1v1h-1zM23 10h1v1h-1zM0 11h1v1h-1zM3 11h2v1h-2zM7 11h1v1h-1zM9 11h1v1h-1zM14 11h2v1h-2zM17 11h1v1h-1zM20 11h1v1h-1zM22 11h2v1h-2zM2 12h1v1h-1zM4 12h1v1h-1zM6 12h4v1h-4zM11 12h2v1h-2zM14 12h1v1h-1zM16 12h1v1h-1zM18 12h1v1h-1zM20 12h5v1h-5zM0 13h4v1h-4zM5 13h1v1h-1zM7 13h2v1h-2zM13 13h1v1h-1zM15 13h1v1h-1zM17 13h1v1h-1zM22 13h1v1h-1zM0 14h1v1h-1zM3 14h1v1h-1zM6 14h1v1h-1zM11 14h2v1h-2zM14 14h1v1h-1zM16 14h4v1h-4zM21 14h3v1h-3zM0 15h1v1h-1zM3 15h2v1h-2zM7 15h2v1h-2zM11 15h1v1h-1zM20 15h1v1h-1zM22 15h2v1h-2zM0 16h1v1h-1zM2 16h1v1h-1zM5 16h2v1h-2zM10 16h2v1h-2zM16 16h8v1h-8zM8 17h3v1h-3zM12 17h2v1h-2zM16 17h1v1h-1zM20 17h1v1h-1zM24 17h1v1h-1zM0 18h7v1h-7zM9 18h1v1h-1zM13 18h2v1h-2zM16 18h1v1h-1zM18 18h1v1h-1zM20 18h1v1h-1zM22 18h3v1h-3zM0 19h1v1h-1zM6 19h1v1h-1zM8 19h1v1h-1zM10 19h1v1h-1zM12 19h2v1h-2zM16 19h1v1h-1zM20 19h1v1h-1zM22 19h2v1h-2zM0 20h1v1h-1zM2 20h3v1h-3zM6 20h1v1h-1zM8 20h3v1h-3zM12 20h1v1h-1zM14 20h1v1h-1zM16 20h5v1h-5zM22 20h2v1h-2zM0 21h1v1h-1zM2 21h3v1h-3zM6 21h1v1h-1zM8 21h2v1h-2zM15 21h1v1h-1zM19 21h1v1h-1zM24 21h1v1h-1zM0 22h1v1h-1zM2 22h3v1h-3zM6 22h1v1h-1zM8 22h1v1h-1zM10 22h3v1h-3zM16 22h3v1h-3zM20 22h3v1h-3zM24 22h1v1h-1zM0 23h1v1h-1zM6 23h1v1h-1zM11 23h1v1h-1zM14 23h2v1h-2zM17 23h1v1h-1zM19 23h1v1h-1zM0 24h7v1h-7zM8 24h1v1h-1zM11 24h1v1h-1zM21 24h2v1h-2zM24 24h1v1h-1z"/></svg><figcaption data-en="Simulation">Simulasi</figcaption></figure>
+          </div>
+          <p class="sim-address"><span data-en="Store address">Alamat toko</span><code id="sim-address"></code></p>
+          <label class="sim-field"><span data-en="Amount the customer sends">Jumlah yang dikirim pelanggan</span><input name="sent" inputmode="decimal" maxlength="25" autocomplete="off" aria-describedby="sim-hint"></label>
+          <p class="sim-hint" id="sim-hint"></p>
+          <button class="sim-go" id="sim-next"></button>
+        </form>
+      </div>
+    </article>
+    <article><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="m7 12 3 3 7-7"/></svg><h3 data-en="Track payment status">Pantau pembayaran</h3><p data-en="DRACK Pay checks the amount and recipient on the blockchain. Track each payment in your dashboard.">DRACK Pay memeriksa nominal dan alamat penerima di blockchain. Pantau statusnya di dasbor.</p>
+      <div class="sim" id="sim-board" hidden tabindex="-1" role="group" aria-label="Dasbor simulasi" data-en-label="Simulated dashboard">
+        <p class="sim-empty" id="sim-none" data-en="No invoices yet.">Belum ada tagihan.</p>
+        <ul id="sim-rows"></ul>
+        <div id="sim-progress" hidden>
+          <canvas id="sim-dots" role="progressbar" aria-valuemin="0" aria-label="Konfirmasi jaringan" data-en-label="Network confirmations"></canvas>
+          <p id="sim-count"></p>
+        </div>
+        <p id="sim-result" role="status"></p>
+        <div class="sim-after" id="sim-after" hidden>
+          <button type="button" id="sim-again" data-en="Try a different amount">Coba nominal lain</button>
+          <a href="https://merchant.drackpay.online/login#register" data-en="Create a store account">Buat akun toko</a>
+        </div>
+      </div>
+    </article>
   </div>
 </section>
 <section class="wrap" id="status" aria-labelledby="status-title">

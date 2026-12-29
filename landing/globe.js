@@ -10,6 +10,7 @@ land.forEach((edges,i)=>{
   }
 })
 let width,height,radius,last=0,angle=-1.44,visible=false,frame
+let held=null,speed=0,light=null
 const motion=matchMedia('(prefers-reduced-motion: reduce)')
 function draw(){
   const c=Math.cos(angle),s=Math.sin(angle)
@@ -19,16 +20,20 @@ function draw(){
     const depth=z*c-x*s
     const v=.86*y+.51*depth
     if(v<1-height/radius||depth*.86-y*.51<.08)continue
-    const size=radius*.00365
-    ctx.globalAlpha=.24+.7*(depth*.86-y*.51)
+    const px=width/2+radius*(x*c+z*s),py=radius*(1-v)+4
+    // Dots close to the pointer light up.
+    const near=light?Math.max(0,1-Math.hypot(px-light.x,py-light.y)/(radius*.2)):0
+    ctx.globalAlpha=Math.min(1,.24+.7*(depth*.86-y*.51)+near*.6)
     ctx.beginPath()
-    ctx.arc(width/2+radius*(x*c+z*s),radius*(1-v)+4,size,0,Math.PI*2)
+    ctx.arc(px,py,radius*(.00365+near*.0032),0,Math.PI*2)
     ctx.fill()
   }
 }
 function animate(time){
   if(time-last>45){
-    angle+=Math.min(80,time-last)*.000052
+    const step=Math.min(80,time-last)
+    if(!held)angle+=step*(.000052+speed)
+    speed*=Math.exp(-step/420)
     last=time
     draw()
   }
@@ -51,3 +56,39 @@ new ResizeObserver(()=>{
 new IntersectionObserver(([entry])=>{visible=entry.isIntersecting;sync()}).observe(canvas)
 motion.addEventListener('change',sync)
 document.addEventListener('visibilitychange',sync)
+// Turn the globe by dragging. Without animation it still follows the hand, with no spin after.
+const redraw=()=>{if(motion.matches)draw()}
+const place=event=>{
+  const box=canvas.getBoundingClientRect()
+  light={x:event.clientX-box.left,y:event.clientY-box.top}
+}
+canvas.addEventListener('pointerdown',event=>{
+  if(event.button)return
+  held={x:event.clientX,time:event.timeStamp}
+  speed=0
+  canvas.setPointerCapture(event.pointerId)
+  canvas.classList.add('held')
+  place(event)
+  redraw()
+})
+canvas.addEventListener('pointermove',event=>{
+  if(held){
+    const turn=(event.clientX-held.x)/radius
+    angle+=turn
+    speed=Math.max(-.004,Math.min(.004,turn/Math.max(8,event.timeStamp-held.time)))
+    held={x:event.clientX,time:event.timeStamp}
+  }
+  if(held||event.pointerType==='mouse')place(event)
+  redraw()
+})
+function release(event){
+  if(!held)return
+  if(motion.matches||event.timeStamp-held.time>120)speed=0
+  held=null
+  canvas.classList.remove('held')
+  if(event.pointerType!=='mouse')light=null
+  redraw()
+}
+canvas.addEventListener('pointerup',release)
+canvas.addEventListener('pointercancel',release)
+canvas.addEventListener('pointerleave',()=>{if(!held){light=null;redraw()}})
