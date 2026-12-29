@@ -34,6 +34,12 @@ button:disabled{opacity:.6}
 #invoice-qr button,#manual{color:#175c4d;font-size:14px;background:#e7f5f1;border:0;border-radius:30px;padding:9px 16px}
 #invoice-qr figure{margin:10px auto!important}
 @media(max-width:600px){h1{margin:14px 0 0;font-size:22px}#detail{margin:10px 0}header>.flex{height:56px}}
+.actions a{display:inline-flex;align-items:center;font-size:14px}
+#goods{margin:16px 0;padding:16px;border-radius:14px;background:#f1f5f4}
+#goods.ready{background:#ddf8ec}
+#goods p{margin:6px 0 0;font-size:14px;color:#3d4d49}
+#goods code{white-space:pre-wrap;background:#fff;border:1px solid #bfe3d4;border-radius:10px;padding:14px;margin:12px 0 0;font-size:16px;user-select:all}
+#goods .actions{margin:12px 0 0}
 </style>
 <header><div class="wrap flex"><strong class="flex"><img width="38" style="border-radius:12px" alt="" src="/assets/logo.png">DRACK Pay</strong><span id="mode"></span><button id="language">EN</button></div></header>
 <main class="wrap">
@@ -56,4 +62,4 @@ button:disabled{opacity:.6}
 <form id="verify"><label><span id="hashLabel"></span><input aria-label="Tx hash" placeholder="0x… Tx hash" required pattern="0x[a-fA-F0-9]{64}"></label><button id="verifyButton"></button></form>
 </article>
 <p role="status" id="msg"></p><footer><a id="demo" href="/demo"></a><div class="legal-links" style="display:flex;gap:8px 16px;flex-wrap:wrap;font-size:13px"><a href="https://drackpay.online/terms" data-en="Terms">Syarat dan Ketentuan</a><a href="https://drackpay.online/privacy" data-en="Privacy">Privasi</a><a href="https://drackpay.online/refunds" data-en="Risks and refunds">Risiko dan Pengembalian Dana</a></div></footer>
-</main><script src="/qr-lib.js"></script><script src="/invoice-qr.js"></script><script src="/gateway.js"></script></html>
+</main><script src="/qr-lib.js"></script><script src="/invoice-qr.js"></script><script src="/goods-ui.js"></script><script src="/gateway.js"></script></html>

@@ -505,3 +505,9 @@ main.wrap,footer.wrap,.environment .wrap{width:calc(100% - clamp(40px,6vw,110px)
 #filters input[type=date]{min-width:0;width:100%;min-height:42px}
 #filters label[hidden]{display:none}
 @media(max-width:680px){#filters label{min-width:0}#paymentTotals strong{font-size:19px}}
+.auto{display:flex;flex-wrap:wrap;gap:4px 10px;align-items:center;margin-top:4px}
+.auto .wait{flex-basis:100%;color:var(--warn)}
+@media(max-width:700px){.entry:has(.auto)>div:first-child{flex-basis:100%}}
+.wide{grid-column:1/-1}
+.box textarea,#toolbox textarea{font:450 14px/1.5 Onest,system-ui,sans-serif;width:100%;color:inherit;background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:10px 14px;resize:vertical}
+input:read-only:not([type=date]){background:var(--sunken)}
