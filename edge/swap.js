@@ -2,6 +2,7 @@ import {createHash,timingSafeEqual} from 'node:crypto'
 import {isIP} from 'node:net'
 import {decodeBase58,getBytes,isAddress,toBeHex} from 'ethers'
 import {validKaspa} from '../kaspa.js'
+import {visitor} from './visitor.js'
 import {stealthEx,swapAmount,swapSpace} from './swap-providers.js'
 
 const names = {tron:'TRON',ethereum:'Ethereum',bsc:'BNB Smart Chain',arbitrum:'Arbitrum'}
@@ -77,10 +78,11 @@ export function swapPilot(db, env, check, json, limit) {
   }
 
   return async function handle(req, path, match, data, peer) {
+    const client = visitor(peer)
     // No wallet data, persisted quote, provider rate ID or order rights on this endpoint.
     if (path === '/api/swap/estimate') {
       check(req.method === 'POST',405,'Method not allowed')
-      limit('estimate:'+peer,10)
+      limit('estimate:'+client,10)
       check(Object.keys(data).length === 1 && typeof data.amount === 'string',400,'Expected amount only')
       let amount
       try { amount = swapAmount(data.amount) } catch { check(false,400,'Invalid amount') }
@@ -95,7 +97,7 @@ export function swapPilot(db, env, check, json, limit) {
         amount,receive:estimate.receive,expiresAt:estimate.expiresAt})
     }
     const authorization = req.headers.get('Authorization') || ''
-    limit('pilot:'+peer,45)
+    limit('pilot:'+client,45)
     const digest = /^Bearer [a-f0-9]{64}$/.test(authorization) ? hash(authorization.slice(7)).toString('hex') : ''
     const invite = digest && db.prepare('SELECT id,country,expires FROM swap_invites WHERE digest=?').get(digest)
     const scope = invite ? invite.id : 'legacy'
@@ -114,7 +116,7 @@ export function swapPilot(db, env, check, json, limit) {
     }
     if (path === '/api/swap/quotes' && req.method === 'POST') {
       check(eligible,403,'Swap is not available in this region')
-      limit('swap-quote:' + peer,6)
+      limit('swap-quote:'+client,6)
       const route = available.find(route => route.id === data.network)
       check(route,400,'Choose a supported USDT network')
       let amount
@@ -127,8 +129,8 @@ export function swapPilot(db, env, check, json, limit) {
       db.prepare('DELETE FROM swap_pilot_quotes WHERE claimed=0 AND expiry<?').run(Date.now())
       const quoted = await Promise.allSettled(Object.entries(services)
         .filter(([provider]) => route[provider])
-        .map(async ([provider,client]) => {
-          const estimate = await client.quote(q)
+        .map(async ([provider,service]) => {
+          const estimate = await service.quote(q)
           check(estimate.expiresAt > Date.now(),503,'Quote expired')
           const id = crypto.randomUUID()
           db.prepare('INSERT INTO swap_pilot_quotes(id,provider,data,expiry) VALUES(?,?,?,?)')
@@ -142,7 +144,7 @@ export function swapPilot(db, env, check, json, limit) {
     }
     if (path === '/api/swap/orders' && req.method === 'POST') {
       check(eligible && isIP(peer),403,'Swap is not available in this region')
-      limit('swap-create:' + peer,4)
+      limit('swap-create:'+client,4)
       const row = select(typeof data.quoteId === 'string' ? data.quoteId : '')
       check(owns(row),404,'Quote not found')
       if (row.result || row.claimed) return json(describe(row))
@@ -164,7 +166,7 @@ export function swapPilot(db, env, check, json, limit) {
       return json(describe(select(row.id)),201)
     }
     if (match[1] && req.method === 'GET') {
-      limit('swap-status:' + peer,30)
+      limit('swap-status:'+client,30)
       const row = select(match[1])
       check(owns(row) && row.claimed,404,'Order not found')
       if (row.result && !terminal.has(JSON.parse(row.result).status) &&

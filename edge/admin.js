@@ -44,7 +44,11 @@ export function administration(db,env,mail,check,json){
     if(post&&path==='request'){
       limit('admin-send:'+peer,5,600000)
       const email=normalize(data.email)
-      if(!access(email))return json({challenge:randomBytes(24).toString('hex')})
+      if(!access(email)){
+        // Same answer as for a real account, including the pause between codes.
+        limit('otp:'+email,1,60000)
+        return json({challenge:randomBytes(24).toString('hex')})
+      }
       return json(await mail.request({email},null,limit,true))
     }
     if(post&&path==='verify'){

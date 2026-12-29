@@ -17,7 +17,7 @@ test('Midtrans adapter uses only sandbox, creates exact IDR amount, and validate
   let transaction
   const provider = midtransSandbox('sandbox-key', async (url, options) => {
     assert.equal(new URL(url).origin, 'https://api.sandbox.midtrans.com')
-    assert.equal(options.redirect, 'error')
+    assert.equal(options.redirect, 'manual')
     assert.match(options.headers.Authorization, /^Basic /)
     if (url.endsWith('/charge')) {
       transaction = JSON.parse(options.body)

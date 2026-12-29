@@ -32,6 +32,12 @@ export function emailAuth(db,secret,env,send=fetch,now=Date.now){
     const scope=admin?'admin':target(id,data.address)
     limit('otp:'+email,1,60000)
     limit('mail:'+email,8,3600000)
+    // The mail provider allows a limited number per day. New addresses get a share of it,
+    // so sign-ups can never use up the codes of accounts that already exist.
+    if(!admin&&!id&&!get('SELECT 1 FROM identities WHERE email=?',email)){
+      limit('new-mail',10,60000)
+      limit('new-mail-day',40,86400000)
+    }
     limit('global-mail',50,60000)
     const challenge=randomBytes(24).toString('hex'),code=pin()
     run('DELETE FROM challenges WHERE expires<=?',now())

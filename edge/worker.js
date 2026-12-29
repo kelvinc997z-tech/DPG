@@ -2,6 +2,7 @@ import {commerce} from './commerce.js'
 import {swapPilot,swapRoute} from './swap.js'
 import {qrisRoute,qrisSandbox} from './qris.js'
 import {administration} from './admin.js'
+import {visitor} from './visitor.js'
 import {emailAuth} from './email.js'
 import {DurableObject} from 'cloudflare:workers'
 import {randomBytes,createHash} from 'node:crypto'
@@ -96,13 +97,17 @@ export class Gateway extends DurableObject{
     check(row.hits<=max,429,'Try again in one minute')
   }
   async fetch(req){
-    try{return await this.route(req)}
-    catch(e){return json({error:e.status?e.message:'Service unavailable'},e.status||503)}
+    let response
+    try{response=await this.route(req)}
+    catch(e){response=json({error:e.status?e.message:'Service unavailable'},e.status||503)}
+    // Also on reads of an invoice, so checks resume if Cloudflare ever dropped the alarm.
+    if(req.method==='POST'||invoice.test(new URL(req.url).pathname))try{await this.plan()}catch{}
+    return response
   }
   async route(req){
     const {origin,hostname,pathname:path,search}=new URL(req.url)
     const {accounts,kas,bsc,db}=this,customer=hostname===pay,post=req.method==='POST'
-    const peer=req.headers.get('CF-Connecting-IP')||'unknown'
+    const address=req.headers.get('CF-Connecting-IP')||'unknown',peer=visitor(address)
     check(post||req.method==='GET'||req.method==='HEAD',405,'Method not allowed')
     let data
     if(post){
@@ -128,7 +133,7 @@ export class Gateway extends DurableObject{
       return json({...summary,shop:accounts.name(merchant)})
     }
     const swapMatch=customer&&path.match(swapRoute)
-    if(swapMatch)return this.swap(req,path,swapMatch,data,peer)
+    if(swapMatch)return this.swap(req,path,swapMatch,data,address)
     const sandboxCheckout=customer&&path.match(qrisRoute)
     if(sandboxCheckout){
       check(!post,405,'Method not allowed')
@@ -225,7 +230,6 @@ export class Gateway extends DurableObject{
           check(!kas.byRequest(id+':'+rid),409,'Idempotency conflict')
           const r=publicBsc(await bsc.create(id,rid,units,orderRef,expected,guard))
           this.biz.emit(id,r)
-          if(!await this.ctx.storage.getAlarm())await this.ctx.storage.setAlarm(Date.now()+20000)
           return json(r)
         }
         check(token==='KAS'&&/^[1-9][0-9]{0,11}$/.test(units),400,'Expected KAS and integer units')
@@ -233,7 +237,6 @@ export class Gateway extends DurableObject{
         check(!db.prepare('SELECT 1 FROM bsc_invoices WHERE merchant=? AND requestId=?').get(id,rid),409,'Idempotency conflict')
         if(emailAccount)check(expected===pool.at(-1),409,'Receiving address changed')
         const row=emailAccount?await kas.createOrder(id+':'+rid,units,orderRef,expected,guard):await kas.create(id+':'+rid,units,orderRef,pool,expected)
-        if(!await this.ctx.storage.getAlarm())await this.ctx.storage.setAlarm(Date.now()+20000)
         this.biz.emit(id,row)
         return json(row)
       }
@@ -262,6 +265,15 @@ export class Gateway extends DurableObject{
       await this.biz.flush()
       await this.kas.sweep(5,r=>this.biz.emit(this.accounts.owner(r.recipient),r))
     }
-    finally{await this.ctx.storage.setAlarm(Date.now()+20000)}
+    finally{await this.plan()}
+  }
+  // Sets the next round, or none while there is nothing to check or deliver. A round every
+  // 20 seconds around the clock would spend the free plan's daily allowance on idle checks.
+  async plan(){
+    const soon=Date.now()+20000,delivery=this.biz.next()
+    const at=this.kas.waiting()?soon:delivery===null?null:Math.max(delivery,soon)
+    if(at===null)return
+    const set=await this.ctx.storage.getAlarm()
+    if(!set||set>at+1000)await this.ctx.storage.setAlarm(at)
   }
 }

@@ -14,7 +14,7 @@ export function midtransSandbox(key, fetcher = fetch) {
       method: payload ? 'POST' : 'GET',
       headers: {Authorization: authorization, ...(payload ? {'Content-Type': 'application/json'} : {})},
       body: payload && JSON.stringify(payload),
-      redirect: 'error',
+      redirect: 'manual', // Workers refuse 'error'. A redirect is never response.ok.
       signal: AbortSignal.timeout(10_000),
     })
   }
