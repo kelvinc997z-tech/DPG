@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="id"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>DRACK Pay · Langganan</title>
+<link rel="icon" href="/assets/logo.png">
+<style>
+@font-face{font-family:Onest;src:url(/assets/Onest-var.woff2)}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{background:#f5f7f7;color:#171d1d;min-height:100dvh;font:450 16px/1.5 Onest,sans-serif;margin:0}
+header{background:#131818;color:#fff}
+header>div,main{width:min(560px,100% - 32px);margin:auto}
+header>div{display:flex;align-items:center;gap:12px;height:68px;font-weight:650}
+header img{border-radius:9px}
+button{font:600 15px/1.2 Onest,sans-serif;border-radius:10px;min-height:46px;padding:0 18px;cursor:pointer;background:#fff;border:1px solid #c7d1cf;color:inherit}
+header button{margin-left:auto;min-height:38px;background:none;color:#fff;border-color:#ffffff42}
+button:disabled{opacity:.6}
+:focus-visible{outline:2px solid #14342f;outline-offset:2px}
+main{padding:32px 0}
+h1{font-size:28px;line-height:1.2;letter-spacing:-.03em;margin:0 0 6px;overflow-wrap:anywhere}
+p{margin:0;color:#4f5d5a}
+section{background:#fff;border:1px solid #dee6e4;border-radius:18px;padding:22px;margin-top:20px}
+dl{margin:0;display:grid;grid-template-columns:1fr fit-content(60%);gap:10px 20px}
+dt{color:#546460}
+dd{margin:0;text-align:right;font-weight:600;overflow-wrap:anywhere}
+a{display:flex;align-items:center;justify-content:center;min-height:50px;border-radius:10px;background:#14342f;color:#fff;font-weight:600;text-decoration:none;margin-top:20px}
+#control{display:grid;gap:14px}
+</style>
+<script defer src="/subscription.js"></script></head>
+<body><header><div><img src="/assets/logo.png" width="34" height="34" alt="">DRACK Pay<button id="language">EN</button></div></header>
+<main><h1></h1><p id="message" role="status"></p>
+<section id="plan" hidden><dl></dl><a hidden></a></section>
+<section id="control" hidden><p></p><button></button></section></main></body></html>
