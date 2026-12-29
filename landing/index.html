@@ -259,11 +259,10 @@
 <section class="wrap market" id="market" aria-labelledby="market-title">
   <div class="market-heading">
     <h2 id="market-title" data-en="Market calculator">Kalkulator pasar</h2>
-    <a href="https://api.kraken.com/0/public/Ticker?pair=XBTUSDT,ETHUSDT,SOLUSDT" rel="noopener" data-en="Kraken market data">Data pasar Kraken</a>
   </div>
   <form id="market-form">
     <div class="market-controls">
-      <label><span data-en="Market pair">Pasangan aset</span><select name="pair"><option value="XBTUSDT">BTC / USDT</option><option value="ETHUSDT">ETH / USDT</option><option value="SOLUSDT">SOL / USDT</option></select></label>
+      <label><span data-en="Market pair">Pasangan aset</span><select name="pair"><option value="BTC/USDT" data-amount="0.1">BTC / USDT</option><option value="KAS/USDT" data-amount="10000">KAS / USDT</option><option value="ETH/USDT" data-amount="1">ETH / USDT</option><option value="BNB/USDT" data-amount="1">BNB / USDT</option><option value="SOL/USDT" data-amount="10">SOL / USDT</option><option value="XRP/USDT" data-amount="1000">XRP / USDT</option><option value="DOGE/USDT" data-amount="10000">DOGE / USDT</option><option value="ADA/USDT" data-amount="1000">ADA / USDT</option><option value="LINK/USDT" data-amount="100">LINK / USDT</option><option value="AVAX/USDT" data-amount="100">AVAX / USDT</option><option value="LTC/USDT" data-amount="10">LTC / USDT</option><option value="BCH/USDT" data-amount="1">BCH / USDT</option><option value="POL/USD" data-amount="10000">POL / USD</option></select></label>
       <label><span data-en="Asset amount">Jumlah aset</span><input name="amount" type="number" min="0.00000001" max="1000000" step="any" value="0.1" required></label>
     </div>
     <dl class="market-prices">

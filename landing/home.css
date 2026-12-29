@@ -84,7 +84,6 @@ h2{font-size:clamp(32px,4vw,54px);font-weight:450;letter-spacing:-.05em}
 }
 .market-heading,.market-meta{display:flex;align-items:baseline;justify-content:space-between;flex-wrap:wrap;gap:8px;margin-bottom:12px}
 .market-heading h2{font-size:clamp(21px,2.5vw,27px)}
-.market-heading a{color:#a9f1d9;font-size:13px}
 .market-controls,.market-prices,.market-estimates{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
 .market-controls{grid-template-columns:repeat(2,minmax(0,1fr))}
 .market-cost-inputs{grid-template-columns:repeat(3,minmax(0,1fr))}

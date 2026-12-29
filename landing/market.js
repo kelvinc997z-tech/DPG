@@ -1,5 +1,7 @@
-const pairs = ['XBTUSDT', 'ETHUSDT', 'SOLUSDT']
-const ticker = 'https://api.kraken.com/0/public/Ticker?pair=' + pairs.join(',')
+// The page's list names each pair the way the price stream does, such as BTC/USDT.
+// The ticker address wants XBT for Bitcoin and no slash.
+export const tickerUrl = symbol =>
+  'https://api.kraken.com/0/public/Ticker?pair=' + symbol.replace(/^BTC\//,'XBT/').replace('/','')
 
 export function readQuote(entry) {
   const bid = Number(entry?.b?.[0])
@@ -27,9 +29,8 @@ if (typeof document !== 'undefined') {
 function connectCalculator(form) {
   const el = name => document.getElementById('market-' + name)
   const status = el('status')
-  const symbols = {'BTC/USDT':'XBTUSDT','ETH/USDT':'ETHUSDT','SOL/USDT':'SOLUSDT'}
   const book = new Map()
-  let active = false, visible = false, socket, retry, timer, controller, frame
+  let active = false, visible = false, socket, retry, timer, controller, frame, followed
   let delay = 2000, lastPacket = 0, lastPoll = 0
   const selected = () => form.elements.pair.value
   const schedule = () => {
@@ -39,7 +40,7 @@ function connectCalculator(form) {
   function render() {
     const english = document.documentElement.lang === 'en'
     const locale = english ? 'en-US' : 'id-ID'
-    const money = value => new Intl.NumberFormat(locale, {maximumFractionDigits: 6, minimumFractionDigits: 2}).format(value) + ' USDT'
+    const money = value => new Intl.NumberFormat(locale, {maximumFractionDigits: 6, minimumFractionDigits: 2}).format(value) + ' ' + selected().split('/')[1]
     const set = (key, content) => { el(key).textContent = content ?? '—' }
     const tick = book.get(selected())
     const age = tick ? Date.now() - tick.time : Infinity
@@ -72,20 +73,20 @@ function connectCalculator(form) {
 
   async function snapshot() {
     if (!active || controller) return
+    const pair = selected()
     const request = controller = new AbortController()
     const started = lastPoll = Date.now()
     const timeout = setTimeout(() => request.abort(),8000)
     try {
-      const response = await fetch(ticker,{signal:request.signal,cache:'no-store'})
+      const response = await fetch(tickerUrl(pair),{signal:request.signal,cache:'no-store'})
       if (!response.ok) return
       const payload = await response.json()
       if (controller !== request || payload.error?.length) return
-      for (const pair of pairs) {
-        const previous = book.get(pair)
-        if (previous?.source === 'ws' && previous.time >= started - 10000) continue
-        const quote = readQuote(payload.result?.[pair])
-        if (quote) book.set(pair,{quote,time:Date.now(),source:'rest'})
-      }
+      const previous = book.get(pair)
+      if (previous?.source === 'ws' && previous.time >= started - 10000) return
+      // One pair was asked for. Its key can differ from the request, such as XDGUSDT for Dogecoin.
+      const quote = readQuote(Object.values(payload.result ?? {})[0])
+      if (quote) book.set(pair,{quote,time:Date.now(),source:'rest'})
     } catch {
       // Retain only recent prices while the connection recovers.
     } finally {
@@ -100,6 +101,17 @@ function connectCalculator(form) {
     delay = Math.min(delay * 2,30000)
   }
 
+  // Only the chosen pair is streamed, so a longer list costs a phone no extra data.
+  function follow() {
+    if (socket?.readyState !== 1 || followed === selected()) return
+    const send = (method,symbol) => socket.send(JSON.stringify({method,params:{
+      channel:'ticker',symbol:[symbol],event_trigger:'bbo',...(method === 'subscribe' && {snapshot:true})
+    }}))
+    if (followed) send('unsubscribe',followed)
+    followed = selected()
+    send('subscribe',followed)
+  }
+
   function connect() {
     if (!active || socket || !window.WebSocket) return
     try { socket = new WebSocket('wss://ws.kraken.com/v2') }
@@ -107,25 +119,24 @@ function connectCalculator(form) {
     const stream = socket
     lastPacket = Date.now()
     stream.onopen = () => {
-      if (socket === stream) stream.send(JSON.stringify({method:'subscribe',params:{
-        channel:'ticker',symbol:Object.keys(symbols),event_trigger:'bbo',snapshot:true
-      }}))
+      if (socket !== stream) return
+      followed = null
+      follow()
     }
     stream.onmessage = event => {
       if (socket !== stream) return
       let message
       try { message = JSON.parse(event.data) } catch { return }
       lastPacket = Date.now()
-      if (message.success === false) { stream.close(); return }
       if (message.channel !== 'ticker' || !Array.isArray(message.data)) return
       for (const item of message.data) {
-        const pair = symbols[item?.symbol]
-        if (!pairs.includes(pair)) continue
+        const pair = item?.symbol
+        if (pair !== selected()) continue
         const quote = readQuote({a:[item.ask],b:[item.bid]})
         if (!quote) continue
         delay = 2000
         book.set(pair,{quote,time:lastPacket,source:'ws'})
-        if (pair === selected()) schedule()
+        schedule()
       }
     }
     stream.onerror = () => stream.close()
@@ -173,7 +184,17 @@ function connectCalculator(form) {
   const sync = () => setActive(visible && !document.hidden)
   form.addEventListener('submit',event => event.preventDefault())
   form.addEventListener('input',render)
-  form.elements.pair.addEventListener('change',check)
+  // Each pair starts with an amount that makes sense for it, until the visitor enters one.
+  let edited = false
+  form.elements.amount.addEventListener('input',() => { edited = true })
+  form.elements.pair.addEventListener('change',() => {
+    if (!edited) form.elements.amount.value = form.elements.pair.selectedOptions[0].dataset.amount
+    controller?.abort()
+    controller = null
+    lastPoll = 0
+    follow()
+    check()
+  })
   new MutationObserver(render).observe(document.documentElement,{attributes:true,attributeFilter:['lang']})
   document.addEventListener('visibilitychange',sync)
   window.addEventListener('pagehide',() => setActive(false))
