@@ -61,6 +61,17 @@ if (form) {
       if (!invoice.sandbox || invoice.id !== id || !Object.hasOwn(labels, invoice.status)) throw new Error('Invalid invoice')
       get('amount').textContent = new Intl.NumberFormat('id-ID', {style: 'currency', currency: 'IDR', maximumFractionDigits: 0}).format(invoice.amount)
       output.textContent = labels[invoice.status]
+      if(invoice.purchase){
+        const {units,address,step}=invoice.purchase
+        const digits=units.padStart(9,'0')
+        get('quote').hidden=false
+        get('quote').style.overflowWrap='anywhere'
+        get('quote').textContent='Beli '+digits.slice(0,-8)+(','+digits.slice(-8)).replace(/,?0+$/,'')+' KAS · Dompet pembeli '+address
+        if(invoice.status==='paid'){
+          output.textContent={review:'Menunggu verifikasi admin',reviewed:'Pembayaran uji terverifikasi',simulated:'Simulasi selesai. Tidak ada KAS yang dikirim.'}[step]
+          if(step!=='simulated')timer=setTimeout(load,15000)
+        }
+      }
       image.hidden = invoice.status !== 'pending'
       if (invoice.status === 'pending') {
         if (!image.hasAttribute('src')) image.src = '/api/qris/' + id + '/image'

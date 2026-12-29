@@ -1,4 +1,4 @@
-// Only new, exact-price product invoices are eligible. Older sender-bound orders keep
+// Track product invoices and tagged dashboard invoices. Older sender-bound orders keep
 // their original verification requirements. The TX ID fallback remains available.
 export function paymentMonitor(db,kas,bsc){
   db.exec('CREATE TABLE IF NOT EXISTS product_watch(id TEXT PRIMARY KEY,token TEXT,active INTEGER,due INTEGER,cursor INTEGER)')

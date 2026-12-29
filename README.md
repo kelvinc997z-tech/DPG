@@ -162,7 +162,14 @@ Buka `https://merchant.drackpay.online/admin` dan masuk dengan OTP admin. Sesi a
 
 Untuk mengganti pemilik, atur `ADMIN_OWNER_EMAIL` sebagai secret di Worker. Nilai ini menggantikan sidik email pemilik bawaan di edge/admin.js. Pada deployment independen, tetapkan pemilik sendiri sebelum membuka akses. OTP selalu diperlukan. Riwayat menampilkan pembayaran KAS yang terdeteksi serta USDT yang sudah terkonfirmasi, dalam satuan aset masing-masing.
 
+### Checkout produk bersamaan
+
+Jika semua alamat toko untuk harga dan aset yang sama sedang dipakai, QR memakai `/checkout/v2#<invoice>`. DRACK Wallet menyertakan penanda publik 20 byte (awalan `44504701` dan 16 byte acak) dalam payload KAS atau setelah argumen transfer USDT BEP-20. Nominal tetap. Verifikasi mencocokkan transaksi dengan penanda, alamat, aset, nominal, dan batas awal tagihan. TX ID saja tidak membuktikan kepemilikan. Jangan memindahkan pembayaran bertanda ke dompet yang hanya mendukung alamat.
+
 ### QRIS Sandbox Midtrans
+
+Pemilik admin dapat membuat tautan pembelian KAS uji di **Beli KAS · Uji**. Isi harga dalam rupiah, KAS bersih dan alamat publik uji pembeli. Periksa pembayaran melalui Midtrans sebelum menyimulasikan pengiriman. Server memeriksa ulang status saat verifikasi dan simulasi. Alur ini tidak mengirim KAS atau menampung rupiah sungguhan. Gunakan data uji saja.
+
 
 Uji QRIS pada Cloudflare Worker memakai akun Midtrans Sandbox dengan Core API QRIS aktif. Pasang `MIDTRANS_SANDBOX_SERVER_KEY` dan `QRIS_SANDBOX_MERCHANT_EMAIL` sebagai secrets Worker. Email harus sama dengan merchant DrackPay yang diizinkan menguji. Tanpa kedua binding, pembuatan tagihan dan API checkout uji tidak tersedia.
 

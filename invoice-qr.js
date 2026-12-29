@@ -5,11 +5,11 @@ function invoiceQR(invoice, origin, english) {
       !((invoice.token === 'KAS' && invoice.chain === 'kaspa-mainnet') ||
         (invoice.token === 'USDT' && invoice.chain === '0x38')) ||
       typeof qrcode !== 'function') return null
-  return drawPaymentQR(origin + '/checkout#' + invoice.id, english ? 'Scan with DRACK Wallet or your camera' : 'Pindai dengan DRACK Wallet atau kamera')
+  return drawPaymentQR(origin + (invoice.paymentTag?'/checkout/v2#':'/checkout#') + invoice.id, invoice.paymentTag?'DRACK Wallet':english ? 'Scan with DRACK Wallet or your camera' : 'Pindai dengan DRACK Wallet atau kamera')
 }
 
 function walletQR(r,english,addressOnly=false){
-  if(r.status!=='pending'||typeof qrcode!=='function'||!/^([1-9][0-9]*)$/.test(r.units))return null
+  if(r.paymentTag||r.status!=='pending'||typeof qrcode!=='function'||!/^([1-9][0-9]*)$/.test(r.units))return null
   if(r.token==='KAS'&&r.chain==='kaspa-mainnet'&&/^kaspa:[a-z0-9]{60,65}$/.test(r.recipient)){
     const units=r.units.padStart(9,'0')
     const value=(units.slice(0,-8)+'.'+units.slice(-8)).replace(/0+$/,'').replace(/\.$/,'')

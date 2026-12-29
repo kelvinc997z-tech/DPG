@@ -67,3 +67,38 @@ test('sandbox checkout is allowlisted, idempotent and only becomes paid from pro
   db.prepare('UPDATE qris_sandbox SET updated=0 WHERE id=?').run(first.id)
   assert.equal((await (await service.checkout(route, 'peer', req)).json()).status, 'paid')
 })
+
+test('owner quotes QRIS to buyer KAS, rechecks settlement and simulates only once', async t => {
+  const db=new DatabaseSync(':memory:')
+  t.after(()=>db.close())
+  const env={MIDTRANS_SANDBOX_SERVER_KEY:'sandbox-key',QRIS_SANDBOX_MERCHANT_EMAIL:email}
+  const check=(ok,status,message)=>{if(!ok)throw Object.assign(Error(message),{status})}
+  let status='pending',charges=0
+  const service=qrisSandbox(db,env,check,x=>x,()=>{},()=>({
+    async charge(){charges++;return {providerId,status}},
+    async status(){return {providerId,status}},
+  }))
+  const {PublicKey}=await import('kaspa-wasm')
+  const address=new PublicKey('0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798').toAddress(0).toString()
+  const quote={id:requestId,action:'quote',amount:27500,units:'125000000',address}
+  const call=data=>service.purchases(email,data)
+  await assert.rejects(call({...quote,address:'kaspa:invalid'}),{status:400})
+  const {id}=await call(quote)
+  assert.equal((await call(quote)).id,id)
+  assert.equal(charges,1)
+  await assert.rejects(call({...quote,units:'1'}),{status:409})
+  const act=action=>call({action,id})
+  await assert.rejects(act('review'),{status:409})
+  status='paid'
+  await assert.rejects(act('simulate'),{status:409})
+  assert.equal((await act('review')).purchase.step,'reviewed')
+  status='refunded'
+  await assert.rejects(act('simulate'),{status:409})
+  status='paid'
+  assert.equal((await act('simulate')).purchase.step,'simulated')
+  await assert.rejects(act('simulate'),{status:409})
+  const result=await service.checkout(('/api/qris/'+id).match(qrisRoute),'peer',req)
+  assert.deepEqual(result.purchase,{address,units:quote.units,step:'simulated'})
+  assert.equal(result.sandbox,true)
+  assert.equal(result.reviewer,undefined)
+})

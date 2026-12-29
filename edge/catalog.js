@@ -1,6 +1,6 @@
 import {validKaspa} from '../kaspa.js'
 import {validBscAddress} from '../bsc.js'
-import {createHash} from 'node:crypto'
+import {createHash,randomBytes} from 'node:crypto'
 
 // The buyer key grants access to a single checkout. Pricing comes from the published catalog.
 export function catalog(db,check){
@@ -44,10 +44,10 @@ export function catalog(db,check){
       :!get('SELECT 1 FROM bsc_invoices WHERE recipient=? AND units=? AND paidAt IS NULL',address,units)
     const ref=prior?.ref||'DPG-'+proof.slice(0,24)
     const order={ref,name,units,token,shop:accounts.name(m),created:prior?.created||now}
-    const guard=expected=>()=>{
+    const guard=(expected,tag)=>()=>{
       const live=listing(d.product)
       check(live?.data===item.data&&live.merchant===m&&accounts.addresses(m).includes(expected),409,'Product changed')
-      check(available(expected),409,'Wallet occupied')
+      check(tag||available(expected),409,'Wallet occupied')
       check(!get('SELECT 1 FROM bsc_invoices WHERE merchant=? AND orderRef=?',m,ref)&&
         !get('SELECT 1 FROM kas_orders WHERE recipient IN (SELECT recipient FROM wallets WHERE owner=?) AND orderRef=?',m,ref),409,'Duplicate reference')
     }
@@ -63,17 +63,22 @@ export function catalog(db,check){
       }
     }
     let started=false
-    for(const expected of pool){
-      if(!available(expected))continue
+    // Keep standard wallet QR support on free addresses. When all are occupied,
+    // require a signed marker instead of changing the price or waiting for settlement.
+    const shared=pool.find(address=>!kas||!get('SELECT 1 FROM kas_invoices WHERE recipient=? AND paidAt IS NULL',address))
+    for(const [i,expected] of [...pool,shared].entries()){
+      if(!expected)break
+      const tag=i===pool.length?'44504701'+randomBytes(16).toString('hex'):null
+      if(!tag&&!available(expected))continue
       if(!started){limit();started=true}
       try{
-        const row=await issue(m,order,expected,guard(expected),attach)
+        const row=await issue(m,order,expected,guard(expected,tag),attach,tag)
         return {...order,state:'issued',invoice:row.id}
       }catch(error){
         // Another request can win the address during the chain height lookup.
         const saved=get("SELECT * FROM product_orders WHERE proof=? AND state='issued'",proof)
         if(saved)return {...details(saved),shop:accounts.name(m)}
-        if(error.status!==409||available(expected))throw error
+        if(tag||error.status!==409||available(expected))throw error
       }
     }
     return {state:'busy',shop:accounts.name(m),name,units,token}

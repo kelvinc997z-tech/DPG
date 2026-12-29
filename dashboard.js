@@ -625,7 +625,7 @@ function fact(label,value,options={}){
 function invoiceParts(row){
   const kas=row.token==='KAS',bsc=row.chain==='0x38',local=row.chain==='0x7a69',sepolia=row.chain==='0xaa36a7'
   const waiting=['pending','underpaid'].includes(row.status)
-  const link=(methods.checkout||location.origin)+'/checkout#'+row.id
+  const link=(methods.checkout||location.origin)+(row.paymentTag?'/checkout/v2#':'/checkout#')+row.id
   const status=el('p',{class:'help',role:'status'})
   const buttons=[]
   if(waiting)buttons.push(el('button',{type:'button',class:kas||bsc?'primary':null,onclick:async event=>{
@@ -667,7 +667,8 @@ function invoiceParts(row){
   const qr=typeof invoiceQR==='function' && invoiceQR(row,methods.checkout,en)
   if(qr)parts.push(qr)
   if(buttons.length)parts.push(el('div',{class:'actions'},buttons))
-  if(waiting&&bsc)parts.push(el('p',{class:'help'},t('Minta pelanggan memasukkan hash transaksi di checkout atau periksa sendiri di bawah.','Ask the customer to submit the transaction hash at checkout or verify it below.')))
+  if(waiting&&row.paymentTag)parts.push(el('p',{class:'help'},t('Bagikan QR atau tautan ini agar DRACK Wallet menyertakan penanda pesanan.','Share this QR or link so DRACK Wallet includes the order reference.')))
+  if(waiting&&bsc&&!row.paymentTag)parts.push(el('p',{class:'help'},t('Minta pelanggan memasukkan hash transaksi di checkout atau periksa sendiri di bawah.','Ask the customer to submit the transaction hash at checkout or verify it below.')))
   if(waiting&&!methods.checkout)parts.push(el('p',{class:'help'},t('Tautan ini hanya terbuka di komputer yang menjalankan gateway. Atur PUBLIC_URL supaya pelanggan bisa membukanya.','This link opens only on the computer running the gateway. Set PUBLIC_URL so customers can open it.')))
   if(row.status==='pending'&&sepolia)parts.push(el('p',{class:'help'},t('Daftarkan sekali dari dompet penerima sebelum membagikan tautan.','Register once from the receiving wallet before sharing the link.')))
   parts.push(status)
@@ -874,7 +875,7 @@ async function workspace(kind,report){
     return [
       box(t('Produk baru','New product'),editor([field(t('Nama produk','Product name'),'name'),...price],save,d=>submit({name:d.name,...priceData(d)}))),
       activity,
-      box(t('Katalog','Catalog'),note(t('Harga tetap. Untuk pesanan bersamaan dengan nominal sama, QR memakai alamat toko lain yang terdaftar.','Same-price orders use different registered store addresses while open. The price stays unchanged.')),
+      box(t('Katalog','Catalog'),note(t('Harga tetap. Jika semua alamat terpakai untuk nominal yang sama, pembeli cukup memindai QR dengan DRACK Wallet terbaru.','When all addresses are in use for the same amount, buyers scan with the latest DRACK Wallet. The price stays unchanged.')),
         ...data.map(p=>entry(p.name,amount(p.units,p.token),
           p.published&&action(t('Bagikan','Share'),()=>reveal(p.name,link(p))),
           p.published&&external(link(p),t('Lihat','View')),

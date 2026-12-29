@@ -49,7 +49,11 @@ async function proof(node,row,tx){
   const block=number(r.blockNumber)
   check(block>row.startBlock,409,'Transfer predates invoice')
   check(height-block+1>=required,425,'Waiting for BNB Smart Chain confirmations')
-  const canonical=await rpc(node,'eth_getBlockByNumber',r.blockNumber,false)
+  const [canonical,signed]=await Promise.all([rpc(node,'eth_getBlockByNumber',r.blockNumber,false),rpc(node,'eth_getTransactionByHash',tx)])
+  const tag=row.senderKey?.startsWith('tag:')?row.senderKey.slice(4):''
+  const input='0xa9059cbb'+topic(row.recipient).slice(2)+BigInt(row.units).toString(16).padStart(64,'0')+tag
+  check(signed?.hash===tx&&signed.blockHash===r.blockHash&&signed.from?.toLowerCase()===r.from.toLowerCase()&&
+    signed.to?.toLowerCase()===BSC_USDT.toLowerCase()&&signed.input?.toLowerCase()===input,409,'USDT order mismatch')
   check(canonical&&hashPattern.test(canonical.hash)&&canonical.hash===r.blockHash&&
     number(canonical.number)===block&&canonical.transactions?.[number(r.transactionIndex)]===tx,503,'Block not canonical')
   check(number(canonical.timestamp)>=Math.floor(row.created/1000),409,'Transfer predates invoice')
@@ -76,12 +80,13 @@ export function bscStore(db){
   function view(row){
     if(!row)return
     const {requestId,startBlock,senderKey,...invoice}=row
-    return {...invoice,...(senderKey?{senderBound:true}:{}),token:'USDT',chain,contract:BSC_USDT,required,status:row.tx?'paid':'pending'}
+    return {...invoice,...(senderKey?.startsWith("tag:")?{paymentTag:senderKey.slice(4)}:senderKey?{senderBound:true}:{}),token:'USDT',chain,contract:BSC_USDT,required,status:row.tx?'paid':'pending'}
   }
   const get=id=>view(raw(id))
   const list=merchant=>db.prepare('SELECT * FROM bsc_invoices WHERE merchant=? ORDER BY created DESC,rowid DESC').all(merchant).map(view)
-  async function create(merchant,rid,units,orderRef=null,recipient,guard=()=>{},issued,sender=null){
-    const senderKey=sender?fingerprint(sender):null
+  async function create(merchant,rid,units,orderRef=null,recipient,guard=()=>{},issued,sender=null,paymentTag=null){
+    check(paymentTag===null||(!sender&&/^44504701[a-f0-9]{32}$/.test(paymentTag)),400,'Invalid payment tag')
+    const senderKey=paymentTag?'tag:'+paymentTag:sender?fingerprint(sender):null
     check(typeof units==='string'&&/^[1-9][0-9]{0,77}$/.test(units)&&BigInt(units)<2n**256n,400,'Invalid USDT units')
     check(validBscAddress(recipient),400,'Invalid BNB Smart Chain recipient')
     recipient=recipient.toLowerCase()
@@ -97,7 +102,7 @@ export function bscStore(db){
       const prev=existing()
       if(prev)return prev
       guard()
-      check(!db.prepare('SELECT 1 FROM bsc_invoices WHERE recipient=? AND units=? AND paidAt IS NULL AND (senderKey IS NULL OR ? IS NULL OR senderKey=?)').get(recipient,units,senderKey,senderKey),409,'An invoice for this amount is still open')
+      check(paymentTag||!db.prepare('SELECT 1 FROM bsc_invoices WHERE recipient=? AND units=? AND paidAt IS NULL AND (senderKey IS NULL OR ? IS NULL OR senderKey=?)').get(recipient,units,senderKey,senderKey),409,'An invoice for this amount is still open')
       const id='0x'+randomBytes(32).toString('hex')
       db.prepare('INSERT INTO bsc_invoices(id,merchant,requestId,recipient,units,orderRef,created,startBlock,senderKey) VALUES(?,?,?,?,?,?,?,?,?)')
         .run(id,merchant,rid,recipient,units,orderRef,Date.now(),floor,senderKey)
@@ -116,7 +121,7 @@ export function bscStore(db){
     }
     if(row.tx)return settled(row)
     const [a,b]=await Promise.all(nodes.map(node=>proof(node,row,tx)))
-    check(!row.senderKey||fingerprint(a.from)===row.senderKey,409,'Wrong sending wallet')
+    check(!row.senderKey||row.senderKey.startsWith("tag:")||fingerprint(a.from)===row.senderKey,409,'Wrong sending wallet')
     check(a.blockHash===b.blockHash&&a.from===b.from,503,'BNB Smart Chain nodes disagree')
     return atomic(db,()=>{
       const current=raw(row.id)
@@ -128,7 +133,7 @@ export function bscStore(db){
   }
   async function detect(id,cursor){
     const row=raw(id)
-    if(!row||row.tx||row.senderKey)return {row:view(row)}
+    if(!row||row.tx||(row.senderKey&&!row.senderKey.startsWith("tag:")))return {row:view(row)}
     const safe=(await head(nodes[0]))-required+1
     const from=Math.max(row.startBlock+1,(cursor||0)-16)
     if(safe<from)return {row:view(row),cursor}

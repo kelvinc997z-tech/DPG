@@ -89,6 +89,7 @@ test('Admin OTP isolation, per-store reporting, permission checks and revocation
   const session=await login(staff.email)
   await assert.rejects(call('applications'),{status:403})
   await assert.rejects(call('swaps'),{status:403})
+  await assert.rejects(call('kas-buy'),{status:403})
   await assert.rejects(call('pilot'),{status:403})
   assert.deepEqual((await read('merchants')).map(m=>m.id),[a])
   assert.equal((await read('transactions')).items.length,2)

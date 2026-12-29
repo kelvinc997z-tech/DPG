@@ -1,3 +1,6 @@
+import {validKaspa} from '../kaspa.js'
+import {atomic} from '../atomic.js'
+
 // Midtrans Core API Sandbox. The origin is fixed so this integration cannot charge real funds.
 const origin = 'https://api.sandbox.midtrans.com'
 const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i
@@ -68,12 +71,22 @@ export function qrisSandbox(db, env, check, json, limit, providerFactory = midtr
     id TEXT PRIMARY KEY, merchant TEXT NOT NULL, request TEXT NOT NULL,
     amount INTEGER NOT NULL, providerId TEXT, status TEXT NOT NULL DEFAULT 'creating',
     updated INTEGER NOT NULL DEFAULT 0, UNIQUE(merchant, request))`)
+  db.exec(`CREATE TABLE IF NOT EXISTS kas_purchase_tests (
+    id TEXT PRIMARY KEY REFERENCES qris_sandbox(id), address TEXT NOT NULL, units TEXT NOT NULL,
+    created INTEGER NOT NULL, reviewed INTEGER, reviewer TEXT, completed INTEGER)`)
+  const purchase = id => db.prepare('SELECT * FROM kas_purchase_tests WHERE id=?').get(id)
   const enabled = !!(env.MIDTRANS_SANDBOX_SERVER_KEY && env.QRIS_SANDBOX_MERCHANT_EMAIL)
   const allowed = email => enabled && email === env.QRIS_SANDBOX_MERCHANT_EMAIL.trim().toLowerCase()
   const read = id => db.prepare('SELECT * FROM qris_sandbox WHERE id=?').get(id)
   const save = (id, result) => db.prepare('UPDATE qris_sandbox SET providerId=?,status=?,updated=? WHERE id=?')
     .run(result.providerId, result.status, Date.now(), id)
-  const view = row => ({id: row.id, amount: row.amount, status: row.status, sandbox: true})
+  const view = row => {
+    const item = purchase(row.id)
+    const result = {id: row.id, amount: row.amount, status: row.status, sandbox: true}
+    if (item) result.purchase = {address:item.address, units:item.units,
+      step:row.status !== 'paid' ? 'unsettled' : item.completed ? 'simulated' : item.reviewed ? 'reviewed' : 'review'}
+    return result
+  }
   const provider = () => providerFactory(env.MIDTRANS_SANDBOX_SERVER_KEY)
   const inFlight = new Map()
   function once(id, operation) {
@@ -83,6 +96,45 @@ export function qrisSandbox(db, env, check, json, limit, providerFactory = midtr
 
   return {
     allowed,
+    // Owner-only manual quotes. Sandbox receipts never authorize a blockchain transfer.
+    async purchases(actor, data) {
+      if (!data) return json({enabled, orders:db.prepare(`SELECT q.id,q.status,q.amount,q.providerId,k.*
+        FROM kas_purchase_tests k JOIN qris_sandbox q ON q.id=k.id ORDER BY k.created DESC LIMIT 100`).all()})
+      check(enabled,409,'Sandbox unavailable')
+      const {action, id, amount, address, units} = data
+      check(typeof id==='string' && uuid.test(id),400,'Invalid purchase ID')
+      if (action==='quote') {
+        check(Number.isSafeInteger(amount) && amount>=1500 && amount<=10000000 &&
+          typeof address==='string' && validKaspa(address) && typeof units==='string' &&
+          /^[1-9][0-9]{0,11}$/.test(units),400,'Invalid quote')
+        const row=atomic(db,()=>{
+          db.prepare("INSERT OR IGNORE INTO qris_sandbox(id,merchant,request,amount) VALUES(?,'kas-test',?,?)")
+            .run(crypto.randomUUID(),id,amount)
+          const r=db.prepare("SELECT * FROM qris_sandbox WHERE merchant='kas-test' AND request=?").get(id)
+          db.prepare('INSERT OR IGNORE INTO kas_purchase_tests(id,address,units,created) VALUES(?,?,?,?)')
+            .run(r.id,address,units,Date.now())
+          const item=purchase(r.id)
+          check(r.amount===amount && item.address===address && item.units===units,409,'Idempotency conflict')
+          return r
+        })
+        if(!row.providerId)await once(row.id,async()=>save(row.id,await provider().charge(row)))
+        return json(view(read(row.id)))
+      }
+      const item=purchase(id),row=read(id)
+      check(item && row?.providerId && ['refresh','review','simulate'].includes(action),400,'Invalid purchase')
+      await once(id,async()=>{
+        const result=await provider().status(row)
+        check(result && result.providerId===row.providerId,503,'Payment not found')
+        save(id,result)
+      })
+      if(action==='refresh')return json(view(read(id)))
+      check(read(id).status==='paid',409,'Payment not settled')
+      const changed=action==='review'
+        ?db.prepare('UPDATE kas_purchase_tests SET reviewed=?,reviewer=? WHERE id=? AND reviewed IS NULL').run(Date.now(),actor,id)
+        :db.prepare('UPDATE kas_purchase_tests SET completed=? WHERE id=? AND reviewed IS NOT NULL AND completed IS NULL').run(Date.now(),id)
+      check((changed.changes??changed.rowsWritten)===1,409,'Purchase state changed')
+      return json(view(read(id)))
+    },
     async create(merchant, email, requestId, data) {
       check(allowed(email), 404, 'QRIS Sandbox has not been enabled for this account')
       check(typeof requestId === 'string' && uuid.test(requestId), 400, 'Idempotency-Key must be a UUID')

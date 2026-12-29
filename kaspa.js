@@ -39,7 +39,7 @@ function indexer(){
   // Newest first, back to an hour before the invoice. complete says nothing newer was left out.
   async function history(address,created){
     const query='&resolve_previous_outpoints=light&fields=transaction_id,subnetwork_id,block_time,is_accepted,'+
-      'accepting_block_hash,accepting_block_blue_score,inputs,outputs'
+      'accepting_block_hash,accepting_block_blue_score,payload,inputs,outputs'
     const found=new Map()
     let before='', complete=false
     for(const limit of PAGES){
@@ -110,7 +110,7 @@ export function kaspaStore(db,addresses,owner=()=>null){
     if(!row)return
     const {requestId,startScore,senderKey,...invoice}=row
     const payments=counted(row.id), units=BigInt(row.units), received=sum(payments)
-    return {...invoice,...(senderKey?{senderBound:true}:{}),token:'KAS',chain:'kaspa-mainnet',
+    return {...invoice,...(senderKey?.startsWith("tag:")?{paymentTag:senderKey.slice(4)}:senderKey?{senderBound:true}:{}),token:'KAS',chain:'kaspa-mainnet',
       tx:payments[0]?.tx??null,blockHash:payments[0]?.blockHash??null,
       status:row.paidAt?'paid':!received?'pending':received<units?'underpaid':'confirming',
       received:String(received),
@@ -142,8 +142,9 @@ export function kaspaStore(db,addresses,owner=()=>null){
       return view(row)
     })
   }
-  async function createOrder(requestId,units,orderRef,recipient,guard,issued,sender=null){
-    const senderKey=sender?fingerprint(sender):null
+  async function createOrder(requestId,units,orderRef,recipient,guard,issued,sender=null,paymentTag=null){
+    requireValue(paymentTag===null||(!sender&&/^44504701[a-f0-9]{32}$/.test(paymentTag)),400,'Invalid payment tag')
+    const senderKey=paymentTag?'tag:'+paymentTag:sender?fingerprint(sender):null
     const start=byRequest(requestId)?null:await score()
     return atomic(db,()=>{
       const old=byRequest(requestId)
@@ -153,13 +154,17 @@ export function kaspaStore(db,addresses,owner=()=>null){
       }
       guard()
       requireValue(!db.prepare('SELECT 1 FROM kas_invoices WHERE recipient=? AND paidAt IS NULL').get(recipient),409,'Legacy invoice still open')
-      requireValue(!db.prepare('SELECT 1 FROM kas_orders WHERE recipient=? AND units=? AND paidAt IS NULL AND (senderKey IS NULL OR ? IS NULL OR senderKey=?)').get(recipient,units,senderKey,senderKey),409,'An invoice for this amount is still open')
+      requireValue(paymentTag||!db.prepare('SELECT 1 FROM kas_orders WHERE recipient=? AND units=? AND paidAt IS NULL AND (senderKey IS NULL OR ? IS NULL OR senderKey=?)').get(recipient,units,senderKey,senderKey),409,'An invoice for this amount is still open')
       db.prepare('INSERT INTO kas_orders(id,requestId,recipient,units,created,startScore,orderRef,senderKey) VALUES(?,?,?,?,?,?,?,?)')
         .run('0x'+randomBytes(32).toString('hex'),requestId,recipient,units,Date.now(),start,orderRef,senderKey)
       const created=view(byRequest(requestId))
       issued?.(created)
       return created
     })
+  }
+  function matchesPayload(row,tx){
+    const payload=(tx.payload??'').toLowerCase().replace(/^0x/,'')
+    return row.senderKey?.startsWith('tag:')?payload===row.senderKey.slice(4):!payload.startsWith('44504701')
   }
   function record(row,{txs,complete},tip,claim){
     const table=row.shared?'kas_orders':'kas_invoices'
@@ -174,7 +179,8 @@ export function kaspaStore(db,addresses,owner=()=>null){
       }
       for(const {tx,amount} of incoming(txs,row.recipient)){
         if(row.shared&&(tx.transaction_id!==(claim||live.tx)||amount!==BigInt(row.units)))continue
-        if(live.senderKey&&(!tx.inputs[0]?.previous_outpoint_address||
+        if(!matchesPayload(live,tx))continue
+        if(live.senderKey&&!live.senderKey.startsWith('tag:')&&(!tx.inputs[0]?.previous_outpoint_address||
           fingerprint(tx.inputs[0].previous_outpoint_address)!==live.senderKey))continue
         const accepted=tx.accepting_block_blue_score
         if(tx.is_accepted!==true||!hex.test(tx.accepting_block_hash)||!Number.isSafeInteger(accepted))continue
@@ -267,11 +273,11 @@ export function kaspaStore(db,addresses,owner=()=>null){
   }
   async function detect(id){
     const row=get(id)
-    if(!row?.shared||row.senderKey||row.paidAt||row.tx)return view(row)
+    if(!row?.shared||(row.senderKey&&!row.senderKey.startsWith('tag:'))||row.paidAt||row.tx)return view(row)
     const tip=await score()
     const {txs}=await history(row.recipient,row.created)
     const candidates=incoming(txs,row.recipient).filter(({tx,amount})=>
-      tx.is_accepted===true&&tx.accepting_block_blue_score>row.startScore&&amount===BigInt(row.units)&&
+      matchesPayload(row,tx)&&tx.is_accepted===true&&tx.accepting_block_blue_score>row.startScore&&amount===BigInt(row.units)&&
       !db.prepare('SELECT 1 FROM kas_payments WHERE tx=?').get(tx.transaction_id))
     // A listing is a hint only. Verify the precise transaction through the normal claim path.
     if(candidates.length===1&&tip>=candidates[0].tx.accepting_block_blue_score)

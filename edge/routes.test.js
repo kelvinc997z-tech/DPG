@@ -99,8 +99,17 @@ test('Worker protects per-merchant BSC invoices, reports and sessions',async t=>
     {'Idempotency-Key':'order002','X-Expected-Recipient':addr})).status,409)
   assert.equal((await request('/api/invoices',{token:'USDT',units:'3',orderRef:'order-2'},
     {'Idempotency-Key':'order002','X-Expected-Recipient':addr})).status,200)
+  const {paymentMonitor}=await import('./monitor.js')
+  api.monitor=paymentMonitor(api.db,api.kas,api.bsc)
+  const samePrice=()=>request('/api/invoices',{token:'USDT',units:'3',orderRef:'order-3'},
+    {'Idempotency-Key':'order003','X-Expected-Recipient':addr})
+  const tagged=await (await samePrice()).json()
+  assert.match(tagged.paymentTag,/^44504701[a-f0-9]{32}$/)
+  assert.equal((await (await samePrice()).json()).id,tagged.id)
+  assert.equal(api.monitor.active(tagged.id),true)
+  assert.equal((await request(path+'/verify',{hash:'0x'+'c'.repeat(64),orderRef:'wrong'},{'Content-Type':'application/json; charset=utf-8'},pay)).status,409)
   const checkout=await (await request(path,null,{},pay)).json()
-  assert.deepEqual(checkout,{...invoice,shop:'Alpha'})
+  assert.deepEqual(checkout,{...invoice,automatic:false,shop:'Alpha'})
   assert.equal((await biz('customers',{action:'link',id:customer.id,invoice:invoice.id})).status,200)
   const client=(await (await biz('customers')).json())[0]
   const issued=await (await biz('customers',{id:client.id,action:'portal',snapshot:client.snapshot})).json()
@@ -122,7 +131,7 @@ test('Worker protects per-merchant BSC invoices, reports and sessions',async t=>
   const requests=[]
   t.mock.method(globalThis,'fetch',async(url,opts)=>{requests.push(opts);return new Response(null,{status:503})})
   await api.biz.flush()
-  assert.equal(requests.length,2)
+  assert.equal(requests.length,3)
   for(const {headers,body,redirect} of requests){
     assert.equal(redirect,'manual')
     assert.equal(headers['Drack-Signature'],createHmac('sha256',secret).update(headers['Drack-Timestamp']+'.'+body).digest('hex'))
@@ -157,7 +166,7 @@ test('Direct checkout isolates concurrent buyers. Schedule updates commit with t
   sql.exec('CREATE TABLE kas_orders(recipient TEXT,orderRef TEXT); CREATE TABLE wallets(recipient TEXT,owner TEXT)')
   const account={name:()=> 'Store',addresses:()=>['0x'+'e'.repeat(40),'0x'+'a'.repeat(40)]}
   const request=(action,user='b')=>biz.checkout({action,product,key:user.repeat(64),units:'1'},account,()=>{},
-    (m,o,address,guard,attach)=>bsc.create(m,o.ref,o.units,o.ref,address,guard,attach))
+    (m,o,address,guard,attach,tag)=>bsc.create(m,o.ref,o.units,o.ref,address,guard,attach,null,tag))
   await assert.rejects(request('preview'),{status:404})
   assert.throws(()=>biz.route('other','orders',{id:product,published:true}),{status:400})
   route('orders',{id:product,published:true})
@@ -172,8 +181,14 @@ test('Direct checkout isolates concurrent buyers. Schedule updates commit with t
   assert.equal(bsc.get(a.invoice).recipient,account.addresses()[1])
   assert.equal(bsc.get(b.invoice).recipient,account.addresses()[0])
   assert.equal(bsc.get(b.invoice).units,'230')
-  assert.equal((await request('checkout','d')).state,'busy')
-  assert.equal(route('orders').length,2)
+  const [d,e,replay]=await Promise.all(['d','f','d'].map(k=>request('checkout',k)))
+  assert.equal(d.invoice,replay.invoice)
+  const tagged=bsc.get(d.invoice)
+  assert.equal(tagged.recipient,bsc.get(a.invoice).recipient)
+  assert.equal(tagged.units,'230')
+  assert.match(tagged.paymentTag,/^44504701[a-f0-9]{32}$/)
+  assert.notEqual(tagged.paymentTag,bsc.get(e.invoice).paymentTag)
+  assert.equal(route('orders').length,4)
   assert.deepEqual(biz.route('other','orders'),[])
   route('orders',{id:product,published:false})
   await assert.rejects(request('preview'),{status:404})

@@ -319,3 +319,19 @@ test('KAS detection finds the exact payment without a submitted TX ID',async t=>
   assert.equal(confirmed.status,'paid')
   assert.equal(confirmed.tx,expected.transaction_id)
 })
+
+test('same price and wallet, signed references isolate automatic and manual KAS claims',async t=>{
+  const {store,pay,chain}=setup(t)
+  const issue=(ref,tag)=>store.createOrder(ref,String(KAS),ref,address,()=>{},undefined,null,tag)
+  const plain=await issue('plain'),a=await issue('a','44504701'+'aa'.repeat(16)),b=await issue('b','44504701'+'bb'.repeat(16))
+  pay('b',KAS,{payload:b.paymentTag})
+  pay('a',KAS,{payload:a.paymentTag})
+  pay('c',KAS)
+  chain.tip+=CONFIRMATIONS+5
+  for(const order of [plain,b])await assert.rejects(store.verify(store.get(order.id),id('a')),{status:422})
+  for(const [order,name] of [[plain,'c'],[b,'b'],[a,'a']]){
+    const result=await store.detect(order.id)
+    assert.equal(result.tx,id(name))
+    assert.equal(result.status,'paid')
+  }
+})

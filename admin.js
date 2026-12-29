@@ -151,6 +151,33 @@ async function openTab(name){
     if(active){item.setAttribute('aria-current','page');$('heading').textContent=item.textContent}
     else item.removeAttribute('aria-current')
   }
+  if(tab==='kas-buy'){
+    const {enabled,orders}=await api('kas-buy')
+    $('kas-info').textContent=enabled?'Uji dengan simulator Midtrans. Jangan kirim KAS asli.':'Midtrans Sandbox belum dikonfigurasi.'
+    $('kas-quote').hidden=!enabled
+    $('kas-orders').replaceChildren(...orders.map(order=>{
+      const {id,status,providerId,reviewed,completed}=order
+      const label={paid:'Lunas di sandbox',pending:'Menunggu pembayaran',creating:'Menyiapkan QR',failed:'Gagal',expired:'Kedaluwarsa',cancelled:'Dibatalkan',refunded:'Dikembalikan',partially_refunded:'Dikembalikan sebagian'}
+      const card=el('article',el('h2','Rp'+order.amount.toLocaleString('id-ID')+' → '+amount({...order,token:'KAS'})),
+        el('p',order.address),el('p',date(order.created)+' · '+(label[status]||status)+' · '+(providerId||'Menunggu QRIS')))
+      if(!providerId)return card
+      const act=(label,action)=>button(label,run(async()=>{
+        if(action!=='refresh'&&!confirm(label+' untuk '+id+'?'))return
+        await api('kas-buy',{action,id})
+        await openTab('kas-buy')
+      }))
+      const link=el('a','Buka tautan uji')
+      link.href='https://pay.drackpay.online/qris#'+id
+      link.target='_blank'
+      link.rel='noopener noreferrer'
+      card.append(link,act('Cek Midtrans','refresh'))
+      if(status==='paid'){
+        if(completed)card.append(el('p','Simulasi selesai · '+date(completed)))
+        else card.append(reviewed?act('Simulasikan pengiriman KAS','simulate'):act('Verifikasi pembayaran uji','review'))
+      }
+      return card
+    }))
+  }
   if(tab==='swaps'){
     const orders=await api('swaps')
     $('swaps').replaceChildren(el('h2','100 permintaan terakhir · status terakhir tercatat'),
@@ -180,7 +207,7 @@ run(async()=>{
   user=await api('me')
   $('role').textContent=roles[user.role]+' · '+user.email
   $('nav').hidden=$('app').hidden=$('logout').hidden=false
-  tabs[4].hidden=tabs[3].hidden=tabs[2].hidden=user.role!=='owner'
+  tabs[5].hidden=tabs[4].hidden=tabs[3].hidden=tabs[2].hidden=user.role!=='owner'
   await loadStores()
   await openTab('merchants')
   setInterval(()=>api('me').catch(()=>{}),60000)
@@ -217,4 +244,18 @@ $('invite').onsubmit=run(async()=>{
   copy.type='button'
   $('issued').replaceChildren(note,value,copy)
   await invitations()
+})
+
+let quoteAttempt
+$('kas-quote').onsubmit=run(async()=>{
+  const f=$('kas-quote').elements
+  const [whole,frac='']=f.kas.value.trim().replace(',','.').split('.')
+  if(!/^\d{1,4}([.,]\d{1,8})?$/.test(f.kas.value.trim()))throw Error('Masukkan KAS dengan maksimal 8 angka desimal.')
+  const quote={action:'quote',amount:f.idr.valueAsNumber,address:f.wallet.value.trim(),units:String(BigInt(whole+frac.padEnd(8,'0')))}
+  const key=JSON.stringify(quote)
+  if(quoteAttempt?.key!==key)quoteAttempt={key,id:crypto.randomUUID()}
+  await api('kas-buy',{...quote,id:quoteAttempt.id})
+  quoteAttempt=null
+  $('kas-quote').reset()
+  await openTab('kas-buy')
 })

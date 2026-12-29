@@ -19,7 +19,7 @@ const history=`WITH invoices AS (
   UNION ALL
   SELECT merchant,id,orderRef,recipient,'USDT',tx,units,paidAt,'confirmed' FROM bsc_invoices WHERE paidAt IS NOT NULL
 )`
-export function administration(db,env,mail,check,json){
+export function administration(db,env,mail,check,json,qris){
   const get=(sql,...args)=>db.prepare(sql).get(...args)
   const all=(sql,...args)=>db.prepare(sql).all(...args)
   const run=(sql,...args)=>db.prepare(sql).run(...args)
@@ -67,6 +67,11 @@ export function administration(db,env,mail,check,json){
     const session=get('SELECT email FROM admin_sessions WHERE id=? AND expires>?',sid,Date.now())
     const user=session&&access(session.email)
     check(user,401,'Unauthorized')
+    if(path==='kas-buy'){
+      check(user.role==='owner',403,'Access denied')
+      if(post)limit('kas-buy:'+peer,12)
+      return qris.purchases(user.email,post?data:null)
+    }
     if(path==='swaps'){
       check(!post&&user.role==='owner',403,'Access denied')
       return json(all('SELECT provider,data,result,updated FROM swap_pilot_quotes WHERE claimed=1 ORDER BY rowid DESC LIMIT 100').map(r=>{

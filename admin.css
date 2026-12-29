@@ -78,3 +78,9 @@ dd{margin:3px 0 16px;overflow-wrap:anywhere;user-select:all}
 #issued code{display:block;margin-block:8px;user-select:all;overflow-wrap:anywhere;color:white;font-size:15px}
 #applications article,#swaps p{border-bottom:1px solid var(--line);padding:16px 0;overflow-wrap:anywhere}
 #applications button{margin:8px 16px 0 0}
+#kas-quote{display:grid;gap:16px;margin:20px 0;align-items:end}
+#kas-quote button{background:var(--mint);color:#10251f;border-color:transparent}
+#kas-orders article{border-top:1px solid var(--line);padding:20px 0;overflow-wrap:anywhere}
+#kas-orders article h2{margin:0 0 10px}
+#kas-orders a,#kas-orders button{display:inline-block;margin:8px 18px 0 0}
+@media(min-width:960px){#kas-quote{grid-template-columns:1fr 1.4fr 2fr auto}}

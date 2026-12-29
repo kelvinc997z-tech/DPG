@@ -16,10 +16,11 @@ async function fixture(t,sender=null){
   const chain={height:100,change:()=>{}}
   t.mock.method(globalThis,'fetch',async (url,options)=>{
     const {method,params}=JSON.parse(options.body)
-    const hash= method==='eth_getTransactionReceipt'?params[0]:tx
+    const hash= ['eth_getTransactionByHash','eth_getTransactionReceipt'].includes(method)?params[0]:tx
     const base={transactionHash:hash,blockHash,blockNumber:'0x65',transactionIndex:'0x0'}
     const log={...base,topics:[event,topic(from),topic(address)],address:BSC_USDT,data:encode(units),removed:false}
     const result={
+      eth_getTransactionByHash:{hash,blockHash,from,to:BSC_USDT,input:'0xa9059cbb'+topic(address).slice(2)+encode(units).slice(2)+(chain.tag||'')},
       eth_getLogs:[log],eth_chainId:'0x38',eth_blockNumber:'0x'+chain.height.toString(16),
       eth_getTransactionReceipt:{...base,status:'0x1',from,to:BSC_USDT,logs:[log]},
       eth_getBlockByNumber:{hash:blockHash,number:'0x65',transactions:[tx],timestamp:'0x'+Math.floor(Date.now()/1000).toString(16)}
@@ -105,4 +106,16 @@ test('Automatic USDT discovery checks both RPC receipts before settlement',async
   const match=await store.detect(row.id)
   assert.equal(match.row.status,'paid')
   assert.equal(match.row.tx,tx)
+})
+
+test('BSC requires matching signed calldata even with identical Transfer logs',async t=>{
+  const {row,chain,store}=await fixture(t)
+  chain.height=100
+  const tag='44504701'+'aa'.repeat(16)
+  const marked=await store.create('merchant','other-order',units,'ref',address,undefined,undefined,null,tag)
+  chain.height=115
+  await assert.rejects(store.verify(marked,tx),{status:409})
+  chain.tag=tag
+  await assert.rejects(store.verify(row,tx),{status:409})
+  assert.equal((await store.detect(marked.id)).row.status,'paid')
 })

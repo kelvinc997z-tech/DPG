@@ -1,7 +1,7 @@
 const $=id=>document.getElementById(id)
 const en=localStorage.language==='en',t=(id,english)=>en?english:id
 if(localStorage.language==='en')for(const a of document.querySelectorAll('.legal-links a')){a.textContent=a.dataset.en;a.href+='?lang=en'}
-const checkout=location.pathname==='/checkout'||location.pathname==='/'
+const checkout=location.pathname==='/checkout/v2'||location.pathname==='/checkout'||location.pathname==='/'
 const api='/api/invoices'
 let current,requestId,timer,shown,checkoutOrigin
 document.documentElement.lang=en?'en':'id'
@@ -121,7 +121,7 @@ if(checkout){
 }
 
 function linkTo(r){
- const link=(checkoutOrigin||location.origin)+'/checkout#'+r.id
+ const link=(checkoutOrigin||location.origin)+(r.paymentTag?'/checkout/v2#':'/checkout#')+r.id
  $('copy').hidden=$('link').hidden=checkout
  $('linkNote').hidden=checkout||checkoutOrigin!==''
  $('linkNote').textContent=t('Tautan ini hanya terbuka di komputer ini. Atur PUBLIC_URL agar pelanggan bisa membukanya.','This link opens only on this computer. Set PUBLIC_URL so customers can open it.')
@@ -235,7 +235,7 @@ async function verifyBsc(r,hash,attempt=0){
  if(current!==r.id||shown.status==='paid'||hash!==input.value.toLowerCase())return
  $('progress').textContent=t('Memeriksa transaksi di BNB Smart Chain…','Checking the transaction on BNB Smart Chain…')
  $('msg').textContent=''
- $('copyAmount').hidden=$('copyRecipient').hidden=true
+ $("copyAmount").hidden=$("copyRecipient").hidden=true
  $('instructions').textContent=t('Sudah mengirim USDT? Jangan kirim ulang.','If you sent USDT, do not send it again.')
  try{
    await verify(r,hash)
@@ -271,6 +271,7 @@ function show(r){
    $('detail').hidden=true
    throw Error(t('Jaringan atau alamat Kaspa tidak valid','Invalid Kaspa network or address'))
  }
+ if(checkout&&r.paymentTag&&location.pathname!=='/checkout/v2')history.replaceState(null,'','/checkout/v2#'+r.id)
  if(bsc){
    $('mode').textContent='USDT · BEP-20'
    $('notice').hidden=!paid
@@ -285,7 +286,7 @@ function show(r){
  $('network').textContent=bsc?'BNB Smart Chain · Mainnet · BEP-20':kas?'Kaspa · Mainnet':local?t('Anvil · Token simulasi lokal','Anvil · Local mock tokens'):sepolia?'Ethereum Sepolia':t('Jaringan tidak didukung','Unsupported network')
  $('proof').replaceChildren()
  proof(t('Nama toko','Store name'),r.shop)
- proof(kas||bsc?t('Alamat dompet toko','Store wallet address'):t('Penerima','Recipient'),r.recipient)
+ if(!r.paymentTag||paid)proof(kas||bsc?t('Alamat dompet toko','Store wallet address'):t('Penerima','Recipient'),r.recipient)
  proof(t('Nomor pesanan','Order reference'),r.orderRef)
  if(r.senderBound&&!paid)proof(t('Dompet pengirim','Sending wallet'),t('Gunakan alamat yang Anda masukkan saat checkout.','Use the address you entered at checkout.'))
  if(!bsc&&!r.orderRef)proof(t('Referensi tagihan','Invoice reference'),r.id)
@@ -302,13 +303,13 @@ function show(r){
  }
  $('progress').textContent=''
  $('instructions').textContent=''
- $('copyAmount').hidden=!bsc||paid
+ $('copyAmount').hidden=!!r.paymentTag||!bsc||paid
  $('copyAmount').textContent=t('Salin nominal','Copy amount')
  $('copyAmount').onclick=action(async()=>{
    await navigator.clipboard.writeText(amount(r).split(' ')[0])
    if(current===r.id)$('copyAmount').textContent=t('Disalin','Copied')
  })
- $('copyRecipient').hidden=(!kas&&!bsc)||!['pending','underpaid'].includes(r.status)
+ $('copyRecipient').hidden=!!r.paymentTag||(!kas&&!bsc)||!['pending','underpaid'].includes(r.status)
  $('copyRecipient').textContent=t('Salin alamat','Copy address')
  $('copyRecipient').onclick=action(async()=>{
    await navigator.clipboard.writeText(r.recipient)
@@ -323,6 +324,7 @@ function show(r){
  }
  linkTo(r)
  if(kas&&r.automatic&&r.status==='pending')$('instructions').textContent=t('Kirim nominal persis. Pembayaran diperiksa otomatis.','Send the exact amount. Payment is checked automatically.')
+ if(r.paymentTag&&r.status==='pending')$('instructions').textContent=t('Pindai QR dengan DRACK Wallet versi terbaru. Nomor pesanan disertakan otomatis.','Scan with the latest DRACK Wallet. The order reference is included automatically.')
  if(paid){
    const source=sessionStorage.getItem('source:'+r.id)
    if(/^product:[a-f0-9]{48}$/.test(source)){
@@ -336,17 +338,17 @@ function show(r){
  const qrBox=$('invoice-qr')
  if(!repeat||r.status!=='pending'){
    qrBox.replaceChildren()
-   if(r.automatic&&checkout&&r.status==='pending'){
+   if(!r.paymentTag&&r.automatic&&checkout&&r.status==='pending'){
      const mode=document.createElement('button')
      mode.type='button'
-     let alternate=false
+     let alternate=0
      function draw(){
-       const qr=kas&&!alternate?invoiceQR(r,location.origin,en):walletQR(r,en,bsc&&alternate)
+       const qr=!alternate?invoiceQR(r,location.origin,en):walletQR(r,en,bsc&&alternate===2)
        mode.textContent=kas?(alternate?'DRACK Wallet':t('Dompet Kaspa lain','Other Kaspa wallets')):
-         (alternate?t('QR dengan nominal','QR with amount'):t('QR alamat saja','Address QR'))
+         [t('Dompet BSC lain','Other BSC wallets'),t('QR alamat saja','Address QR'),'DRACK Wallet'][alternate]
        if(qr)qrBox.replaceChildren(qr,mode)
      }
-     mode.onclick=()=>{alternate=!alternate;draw()}
+     mode.onclick=()=>{alternate=(alternate+1)%(kas?2:3);draw()}
      draw()
    }else{
      const qr=typeof invoiceQR==='function' && invoiceQR(r,checkout?location.origin:checkoutOrigin,en)
@@ -390,9 +392,9 @@ function show(r){
  // Keep what the payer is typing when the page refreshes itself.
  if((!kas&&!bsc)||!repeat)input.value=(!kas&&r.tx)||localStorage[r.id]||''
  if(bsc){
-   $('instructions').textContent=input.value?t('Sudah mengirim USDT? Jangan kirim ulang. Verifikasi hash transaksi di bawah.','If you sent USDT, do not send it again. Verify the hash below.'):
+   if(!r.paymentTag)$('instructions').textContent=input.value?t('Sudah mengirim USDT? Jangan kirim ulang. Verifikasi hash transaksi di bawah.','If you sent USDT, do not send it again. Verify the hash below.'):
      t('Kirim tepat '+amount(r)+' dari dompet pribadi dalam satu transfer. Siapkan BNB untuk biaya jaringan. Tempel hash transaksi setelah mengirim.','Send exactly '+amount(r)+' in one transfer from a personal wallet. Keep BNB for gas. Paste the hash after sending.')
-   if(r.automatic)$('instructions').textContent=t('Kirim USDT lewat BNB Smart Chain. Pembayaran diperiksa otomatis.','Send USDT on BNB Smart Chain. Payment is checked automatically.')
+   if(r.automatic&&!r.paymentTag)$('instructions').textContent=t('Kirim USDT lewat BNB Smart Chain. Pembayaran diperiksa otomatis.','Send USDT on BNB Smart Chain. Payment is checked automatically.')
    if(input.value)$('copyRecipient').hidden=$('copyAmount').hidden=true
    input.oninput=()=>{$('progress').textContent='';clearTimeout(timer);poll(r)}
    $('verify').onsubmit=action(()=>verifyBsc(r,input.value.toLowerCase()))
