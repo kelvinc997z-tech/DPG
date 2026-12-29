@@ -479,7 +479,7 @@ main.wrap,footer.wrap,.environment .wrap{width:calc(100% - clamp(40px,6vw,110px)
 }
 @media print{
  body{padding:0}
- body>*:not(#detail),#detail :is(button,.actions,.help,form){display:none!important}
+ body>*:not(#detail):not(.receipt-print),#detail :is(button,.actions,.help,form){display:none!important}
  #detail[open]{position:static;width:100%;max-width:none;height:auto;max-height:none;overflow:visible;border:none;box-shadow:none}
  #detail:before{content:"DRACK Pay";font-size:22px}
  #detail::backdrop{background:white}
@@ -511,3 +511,30 @@ main.wrap,footer.wrap,.environment .wrap{width:calc(100% - clamp(40px,6vw,110px)
 .wide{grid-column:1/-1}
 .box textarea,#toolbox textarea{font:450 14px/1.5 Onest,system-ui,sans-serif;width:100%;color:inherit;background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:10px 14px;resize:vertical}
 input:read-only:not([type=date]){background:var(--sunken)}
+
+.receipt-view{width:min(540px,calc(100% - 24px));padding:clamp(16px,4vw,32px);border-radius:22px}
+.receipt-view .actions{display:flex;gap:8px;flex-wrap:wrap;margin:24px 0 0}
+.receipt-view .actions button{font-size:14px;padding:10px 14px}
+.receipt-view .actions button:first-child{background:var(--mint,#99e6cf);color:#102c25}
+.receipt-view p:empty,.receipt-print{display:none}
+.receipt-sheet{overflow-wrap:anywhere;line-height:1.45;text-align:left}
+.receipt-brand{display:flex;align-items:center;gap:10px;font-size:18px;font-weight:700}
+.receipt-sheet h2{margin:24px 0 2px;font-size:24px}
+.receipt-sheet p{margin:0}
+.receipt-value{margin:20px 0;padding:16px 0;border-block:1px solid var(--line)}
+.receipt-value strong{display:block;font-size:28px;font-variant-numeric:tabular-nums}
+.receipt-sheet dl{display:grid;gap:12px;margin:0}
+.receipt-sheet dl>div{display:block;break-inside:avoid}
+.receipt-sheet :is(dt,small){color:var(--soft);font-size:13px}
+.receipt-sheet dd{margin:2px 0;font-size:15px}
+.receipt-sheet h3{margin:20px 0 0;font-size:16px;break-after:avoid}
+.receipt-sheet section{padding:12px 0;border-bottom:1px solid var(--line);break-inside:avoid}
+.receipt-sheet code{display:block;font-size:13px;white-space:normal;word-break:break-all}
+@media print{
+ body:has(.receipt-print) #detail,.receipt-view{display:none!important}
+ body:has(.receipt-print),html:has(.receipt-print){display:block!important;background:white!important;overflow:visible!important;height:auto!important;margin:0!important;padding:0!important;color-scheme:light}
+ body:has(.receipt-print)>.receipt-print{display:block!important;color:#101918;--soft:#475651;--line:#bdccc7;width:100%;max-width:170mm;margin:0 auto}
+ .receipt-print :is(dd,h2,h3,p,code,strong){color:#101918}
+ .receipt-view::backdrop,#detail::backdrop{display:none!important}
+}
+.receipt-sheet dl>div:nth-last-child(-n+2) dd{font:13px/1.5 monospace;word-break:break-all}

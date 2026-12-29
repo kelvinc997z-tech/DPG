@@ -674,6 +674,60 @@ function copy(value){
 function fact(label,value,options={}){
   return value?el('div',{},el('dt',{},label),el('dd',{class:options.mono&&'mono'},value,options.mono&&copy(value))):null
 }
+// A receipt is a snapshot of confirmed transfers, never a checkout link.
+function receiptData(row){
+  if(row.status!=='paid'||!row.paidAt)return
+  const transfers=row.payments?.filter(p=>p.status==='confirmed')??
+    (row.tx?[{tx:row.tx,amount:row.units}]:[])
+  const total=transfers.reduce((sum,p)=>sum+BigInt(p.amount),0n)
+  if(total<BigInt(row.units)||!transfers.length||transfers.some(p=>!p.tx))return
+  return {transfers,total:String(total)}
+}
+function previewReceipt(row,{transfers,total}){
+  const real=row.chain==='kaspa-mainnet'||row.chain==='0x38'
+  const title=real?t('Bukti pembayaran','Payment receipt'):t('Simulasi · Token uji','Simulation · Test tokens')
+  const shop=methods.shop||row.shop||'DRACK Pay'
+  const facts=[
+    [t('Nomor pesanan','Order number'),row.orderRef],
+    [t('Lunas pada','Paid at'),moment(row.paidAt)+' · '+zone],
+    [t('Jaringan','Network'),network(row.chain)],
+    [t('Nilai tagihan','Invoice amount'),amount(row.units,row.token)],
+    ...(BigInt(total)>BigInt(row.units)?[[t('Lebih bayar','Overpayment'),amount(String(BigInt(total)-BigInt(row.units)),row.token)]]:[]),
+    [t('ID tagihan','Invoice ID'),row.id],
+    [t('Dompet penerima','Receiving wallet'),row.recipient]
+  ].filter(([,value])=>value)
+  const value=amount(total,row.token)
+  const lines=transfers.map(p=>[amount(p.amount,row.token),p.tx])
+  const text=['DRACK Pay · '+title,shop,t('Diterima ','Received ')+value,
+    ...facts.map(([label,data])=>label+' · '+data),...lines.map(([v,tx])=>v+' · TX ID '+tx)].join('\n')
+  const sheet=el('article',{class:'receipt-sheet'},
+    el('div',{class:'receipt-brand'},el('img',{src:'/assets/logo.png',width:32,height:32,alt:''}),'DRACK Pay'),
+    el('h2',{},title),el('p',{},shop),
+    el('div',{class:'receipt-value'},el('small',{},t('Total diterima','Total received')),el('strong',{},value)),
+    el('dl',{},facts.map(([label,data])=>el('div',{},el('dt',{},label),el('dd',{},data)))),
+    el('h3',{},t('Transfer terkonfirmasi','Confirmed transfers')),
+    lines.map(([v,tx])=>el('section',{},el('strong',{},v),el('code',{},'TX ID · '+tx))))
+  const notice=el('p',{role:'status'})
+  const dialog=el('dialog',{class:'receipt-view','aria-label':title},sheet,
+    el('div',{class:'actions'},
+      action(t('Cetak / PDF','Print / PDF'),()=>window.print()),
+      action(t('Salin bukti','Copy receipt'),async()=>{
+        try{await navigator.clipboard.writeText(text);notice.textContent=t('Bukti disalin.','Receipt copied.')}
+        catch{notice.textContent=t('Pilih dan salin teks secara manual.','Select and copy the text manually.')}
+      }),
+      navigator.share&&action(t('Bagikan','Share'),async()=>{
+        try{await navigator.share({title,text})}
+        catch(e){if(e.name!=='AbortError')notice.textContent=t('Gunakan Salin bukti.','Use Copy receipt.')}
+      }),
+      action(t('Tutup','Close'),()=>dialog.close())),notice)
+  // Print in normal document flow so long lists of transfers can span pages.
+  const paper=sheet.cloneNode(true)
+  paper.classList.add('receipt-print')
+  paper.setAttribute('aria-hidden','true')
+  dialog.onclose=()=>{paper.remove();dialog.remove()}
+  document.body.append(dialog,paper)
+  dialog.showModal()
+}
 function invoiceParts(row){
   const kas=row.token==='KAS',bsc=row.chain==='0x38',local=row.chain==='0x7a69',sepolia=row.chain==='0xaa36a7'
   const waiting=['pending','underpaid'].includes(row.status)
@@ -704,7 +758,8 @@ function invoiceParts(row){
   }))
   if(waiting)buttons.push(action(t('Kode tombol','Button code'),()=>reveal(t('Sematkan di toko','Embed in store'),'<a href="'+link+'" target="_blank" rel="noopener">DRACK Pay</a>')))
   if(row.status==='paid'){
-    buttons.push(action(t('Cetak bukti','Print receipt'),()=>window.print()))
+    const receipt=receiptData(row)
+    if(receipt)buttons.push(action(t('Bukti pembayaran','Payment receipt'),()=>previewReceipt(row,receipt)))
     if(methods.emailAccount)buttons.push(action(t('Ajukan pengembalian','Request refund'),()=>refundRequest(row)))
   }
   if(row.product)parts.push(el('p',{class:'order'},t('Produk digital ','Digital product '),el('strong',{},row.product)))
