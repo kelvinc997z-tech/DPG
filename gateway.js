@@ -352,6 +352,7 @@ function show(r){
  $('verify').hidden=paid||(kas&&r.status==='confirming')
  $('hashLabel').textContent=kas?'Kaspa Tx ID':t('Hash transaksi','Transaction hash')
  $('verifyButton').textContent=t('Verifikasi transaksi','Verify transaction')
+ if(typeof showGoods==='function')showGoods(r)
  if(!repeat)box.scrollIntoView({block:'nearest'})
  if(kas)poll(r)
  if(paid){$('msg').textContent='';localStorage.removeItem(r.id);return}

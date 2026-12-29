@@ -31,6 +31,7 @@ test('Worker protects per-merchant BSC invoices, reports and sessions',async t=>
     const row=api.bsc.get(id)
     return row?.merchant===m?row:null
   })
+  api.goods={about:()=>({})}
   api.mail={emailFor:id=>id+'@example.org'}
   sql.exec('CREATE TABLE sessions(id TEXT PRIMARY KEY, merchant TEXT, expires INTEGER); CREATE TABLE limits(id TEXT PRIMARY KEY,hits INTEGER,expires INTEGER)')
   const addr='0x'+'a'.repeat(40),other='0x'+'b'.repeat(40)

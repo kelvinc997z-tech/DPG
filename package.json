@@ -7,7 +7,7 @@
   },
   "scripts": {
     "start": "node server.js",
-    "test": "node --test test.js auth.test.js kaspa.test.js checkout.test.js report.test.js edge/compat.test.js edge/email.test.js bsc.test.js edge/routes.test.js edge/admin.test.js edge/qris.test.js edge/swap-providers.test.js edge/limits.test.js edge/recurring.test.js",
+    "test": "node --test test.js auth.test.js kaspa.test.js checkout.test.js report.test.js edge/compat.test.js edge/email.test.js bsc.test.js edge/routes.test.js edge/admin.test.js edge/qris.test.js edge/swap-providers.test.js edge/limits.test.js edge/recurring.test.js edge/goods.test.js",
     "dev": "node dev.js",
     "build": "python3 build.py",
     "kaspa": "node --use-env-proxy --use-system-ca --env-file=.env.kaspa server.js"

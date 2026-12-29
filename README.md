@@ -166,6 +166,16 @@ Di menu Langganan, jadwal dengan pengiriman otomatis menerbitkan tagihannya send
 - Pelanggan bisa menghentikan tagihan otomatis lewat tautan di email (`https://pay.drackpay.online/langganan#<id>.<tanda tangan>`). Merchant tidak bisa menyalakannya lagi untuk pelanggan itu, hanya pelanggannya sendiri.
 - Isi email tetap. Dari merchant hanya nama toko yang ikut terkirim.
 
+### Produk digital
+
+Di menu Produk, merchant memilih apa yang diterima pembeli: kode sekali pakai dari daftar, atau tautan/teks yang sama untuk semua pembeli. Kodenya ada di edge/goods.js dan goods-ui.js.
+
+- Isi muncul di halaman checkout hanya setelah status tagihan `paid`. Setiap kode dikirim ke satu tagihan.
+- Tautan produk hanya bisa dibuat kalau stoknya cukup. Tagihan yang belum dibayar menahan satu kode selama 24 jam. Pembayar yang terlambat saat stok kosong menerima kode berikutnya yang ditambahkan merchant.
+- Siapa pun yang memegang tautan checkout yang sudah lunas dapat melihat isinya, seperti kartu hadiah lewat email.
+- Dengan kunci API berakses tulis, tambahkan `"product":"<id produk>"` pada POST /api/invoices. Aset dan nominal harus sama dengan harga produk. Respons tagihan memuat nama produk, tidak pernah isinya. Webhook juga tidak membawa isinya.
+- Batas: 2.000 kode belum terjual per produk dan 60 kali penambahan (maksimal 100 kode) per toko per hari.
+
 ### Panel admin Cloudflare
 
 Buka `https://merchant.drackpay.online/admin` dan masuk dengan OTP admin. Sesi admin berdurasi 12 jam, terpisah dari sesi merchant. Pemilik mengelola akun melalui Pengaturan. Bagikan URL panel secara terpisah. Penambahan akun tidak mengirim email otomatis. Tim admin mempunyai akses baca lintas merchant, staf toko hanya ke satu merchant. Pencabutan mengakhiri semua sesi admin dan membatalkan OTP admin akun tersebut. Perubahan disimpan di admin_events.

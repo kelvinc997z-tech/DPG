@@ -93,6 +93,12 @@ const translations={
   'Invalid or duplicate email':'Periksa email. Alamat ini mungkin sudah ada.',
   'Refund exceeds payment':'Jumlah melebihi sisa pembayaran yang terkonfirmasi.',
   'Customer stopped automatic invoices':'Pelanggan ini menghentikan tagihan otomatis dari toko Anda.',
+  'Out of stock':'Stok kode habis atau masih dipesan tagihan lain. Tambahkan kode baru.',
+  'Product price changed':'Harga produk berubah. Muat ulang halaman.',
+  'Product not found':'Produk tidak ditemukan. Muat ulang halaman.',
+  'Open orders for this product':'Masih ada pesanan yang belum selesai untuk produk ini. Coba lagi besok.',
+  'Invalid content':'Periksa isinya. Satu kode per baris, maksimal 200 karakter per kode.',
+  'Record limit reached':'Batas jumlah data tercapai.',
   'Mail already sent':'Email sudah dikirim. Tunggu satu jam, maksimal tiga kali per tagihan.',
   'No open invoice':'Tidak ada tagihan yang belum dibayar.',
   'Remove subscription first':'Hapus jadwal langganan pelanggan ini terlebih dahulu.',
@@ -503,7 +509,8 @@ for(const dialog of all('dialog')){
 // ---- new invoice
 
 const form=$('createForm'),createError=form.querySelector('.error')
-let requestId
+// A digital product being sold. Its price is fixed, and the server checks it again.
+let requestId,selling=null
 function describe(){
   const token=form.elements.token.value,digits=decimals(token)
   $('preview').hidden=!methods.shop||!isReal(token)
@@ -551,7 +558,8 @@ function openCreate(){
   if(!figures)return
   if(methods.shop&&!methods.bsc&&!methods.nextAddress)return addAddress('KAS')
   form.reset()
-  requestId=null
+  requestId=selling=null
+  form.elements.amount.readOnly=false
   createError.textContent=''
   form.elements.token.closest('label').hidden=!methods.shop&&figures.assets.length===1
   form.elements.token.replaceChildren(...figures.assets.map(asset=>el('option',{value:asset.token},asset.token+' · '+(asset.real?network(asset.chain):t('token uji','test token')))))
@@ -580,6 +588,8 @@ form.onsubmit=run(async()=>{
   if(ref&&!/^[A-Za-z0-9][A-Za-z0-9._-]{0,47}$/.test(ref))
     throw Error(t('Awali nomor pesanan dengan huruf atau angka. Gunakan huruf A–Z, angka, titik, garis bawah, atau tanda hubung.','Start with a letter or digit. Use letters A–Z, numbers, dots, underscores or hyphens.'))
   if(ref)body.orderRef=ref
+  if(selling&&selling.token===token&&selling.units===body.units)body.product=selling.id
+  else if(selling)throw Error(t('Harga dan aset produk digital tidak bisa diubah di sini.','The price and asset of a digital product cannot be changed here.'))
   requestId??=crypto.randomUUID()
   const row=await call('/api/invoices',{body,key:requestId,expected:recipient(token)})
   requestId=null
@@ -656,6 +666,7 @@ function invoiceParts(row){
     buttons.push(action(t('Cetak bukti','Print receipt'),()=>window.print()))
     if(methods.emailAccount)buttons.push(action(t('Ajukan pengembalian','Request refund'),()=>refundRequest(row)))
   }
+  if(row.product)parts.push(el('p',{class:'order'},t('Produk digital ','Digital product '),el('strong',{},row.product)))
   if(row.orderRef)parts.push(el('p',{class:'order'},t('Pesanan ','Order '),el('strong',{},row.orderRef)))
   if(waiting&&methods.checkout&&navigator.share&&(kas||bsc))buttons.push(el('button',{type:'button',onclick:async()=>{
     try{
@@ -865,15 +876,75 @@ async function workspace(kind,report){
           await submit({action:'revoke',id:c.id});$('toolbox').close()
         }))
     }),remove(c))))]
-  if(kind==='products')return [
-    box(t('Produk baru','New product'),editor([field(t('Nama produk','Product name'),'name'),...price],save,d=>submit({name:d.name,...priceData(d)}))),
-    list(t('Katalog','Catalog'),data.map(p=>entry(p.name,amount(p.units,p.token),action(t('Buat tautan','Create link'),()=>{
+  if(kind==='products'){
+    const sell=p=>{
       openCreate()
       form.elements.token.value=p.token
       form.elements.amount.value=plain(p.units,p.token).replace(/0+$/,'').replace(/\.$/,'')
+      if(p.digital){
+        selling=p
+        form.elements.amount.readOnly=true
+      }
       describe()
       form.elements.orderRef.focus()
-    }),remove(p))))]
+    }
+    const lines=(label,name,props={})=>el('label',{class:'wide'},label,el('textarea',{name,required:true,rows:5,spellcheck:'false',...props}))
+    // A request body holds 2 KB, so a long list goes up in parts. Sending a part twice adds nothing.
+    const addCodes=async(id,text)=>{
+      const codes=[...new Set(text.split('\n').map(line=>line.trim()).filter(Boolean))]
+      let part=[],added=0
+      const send=async()=>{
+        if(part.length)added+=(await business(kind,{action:'codes',id,codes:part})).added
+        part=[]
+      }
+      for(const code of codes){
+        if(part.length===100||JSON.stringify([...part,code]).length>1700)await send()
+        part.push(code)
+      }
+      await send()
+      return {added,skipped:codes.length-added}
+    }
+    const askCodes=p=>popup(t('Tambah kode','Add codes')+' · '+p.name,note(t('Satu kode per baris. Setiap kode dikirim ke satu pembeli saja. Kode yang sudah ada dilewati.','One code per line. Each code goes to one buyer only. Codes already listed are skipped.')),
+      editor([lines(t('Kode','Codes'),'codes',{rows:8,placeholder:'ABCD-1234\nEFGH-5678'})],save,async d=>{
+        const {added,skipped}=await addCodes(p.id,d.codes)
+        await load()
+        popup(t('Kode tersimpan','Codes saved'),note(count(added)+t(' kode ditambahkan',' codes added')+(skipped?', '+count(skipped)+t(' sudah ada sebelumnya.',' were already listed.'):'.')))
+      }))
+    const askText=p=>popup(t('Ubah isi','Edit content')+' · '+p.name,note(t('Pembeli yang sudah menerima isi lama tetap melihat isi lama.','Buyers who already received the old content keep seeing it.')),
+      editor([el('label',{class:'wide'},t('Tautan atau teks','Link or text'),el('textarea',{name:'content',required:true,rows:5,maxlength:1000},p.content))],save,async d=>{await submit({action:'text',id:p.id,content:d.content});$('toolbox').close()}))
+    const orders=async p=>{
+      const rows=await business(kind,{action:'orders',id:p.id})
+      popup(p.name,...(rows.length?rows.map(r=>entry(r.orderRef||short(r.invoice),
+        r.content!==null?t('Terkirim ','Delivered ')+moment(r.delivered)+(p.digital==='codes'?' · '+r.content:''):r.short?t('Lunas, menunggu kode baru','Paid, waiting for a new code'):statusName(r.status),
+        action(t('Detail','Details'),()=>{$('toolbox').close();openInvoice(r.invoice)}))):[note(t('Belum ada pesanan.','No orders yet.'))]))
+    }
+    const type=choices(t('Yang diterima pembeli','What the buyer receives'),'digital',[['',t('Produk biasa','Regular product')],['codes',t('Kode sekali pakai','One-time codes')],['text',t('Tautan atau teks','Link or text')]])
+    const content=lines(t('Isi untuk pembeli','Content for the buyer'),'content',{maxlength:1000,placeholder:'https://…'})
+    const kindOf=type.querySelector('select'),area=content.querySelector('textarea')
+    const toggle=()=>{content.hidden=area.disabled=kindOf.value!=='text'}
+    kindOf.required=false
+    kindOf.onchange=toggle
+    toggle()
+    return [
+      box(t('Produk baru','New product'),note(t('Produk digital muncul di halaman checkout pembeli setelah pembayarannya terkonfirmasi.','A digital product appears on the buyer\'s checkout page once the payment is confirmed.')),
+        editor([field(t('Nama produk','Product name'),'name'),...price,type,content],save,async d=>{
+          const {id}=await business(kind,{name:d.name,...priceData(d),...(d.digital&&{digital:d.digital,content:d.content})})
+          await load()
+          if(d.digital==='codes')askCodes({id,name:d.name})
+        })),
+      list(t('Katalog','Catalog'),data.map(p=>{
+        if(!p.digital)return entry(p.name,amount(p.units,p.token),action(t('Buat tautan','Create link'),()=>sell(p)),remove(p))
+        const left=Math.max(0,p.free-p.held),codes=p.digital==='codes'
+        const row=entry(p.name,amount(p.units,p.token),(!codes||left>0)&&action(t('Buat tautan','Create link'),()=>sell(p)),
+          codes?action(t('Tambah kode','Add codes'),()=>askCodes(p)):action(t('Ubah isi','Edit content'),()=>askText(p)),
+          action(t('Pesanan','Orders'),()=>orders(p)),
+          codes&&left>0&&!p.held&&action(t('Kosongkan stok','Clear stock'),()=>{if(confirm(t('Hapus semua kode yang belum terjual?','Delete all unsold codes?')))return submit({action:'clear',id:p.id})}),remove(p))
+        row.firstChild.append(el('div',{class:'auto'},el('span',{class:'state '+(codes&&!left?'over':'paid')},codes?left?count(left)+t(' kode tersedia',' codes available'):t('Stok habis','Out of stock'):t('Tautan atau teks','Link or text')),
+          el('small',{},count(p.sold)+t(' terkirim',' delivered')),p.held>0&&el('small',{},count(p.held)+t(' menunggu pembayaran',' awaiting payment')),
+          p.short>0&&el('small',{class:'wait'},count(p.short)+t(' pembeli sudah membayar dan menunggu kode. Tambahkan kode, lalu terkirim otomatis.',' buyers have paid and are waiting for a code. Add codes and they are delivered automatically.'))))
+        return row
+      }))]
+  }
   if(kind==='subscriptions'){
     const clients=await business('customers')
     if(!clients.length)return [box(t('Jadwal tagihan','Billing schedule'),el('a',{href:'#customers'},t('Tambahkan pelanggan terlebih dahulu','Add a customer first')))]
