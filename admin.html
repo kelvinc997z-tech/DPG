@@ -99,6 +99,15 @@
       <p id="explain"></p>
       <h2>Akun yang memiliki akses</h2>
       <div class="panel"><table><thead><tr><th>Email</th><th>Hak akses</th><th>Merchant</th><th></th></tr></thead><tbody id="accounts"></tbody></table></div>
+      <h2>Log akses</h2>
+      <form class="toolbar" id="audit-filter">
+        <label>Email akun<input name="email" type="email" maxlength="254" autocomplete="off"></label>
+        <label>Merchant<select name="merchant" id="audit-store"></select></label>
+        <button>Terapkan filter</button>
+      </form>
+      <div class="panel"><table><thead><tr><th>Waktu (WIB)</th><th>Pelaku</th><th>Tindakan</th><th>Email akun</th><th>Merchant</th></tr></thead><tbody id="audit-results"></tbody></table>
+      <p id="audit-empty" class="empty" hidden>Tidak ada log yang cocok.</p></div>
+      <div class="toolbar"><button type="button" id="audit-prev" disabled>Sebelumnya</button><button type="button" id="audit-next" disabled>Berikutnya</button></div>
     </section>
     <p role="status" id="message"></p>
   </div>

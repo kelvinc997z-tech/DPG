@@ -153,6 +153,17 @@ export function administration(db,env,mail,check,json,qris){
     }
     check(!post,405,'Method not allowed')
     if(path==='me')return json(user)
+    if(path==='access-audit'){
+      check(user.role==='owner',403,'Access denied')
+      const email=normalize(params.get('email')),merchant=params.get('merchant')||''
+      const offset=Number(params.get('offset')||0)
+      check((!email||(email.length<=254&&emailPattern.test(email)))&&merchant.length<=128&&Number.isSafeInteger(offset)&&offset>=0,400,'Invalid filter')
+      const rows=all(`SELECT e.actor,e.target,e.action,e.merchant,e.at,m.name
+        FROM admin_events e LEFT JOIN merchants m ON m.id=e.merchant
+        WHERE e.action IN ('add','remove') AND (?='' OR e.target=?) AND (?='' OR e.merchant=?)
+        ORDER BY e.at DESC,e.rowid DESC LIMIT 26 OFFSET ?`,email,email,merchant,merchant,offset)
+      return json({items:rows.slice(0,25),more:rows.length>25})
+    }
     if(path==='merchants'){
       return json(all(history+` SELECT m.id,m.name,i.email,count(t.tx) total,max(t.at) latest,f.at frozenAt
         FROM merchants m LEFT JOIN merchant_freezes f ON m.id=f.merchant LEFT JOIN identities i ON i.merchant=m.id LEFT JOIN transfers t ON t.merchant=m.id

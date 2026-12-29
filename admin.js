@@ -159,12 +159,32 @@ function scope(){
   $('explain').textContent=staff?'Staf hanya dapat membaca data toko yang dipilih.':'Tim admin dapat membaca data semua merchant. Hanya pemilik yang dapat mengelola akses.'
 }
 $('scope').onchange=scope
+let auditOffset=0,auditFilters=new URLSearchParams(),auditRequest=0
+const auditDate=new Intl.DateTimeFormat('id-ID',{dateStyle:'medium',timeStyle:'medium',timeZone:'Asia/Jakarta'})
+async function audit(start=0,filters=auditFilters){
+  const request=++auditRequest
+  const params=new URLSearchParams(filters)
+  params.set('offset',String(start))
+  const result=await api('access-audit?'+params)
+  if(request!==auditRequest)return
+  auditFilters=filters
+  auditOffset=start
+  $('audit-results').replaceChildren(...result.items.map(item=>row('audit-results',
+    auditDate.format(item.at),item.actor,item.action==='add'?'Akses diberikan':'Akses dicabut',item.target,item.name||item.merchant||'Semua')))
+  $('audit-empty').hidden=!!result.items.length
+  $('audit-prev').disabled=start===0
+  $('audit-next').disabled=!result.more
+}
+$('audit-filter').onsubmit=run(()=>audit(0,new URLSearchParams(new FormData($('audit-filter')))))
+$('audit-prev').onclick=()=>run(()=>audit(Math.max(0,auditOffset-25)))()
+$('audit-next').onclick=()=>run(()=>audit(auditOffset+25))()
 async function accounts(){
   const list=await api('accounts')
   $('accounts').replaceChildren(row('accounts',user.email,'Pemilik','Semua','—'),...list.map(a=>row('accounts',a.email,a.merchant?'Staf toko':'Tim admin',a.name||'Semua',button('Cabut akses',run(async()=>{
     if(!confirm('Cabut akses '+a.email+' dan akhiri sesinya?'))return
     await api('accounts',{action:'remove',email:a.email})
     await accounts()
+    await audit()
     $('message').textContent='Akses dicabut.'
   })))))
 }
@@ -176,6 +196,7 @@ $('add').onsubmit=run(async()=>{
   $('add').reset()
   scope()
   await accounts()
+  await audit()
   $('message').textContent='Akun ditambahkan. Masuk dengan OTP di '+location.origin+'/admin'
 })
 async function loadStores(){
@@ -186,6 +207,9 @@ async function loadStores(){
   if(stores.some(s=>s.id===prior))$('store').value=prior
   $('store').disabled=!!user.merchant
   $('assigned').replaceChildren(new Option('Pilih toko',''),...options())
+  const auditStore=$('audit-store').value
+  $('audit-store').replaceChildren(new Option('Semua merchant',''),...options())
+  if(stores.some(s=>s.id===auditStore))$('audit-store').value=auditStore
   renderStores()
 }
 async function openTab(name){
@@ -250,7 +274,7 @@ async function openTab(name){
     if(!list.length)$('applications').textContent='Belum ada pengajuan.'
   }
   if(tab==='transactions')await transactions()
-  if(tab==='settings'){scope();await accounts();await invitations()}
+  if(tab==='settings'){scope();await accounts();await audit();await invitations()}
 }
 for(const item of tabs)item.onclick=run(()=>openTab(item.dataset.tab))
 $('refresh').onclick=run(async()=>{await loadStores();await openTab(tab||'merchants')})
