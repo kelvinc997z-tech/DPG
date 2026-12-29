@@ -1,3 +1,4 @@
+import {createHash} from 'node:crypto'
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {DatabaseSync} from 'node:sqlite'
@@ -16,7 +17,8 @@ test('Admin OTP isolation, per-store reporting, permission checks and revocation
   const shops=merchants(db,[],check)
   kaspaStore(db,[],shops.owner)
   bscStore(db)
-  const env={ADMIN_OWNER_EMAIL:'owner@example.com',RESEND_API_KEY:'test'}
+  const owner='owner@example.com'
+  const env={ADMIN_OWNER_EMAIL:'old@example.com',ADMIN_OWNER_SHA256:createHash('sha256').update(owner).digest('hex'),RESEND_API_KEY:'test'}
   let code
   const mail=emailAuth(db,'key',env,async(_,opts)=>{
     code=JSON.parse(opts.body).text.match(/Kode Anda (\d{6})/)[1]
@@ -39,7 +41,6 @@ test('Admin OTP isolation, per-store reporting, permission checks and revocation
     cookie=result.headers.get('Set-Cookie').split(';')[0]
     return cookie
   }
-  const owner=env.ADMIN_OWNER_EMAIL
   await assert.rejects(call('merchants'),{status:401})
   const regular=await mail.request({email:owner},null,()=>{})
   await assert.rejects(call('verify',{...regular,code}),{status:400})

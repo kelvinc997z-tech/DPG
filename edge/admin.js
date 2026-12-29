@@ -29,7 +29,7 @@ export function administration(db,env,mail,check,json,qris){
   db.exec('CREATE TABLE IF NOT EXISTS swap_invites(id TEXT PRIMARY KEY,digest TEXT UNIQUE,country TEXT,expires INTEGER)')
   db.exec('CREATE TABLE IF NOT EXISTS merchant_freezes(merchant TEXT PRIMARY KEY REFERENCES merchants(id),at INTEGER NOT NULL,reason TEXT NOT NULL)')
   const frozen=id=>!!get('SELECT 1 FROM merchant_freezes WHERE merchant=?',id)
-  const owner=env.ADMIN_OWNER_EMAIL?hash(normalize(env.ADMIN_OWNER_EMAIL)):defaultOwner
+  const owner=env.ADMIN_OWNER_SHA256??(env.ADMIN_OWNER_EMAIL?hash(normalize(env.ADMIN_OWNER_EMAIL)):defaultOwner)
   function access(email){
     if(hash(email)===owner)return {role:'owner',email,merchant:null}
     const entry=get('SELECT merchant FROM admin_access WHERE email=?',email)

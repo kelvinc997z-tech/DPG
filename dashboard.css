@@ -485,3 +485,14 @@ main.wrap,footer.wrap,.environment .wrap{width:calc(100% - clamp(40px,6vw,110px)
  #detail::backdrop{background:white}
 }
 #menu{align-self:center}
+.merchant-swap,.merchant-swap .swap-offers{display:grid;gap:16px;min-width:0;overflow-wrap:anywhere}
+.merchant-swap .pair{align-items:start}
+.merchant-swap .box form{grid-template-columns:minmax(0,1fr);gap:16px}
+.merchant-swap .swap-side{display:grid;gap:8px;padding:18px;border:1px solid var(--line);border-radius:16px;background:var(--sunken);min-width:0}
+.merchant-swap small{color:var(--soft)}
+.merchant-swap .swap-amount{display:flex;align-items:center;gap:10px;min-width:0}
+.merchant-swap .swap-amount :is(input,output){flex:1;min-width:0;padding:0;border:0;background:none;color:var(--ink);font-weight:550;font-size:clamp(20px,2.4vw,32px);line-height:1.4}
+.merchant-swap .swap-amount strong{display:flex;align-items:center;gap:7px}
+.merchant-swap .swap-amount img{border-radius:50%}
+.merchant-swap p:empty,.merchant-swap .swap-offers:empty{display:none}
+.merchant-swap button{white-space:normal}

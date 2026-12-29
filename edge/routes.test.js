@@ -49,10 +49,14 @@ test('Worker protects per-merchant BSC invoices, reports and sessions',async t=>
   const request=(path,data,headers={},origin=shop)=>worker.fetch(new Request(origin+path,{
     headers:{cookie,origin,'Content-Type':'application/json',...headers},
     method:data?'POST':'GET',body:data?JSON.stringify(data):undefined}),env)
+  const swapPath='/api/swap/estimate'
+  api.swap=async(req,path,match,data,ip,merchant)=>Response.json({merchant,country:req.headers.get('CF-IPCountry')})
+  assert.equal((await request(swapPath,{amount:'10'})).status,401)
   const login=await request('/api/login',{key})
   assert.match(login.headers.get('Set-Cookie'),/Max-Age=43200/)
   cookie=login.headers.get('Set-Cookie').split(';')[0]
   assert.equal((await request('/login')).headers.get('Location'),'/dashboard')
+  assert.deepEqual(await (await request(swapPath,{amount:'10'},{'CF-IPCountry':'ID'})).json(),{merchant:'first',country:'XX'})
   const methods=await (await request('/api/methods')).json()
   assert.equal(methods.bscAddress,addr)
   assert.equal(methods.nextAddress,null)
@@ -111,6 +115,7 @@ test('Worker protects per-merchant BSC invoices, reports and sessions',async t=>
   assert.equal(api.monitor.active(tagged.id),true)
   assert.equal((await request(path+'/verify',{hash:'0x'+'c'.repeat(64),orderRef:'wrong'},{'Content-Type':'application/json; charset=utf-8'},pay)).status,409)
   frozen.add('first')
+  assert.equal((await request(swapPath,{amount:'10'})).status,423)
   assert.equal((await request('/api/login',{key})).status,423)
   for(const headers of [{},auth(testKey),auth(writer),auth(key)])
     assert.equal((await request('/api/invoices',null,headers)).status,423)

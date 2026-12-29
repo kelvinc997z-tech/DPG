@@ -160,7 +160,7 @@ SQLite menyimpan tagihan KAS lama dalam kas_invoices, pesanan KAS baru dalam kas
 
 Buka `https://merchant.drackpay.online/admin` dan masuk dengan OTP admin. Sesi admin berdurasi 12 jam, terpisah dari sesi merchant. Pemilik mengelola akun melalui Pengaturan. Bagikan URL panel secara terpisah. Penambahan akun tidak mengirim email otomatis. Tim admin mempunyai akses baca lintas merchant, staf toko hanya ke satu merchant. Pencabutan mengakhiri semua sesi admin dan membatalkan OTP admin akun tersebut. Perubahan disimpan di admin_events.
 
-Untuk mengganti pemilik, atur `ADMIN_OWNER_EMAIL` sebagai secret di Worker. Nilai ini menggantikan sidik email pemilik bawaan di edge/admin.js. Pada deployment independen, tetapkan pemilik sendiri sebelum membuka akses. OTP selalu diperlukan. Riwayat menampilkan pembayaran KAS yang terdeteksi serta USDT yang sudah terkonfirmasi, dalam satuan aset masing-masing.
+Deployment DRACK Pay menetapkan satu pemilik melalui `ADMIN_OWNER_SHA256` di wrangler.jsonc. Untuk mengganti pemilik, ganti sidik SHA-256 email yang sudah dipangkas dan diubah ke huruf kecil atau hapus konfigurasi itu dan atur `ADMIN_OWNER_EMAIL` sebagai secret di Worker. Nilai ini menggantikan sidik email pemilik bawaan di edge/admin.js. Pada deployment independen, tetapkan pemilik sendiri sebelum membuka akses. OTP selalu diperlukan. Riwayat menampilkan pembayaran KAS yang terdeteksi serta USDT yang sudah terkonfirmasi, dalam satuan aset masing-masing.
 
 ### Checkout produk bersamaan
 
@@ -183,6 +183,8 @@ Checkout `https://pay.drackpay.online/qris#<id>` menampilkan QR dan membaca stat
 - [Get Transaction Status Midtrans](https://docs.midtrans.com/reference/get-transaction-status)
 
 ## Estimasi publik dan pilot swap USDT → KAS
+
+Merchant yang sudah masuk dapat membuka Dasbor → Swap tanpa kode pilot. Sesi aktif dan wilayah dalam `DRACKPAY_SWAP_COUNTRIES` diperlukan untuk membuat pesanan USDT BEP-20 → KAS melalui StealthEX. Riwayat dipisahkan per merchant.
 
 Untuk penguji Android, pemilik masuk ke /admin → Pengaturan → Pilot swap, verifikasi kelayakan pengguna dan wilayah dengan penyedia, lalu terbitkan kode khusus untuk satu negara (ISO 3166-1 alpha-2). Kode berlaku tujuh hari dan hanya ditampilkan sekali. Pembatasan DRACKPAY_SWAP_COUNTRIES jika terpasang tetap berlaku. Negara dibaca dari Cloudflare. Kode hanya memberi akses ke order kode tersebut. Pencabutan kode menghentikan akses, termasuk status, tanpa membatalkan transaksi. Simpan ID sebelum mencabut akses.
 

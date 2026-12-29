@@ -386,6 +386,11 @@ async function load(){
   const mine=++turn,name=view(),box=name==='overview'?$('overview'):$('results')
   box.setAttribute('aria-busy','true')
   try{
+    if(name==='swap'){
+      if(!$('workspace').querySelector('.merchant-swap'))$('workspace').replaceChildren(merchantSwap())
+      problem()
+      return
+    }
     const [report,list]=await Promise.all([
       call('/api/report?'+new URLSearchParams({days:$('period').value,zone})),
       ['payments','invoices'].includes(name)&&call(query({limit:String(Math.min(1000,Math.max(50,shown.length)))}))])
@@ -425,6 +430,7 @@ function show(){
   $('visual').hidden=true
   positionAction()
   const name=view()
+  $('new').hidden=name==='swap'
   $('overview').hidden=name!=='overview'
   const payments=name==='payments'
   $('invoices').hidden=!['payments','invoices'].includes(name)
@@ -833,7 +839,6 @@ async function analytics(report){
 }
 async function workspace(kind,report){
   if(kind==='analytics')return analytics(report)
-  if(kind==='swap')return [box('USDT → KAS',note(t('Estimasi terbuka untuk umum. Pesanan memerlukan kode pilot dan wilayah yang disetujui.','Public quotes. Orders require a pilot code and an eligible location.')),external('https://pay.drackpay.online/swap',t('Lihat estimasi','Get quote')))]
   if(kind==='settings')return [box(methods.shop||'DRACK Pay',...report.assets.map(a=>entry(a.token,network(a.chain),recipient(a.token)||'—')),el('a',{href:'#team'},t('Kelola tim','Manage team')))]
   if(!methods.emailAccount)return [box(t('Akun email diperlukan','Email account required'),note(t('Masuk dengan email merchant untuk mengakses menu ini.','Sign in with a merchant email to access this page.')))]
   const data=await business(kind)
@@ -964,3 +969,143 @@ async function refreshOrders(){
 }
 setInterval(refreshOrders,30000)
 document.addEventListener('visibilitychange',refreshOrders)
+
+// Merchant requests use the dashboard session.
+function merchantSwap(){
+  const panel=el('section',{class:'merchant-swap'})
+  const providers={stealthex:['StealthEX','https://stealthex.io/terms/'],swapspace:['SwapSpace','https://swapspace.co/terms']}
+  const labels={
+    waiting:t('Menunggu USDT','Awaiting USDT'),confirming:t('Menunggu konfirmasi','Confirming'),
+    exchanging:t('Penukaran berlangsung','Exchanging'),sending:t('Mengirim KAS','Sending KAS'),
+    finished:t('Selesai menurut penyedia','Completed by provider'),failed:t('Gagal','Failed'),
+    refunded:t('Dikembalikan oleh penyedia','Refunded by provider'),expired:t('Kedaluwarsa','Expired'),
+    verifying:t('Pemeriksaan penyedia','Provider review'),review_required:t('Perlu pemeriksaan. Simpan ID pesanan dan hubungi dukungan.','Review needed. Save your order ID and contact support.')
+  }
+  let busy=false,expiryTimer,pollTimer,orderId,requestVersion=0
+  const status=el('p',{role:'status',class:'swap-message'})
+  const input=el('input',{name:'amount',inputmode:'decimal',placeholder:'0.00',maxlength:17,required:true,'aria-label':t('Jumlah USDT','USDT amount')})
+  const result=el('output',{'aria-live':'polite'},'—')
+  const side=(label,asset,network,control)=>el('div',{class:'swap-side'},
+    el('small',{},label),el('div',{class:'swap-amount'},control,el('strong',{},el('img',{src:'/crypto/'+asset.toLowerCase()+'.png',width:25,height:25,alt:''}),asset)),
+    el('small',{},network))
+  const send=side(t('Kirim','You send'),'USDT','BNB Smart Chain · BEP-20',input)
+  const receive=side(t('Estimasi diterima','Estimated receipt'),'KAS','Kaspa Mainnet',result)
+  const calc=el('form',{class:'swap-form'},send,receive,el('button',{class:'primary'},t('Cek estimasi','Get estimate')))
+  const left=box('USDT → KAS',calc,status)
+  const right=box(t('Pesanan swap','Swap order'))
+  const recent=el('div',{class:'box',hidden:true})
+  const info=el('p',{role:'status'})
+  const group=el('div',{class:'pair'},left,right)
+  panel.append(group,recent)
+  const until=ms=>new Date(ms).toLocaleString(locale,{dateStyle:'short',timeStyle:'medium'})
+  const usdt=()=>{
+    const v=input.value.trim().replace(',','.')
+    if(!/^(0|[1-9]\d{0,7})(\.\d{1,8})?$/.test(v)||Number(v)<=0)throw Error(t('Periksa nominal USDT.','Check the USDT amount.'))
+    return v
+  }
+  async function api(path,body){
+    const r=await fetch('/api/swap/'+path,{method:body?'POST':'GET',redirect:'error',cache:'no-store',
+      headers:{...(body&&{'Content-Type':'application/json'})},
+      body:body&&JSON.stringify(body),signal:AbortSignal.timeout(25000)})
+    if(!r.ok){
+      const data=await r.json().catch(()=>({}))
+      if(r.status===401&&data.error==='Unauthorized')location.replace('/login')
+      const msg={401:t('Silakan masuk kembali.','Please sign in again.'),
+        403:t('Wilayah ini belum didukung.','This region is not supported.'),
+        409:t('Kuotasi berakhir. Minta yang baru.','Quote expired. Request a new one.'),
+        423:t('Akun merchant dibekukan.','Merchant account suspended.'),
+        429:t('Tunggu sebentar sebelum mencoba lagi.','Wait before trying again.')}
+      throw Error(msg[r.status]||t('Periksa nominal dan alamat atau coba lagi nanti.','Check the amount and addresses or retry later.'))
+    }
+    return r.json()
+  }
+  function perform(task){
+    return async event=>{
+      event?.preventDefault()
+      if(busy||!panel.isConnected)return
+      busy=true
+      const controls=all('input,select,button',panel).filter(n=>!n.disabled)
+      controls.forEach(n=>n.disabled=true)
+      status.textContent=t('Memuat…','Loading…')
+      try{await task();if(status.textContent===t('Memuat…','Loading…'))status.textContent=''}
+      catch(e){status.textContent=e.name==='Error'?e.message:t('Koneksi terputus. Coba lagi.','Connection lost. Retry.')}
+      finally{busy=false;controls.forEach(n=>n.disabled=false)}
+    }
+  }
+  const offers=el('div',{class:'swap-offers'})
+  const clear=()=>{requestVersion++;clearTimeout(expiryTimer);offers.replaceChildren();info.textContent='';result.textContent='—';status.textContent=''}
+  input.oninput=clear
+  calc.onsubmit=perform(async()=>{
+    clear()
+    const v=usdt(),q=await api('estimate',{amount:v})
+    if(q.expiresAt<=Date.now()||q.network!=='bsc'||q.to!=='KAS'||Number(q.amount)!==Number(v))throw Error(t('Estimasi tidak berlaku.','Invalid estimate.'))
+    result.textContent='≈ '+(en?q.receive:String(q.receive).replace('.',','))
+    status.textContent=t('Berlaku hingga ','Valid until ')+until(q.expiresAt)
+    expiryTimer=setTimeout(()=>{result.textContent='—';if(!busy)status.textContent=t('Estimasi berakhir.','Estimate expired.')},q.expiresAt-Date.now())
+  })
+  const refresh=perform(async()=>showOrder(await api('orders/'+orderId)))
+  function showOrder(o){
+    clearTimeout(pollTimer)
+    clearTimeout(expiryTimer)
+    orderId=o.id
+    const data=[entry(t('Status','Status'),labels[o.status]||o.status),entry(t('ID pesanan','Order ID'),o.id,copy(o.id)),
+      entry(t('Penyedia','Provider'),providers[o.provider]?.[0]),entry(t('Penerima KAS','KAS recipient'),o.recipient),
+      entry(t('Pengembalian USDT','USDT refund'),o.refund)]
+    if(o.payoutTx)data.push(entry('Kaspa TX ID',o.payoutTx,copy(o.payoutTx)))
+    const deposit=el('div',{class:'swap-offers'})
+    if(o.status==='waiting'&&o.deposit&&o.expiresAt>Date.now()){
+      deposit.append(entry(t('Kirim tepat ','Send exactly ')+o.amount+' USDT · '+o.networkLabel,o.deposit,copy(o.deposit)),
+        note(t('Batas deposit ','Deposit deadline ')+until(o.expiresAt)))
+      expiryTimer=setTimeout(()=>deposit.replaceChildren(note(t('Batas deposit berakhir. Jangan kirim dana.','Deposit expired. Do not send funds.'))),o.expiresAt-Date.now())
+    }
+    if(o.warning)data.push(note(o.warning))
+    left.replaceChildren(el('h2',{},o.amount+' USDT → '+o.receive+' KAS'),deposit,status,el('button',{onclick:refresh},t('Perbarui status','Refresh status')))
+    right.replaceChildren(el('h2',{},t('Rincian pesanan','Order details')),...data,el('button',{onclick:()=>loadConfig()},t('Kembali ke swap','Back to swap')))
+    if(['waiting','confirming','exchanging','sending','verifying'].includes(o.status))pollTimer=setTimeout(refresh,20000)
+  }
+  function review(q){
+    const [name,url]=providers[q.provider]
+    const version=requestVersion
+    const create=perform(async()=>{
+      if(version!==requestVersion||q.expiresAt<=Date.now())throw Error(t('Minta kuotasi baru.','Request a fresh quote.'))
+      clearTimeout(expiryTimer)
+      orderId=q.id
+      offers.replaceChildren(entry(t('ID pesanan','Order ID'),orderId,copy(orderId)),
+        note(t('Jika koneksi terputus, periksa status sebelum membuat pesanan lain.','If disconnected, check status before placing another order.')),
+        el('button',{onclick:refresh},t('Periksa status','Check status')))
+      try{showOrder(await api('orders',{quoteId:q.id,accepted:true,timezoneOffset:new Date().getTimezoneOffset(),timezone:zone}))}
+      catch(e){throw Error(t('Periksa status pesanan ','Check the status of order ')+orderId+'. '+e.message)}
+    })
+    offers.replaceChildren(entry(name+' · '+q.networkLabel,q.amount+' USDT → '+q.receive+' KAS'),
+      entry(t('Tujuan KAS','KAS destination'),q.recipient),entry(t('Pengembalian USDT','USDT refund'),q.refund),
+      note(t('Berlaku hingga ','Valid until ')+until(q.expiresAt)),
+      note(t('Bayar gas terpisah. Penyedia menerima data transaksi dan koneksi Anda.','Gas is paid separately. The provider receives your transaction and connection data.')),
+      external(url,t('Ketentuan penyedia','Provider terms')),
+      el('button',{class:'primary',onclick:create},t('Setujui dan buat pesanan','Accept terms and create order')))
+  }
+  const loadConfig=perform(async()=>{
+    clearTimeout(pollTimer)
+    clear()
+    right.replaceChildren(el('h2',{},t('Pesanan swap','Swap order')),el('button',{onclick:loadConfig},t('Muat ulang','Reload')))
+    const config=await api('config')
+    const available=config.eligible&&config.routes.some(r=>r.id==='bsc')
+    const kas=field(t('Alamat penerima KAS','KAS recipient'),'recipient','text',{value:methods.nextAddress||'',spellcheck:'false',maxlength:100})
+    const refund=field(t('Alamat pengembalian USDT · BEP-20','USDT refund address · BEP-20'),'refund','text',{value:methods.bscAddress||'',spellcheck:'false'})
+    const form=el('form',{},kas,refund,el('button',{class:'primary'},t('Minta kuotasi tetap','Get fixed quote')))
+    form.oninput=clear
+    form.onsubmit=perform(async()=>{
+      clear()
+      const q=await api('quotes',{network:'bsc',amount:usdt(),recipient:kas.lastChild.value.trim(),refund:refund.lastChild.value.trim()})
+      offers.replaceChildren(...q.offers.map(o=>el('button',{onclick:()=>review(o)},providers[o.provider][0]+' · '+o.receive+' KAS')))
+      info.textContent=t('Pilih penyedia dan periksa alamat.','Choose a provider and check both addresses.')
+    })
+    left.replaceChildren(el('h2',{},'USDT → KAS'),calc,status)
+    right.replaceChildren(el('h2',{},t('Pesanan swap','Swap order')),form,info,offers)
+    if(!available)right.replaceChildren(el('h2',{},t('Pesanan swap','Swap order')),note(config.eligible?t('Penyedia swap belum tersedia.','Swap provider unavailable.'):t('Swap belum tersedia di wilayah ini.','Swaps are unavailable in this region.')),el('button',{onclick:loadConfig},t('Coba lagi','Retry')))
+    recent.hidden=!config.recent?.length
+    recent.replaceChildren(el('h2',{},t('Pesanan terakhir','Recent orders')),...(config.recent||[]).map(o=>
+      entry(o.amount+' USDT → '+o.receive+' KAS',labels[o.status]+' · '+o.id,el('button',{onclick:perform(async()=>showOrder(await api('orders/'+o.id)))},t('Lihat','View')))))
+  })
+  queueMicrotask(loadConfig)
+  return panel
+}

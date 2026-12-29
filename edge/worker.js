@@ -51,7 +51,7 @@ export default {
     }
     if(customer&&path!=='/api/product'&&path!=='/api/portal'&&path!=='/api/qris/kas'&&!invoice.test(path)&&!qrisRoute.test(path)&&!swapRoute.test(path))return json({error:'Not found'},404)
     if(!customer&&!['/','/dashboard','/qris'].includes(path)&&!path.startsWith('/api/'))return json({error:'Not found'},404)
-    if(customer && swapRoute.test(path)){
+    if(swapRoute.test(path)){
       const forwarded = new Request(req)
       forwarded.headers.set('CF-IPCountry',req.cf?.country || 'XX')
       return env.GATEWAY.getByName('kaspa-mainnet').fetch(forwarded)
@@ -161,6 +161,14 @@ export class Gateway extends DurableObject{
     const sid=hash(req.headers.get('Cookie')?.match(/(?:^|;\s*)__Host-drack=([a-f0-9]{64})(?:;|$)/)?.[1]||'')
     let id
     if(!customer){
+      const merchantSwap=path.match(swapRoute)
+      if(merchantSwap){
+        const merchant=db.prepare('SELECT merchant FROM sessions WHERE id=? AND expires>?').get(sid,Date.now())?.merchant
+        check(merchant,401,'Unauthorized')
+        active(merchant)
+        check(!post||req.headers.get('Origin')===origin,403,'Invalid origin')
+        return this.swap(req,path,merchantSwap,data,address,merchant)
+      }
       const login=id=>{
         active(id)
         const token=randomBytes(32).toString('hex')

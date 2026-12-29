@@ -77,7 +77,7 @@ export function swapPilot(db, env, check, json, limit) {
     return checking.get(id)
   }
 
-  return async function handle(req, path, match, data, peer) {
+  return async function handle(req, path, match, data, peer, merchant=null) {
     const client = visitor(peer)
     // No wallet data, persisted quote, provider rate ID or order rights on this endpoint.
     if (path === '/api/swap/estimate') {
@@ -96,23 +96,30 @@ export function swapPilot(db, env, check, json, limit) {
       return json({from:'USDT',network:'bsc',to:'KAS',destination:'kaspa-mainnet',
         amount,receive:estimate.receive,expiresAt:estimate.expiresAt})
     }
-    const authorization = req.headers.get('Authorization') || ''
+    const authorization = merchant ? '' : req.headers.get('Authorization') || ''
     limit('pilot:'+client,45)
     const digest = /^Bearer [a-f0-9]{64}$/.test(authorization) ? hash(authorization.slice(7)).toString('hex') : ''
     const invite = digest && db.prepare('SELECT id,country,expires FROM swap_invites WHERE digest=?').get(digest)
-    const scope = invite ? invite.id : 'legacy'
+    const scope = merchant ? 'merchant' : invite ? invite.id : 'legacy'
     if (invite) check(invite.expires > Date.now(),401,'Pilot code expired')
-    if (!invite) {
+    if (!merchant && !invite) {
       check(enabled,401,'Swap pilot access required')
       check(authorization.length <= 512 && timingSafeEqual(hash(authorization),hash('Bearer ' + token)),401,'Swap pilot access required')
     }
     const country = req.headers.get('CF-IPCountry')
     const eligible = invite ? invite.country === country && invite.expires > Date.now() &&
       (!countries.size || countries.has(country)) : countries.has(country)
-    const available = invite ? (services.stealthex ? [{id:'bsc',label:names.bsc,stealthex:'bsc'}] : []) : activeRoutes
-    const owns = row => row && (JSON.parse(row.data).scope ?? 'legacy') === scope
+    const available = (merchant || invite) ? (services.stealthex ? [{id:'bsc',label:names.bsc,stealthex:'bsc'}] : []) : activeRoutes
+    const owns = row => {
+      if(!row)return false
+      const q=JSON.parse(row.data)
+      return (q.scope ?? 'legacy')===scope && (q.merchant ?? null)===merchant
+    }
     if (path === '/api/swap/config' && req.method === 'GET') {
-      return json({eligible,routes:eligible ? available.map(({id,label}) => ({id,label})) : []})
+      const recent=merchant?db.prepare(`SELECT id FROM swap_pilot_quotes WHERE claimed=1 AND
+        json_extract(data,'$.merchant')=? AND json_extract(data,'$.scope')=? ORDER BY rowid DESC LIMIT 10`)
+        .all(merchant,scope).map(r=>describe(select(r.id))).map(({id,amount,receive,status,provider})=>({id,amount,receive,status,provider})):undefined
+      return json({eligible,...(merchant?{recent}:{}),routes:eligible ? available.map(({id,label}) => ({id,label})) : []})
     }
     if (path === '/api/swap/quotes' && req.method === 'POST') {
       check(eligible,403,'Swap is not available in this region')
@@ -134,7 +141,7 @@ export function swapPilot(db, env, check, json, limit) {
           check(estimate.expiresAt > Date.now(),503,'Quote expired')
           const id = crypto.randomUUID()
           db.prepare('INSERT INTO swap_pilot_quotes(id,provider,data,expiry) VALUES(?,?,?,?)')
-            .run(id,provider,JSON.stringify({...q,...estimate,country,scope}),estimate.expiresAt)
+            .run(id,provider,JSON.stringify({...q,...estimate,country,scope,merchant}),estimate.expiresAt)
           return describe(select(id))
         }))
       const offers = quoted.filter(result => result.status === 'fulfilled')

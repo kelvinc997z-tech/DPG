@@ -61,16 +61,16 @@ test('pilot codes isolate quotes and orders, enforce country, expiry and revocat
   const db=new DatabaseSync(':memory:')
   t.after(()=>db.close())
   const check=(ok,status)=>{if(!ok)throw Error(String(status))}
-  const env={STEALTHEX_API_KEY:'test'}
+  const env={STEALTHEX_API_KEY:'test',DRACKPAY_SWAP_COUNTRIES:'ID'}
   administration(db,env,{},check,body=>body)
   const codes=['1'.repeat(64),'2'.repeat(64)]
   codes.forEach((code,i)=>db.prepare('INSERT INTO swap_invites VALUES(?,?,?,?)')
     .run('user'+i,createHash('sha256').update(code).digest('hex'),'ID',Date.now()+60000))
-  const call=(name,data,index=0,country='ID')=>{
+  const call=(name,data,index=0,country='ID',merchant=null)=>{
     const path='/api/swap/'+name
     const req=new Request('https://pay.drackpay.online'+path,{method:data?'POST':'GET',
-      headers:{authorization:'Bearer '+codes[index],'CF-IPCountry':country}})
-    return handle(req,path,path.match(swapRoute),data,'127.0.0.1')
+      headers:{...(!merchant&&{authorization:'Bearer '+codes[index]}),'CF-IPCountry':country}})
+    return handle(req,path,path.match(swapRoute),data,'127.0.0.1',merchant)
   }
   const recipient=new PublicKey('0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798').toAddress(0).toString()
   const refund='0x'+'a'.repeat(40),deposit='0x'+'b'.repeat(40)
@@ -99,6 +99,19 @@ test('pilot codes isolate quotes and orders, enforce country, expiry and revocat
   assert.equal(created,1)
   await assert.rejects(call('orders/'+offer.id,null,1),/404/)
   assert.equal((await call('orders/'+offer.id,null,0,'AU')).deposit,null)
+  const shop=(m,name,d)=>call(name,d,0,'ID',m)
+  await assert.rejects(call('quotes',request,0,'XX','alpha'),/403/)
+  assert.equal((await shop('alpha','config')).eligible,true)
+  const [merchantOffer]=(await shop('alpha','quotes',request)).offers
+  const accept={...confirm,quoteId:merchantOffer.id}
+  await assert.rejects(shop('bravo','orders',accept),/404/)
+  await assert.rejects(call('orders',accept),/404/)
+  await assert.rejects(shop('alpha','orders',confirm),/404/)
+  const ownOrder=await shop('alpha','orders',accept)
+  assert.equal(ownOrder.deposit,deposit)
+  assert.equal((await shop('alpha','config')).recent[0].id,merchantOffer.id)
+  assert.deepEqual((await shop('bravo','config')).recent,[])
+  await assert.rejects(shop('bravo','orders/'+ownOrder.id),/404/)
   db.exec("DELETE FROM swap_invites WHERE id='user0'; UPDATE swap_invites SET expires=1")
   await assert.rejects(call('config'),/401/)
   await assert.rejects(call('config',null,1),/401/)
