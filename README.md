@@ -268,6 +268,20 @@ Untuk laporan zona, sediakan `CLOUDFLARE_API_TOKEN` melalui pengelola rahasia de
 
 Rujukan [WAF](https://developers.cloudflare.com/waf/managed-rules/) dan [HTTP DDoS](https://developers.cloudflare.com/ddos-protection/managed-rulesets/http/http-overrides/configure-api/).
 
+### KYC individu dan KYB badan usaha
+
+Di `/dashboard#verification`, merchant memilih KYC atau KYB. Merchant mengisi profil, meninjau isian dan mengonfirmasi pernyataan serta persetujuan. Satu pengajuan aktif per jenis per toko. Pengajuan KYB dari formulir lama perlu dilengkapi dan dikonfirmasi ulang. Menu Ringkasan menampilkan permintaan perbaikan. Pembeli tetap bisa langsung checkout tanpa pengajuan.
+
+Hanya pemilik platform dapat membuka `/admin#verification`. Antrean menampilkan toko dan status. Saat rincian dibuka, sistem mencatat akses pemilik. Alur yang tersedia meliputi tahapan berikut.
+
+- `pending` → `review` saat pemilik mulai meninjau.
+- `review` → `needs_info` saat pemilik memilih kolom yang perlu dikoreksi. Merchant memperbarui isian dan menyetujui kembali sebelum kembali ke `pending`.
+- `review` → `ready` setelah pemilik memeriksa kelengkapan. Status ini tidak membuktikan identitas, memberi izin transaksi, menaikkan limit, atau menyetujui pembiayaan.
+- `ready` → `referral` hanya jika `SERVICE_PARTNERS` memuat halaman HTTPS mitra resmi untuk negara domisili KYC atau negara pendirian KYB. Tidak ada penerusan profil. Hasil resmi memerlukan integrasi khusus dengan mitra yang disetujui.
+- Pemilik dapat menolak saat meninjau dengan memilih alasan. Merchant dapat menarik pengajuan yang terbuka. Penutupan menghapus profil dari catatan aktif dan mempertahankan metadata audit.
+
+API merchant menggunakan `/api/business/verification` dengan sesi merchant email. Pemilik menggunakan `/api/admin/verification` dan membuka detail melalui `?id=...`. Setiap perubahan memerlukan revisi terkini. Jangan kirim nomor dokumen, foto, atau data biometrik. API hanya menerima spesifikasi bidang di `verification-spec.js`. Tidak ada mekanisme unggah berkas dalam tahap ini.
+
 ### Tinjauan layanan dan rujukan mitra
 
 Merchant masuk ke `/dashboard#services` untuk mengajukan layanan, melihat riwayat, memperbaiki data atas permintaan pemilik, atau membatalkan pengajuan. Hanya pemilik di `/admin` yang dapat memproses pengajuan. Catatan bisa dibaca kedua pihak. Jangan masukkan nomor identitas, data kartu, kredensial, atau dokumen rahasia. Pengajuan tidak mengaktifkan transaksi keuangan atau menetapkan hasil KYB.
@@ -278,7 +292,7 @@ Jika sudah ada mitra resmi, isi variabel Worker `SERVICE_PARTNERS` dengan JSON b
 {"Bank":{"ID":"https://partner.example/onboarding"}}
 ```
 
-Nama layanan yang dikenali adalah `KYB`, `Card`, `Bank`, `Advance`, `CrossBorder`, `Automatic`, `Batch`, dan `FiatSell`. Hanya masukkan situs yang disetujui untuk layanan dan negara tersebut. Hindari parameter, fragmen, kredensial dan tautan yang berisi data pribadi. Setelah peninjauan, pemilik bisa merujuk pengajuan yang sesuai. DRACK Pay tidak meneruskan data ke mitra. Mengubah atau menghapus URL menonaktifkan tautan pada rujukan yang sudah ada. Pembatalan di DRACK Pay tidak membatalkan kegiatan di sistem mitra.
+Nama layanan yang dikenali adalah `KYC`, `KYB`, `Card`, `Bank`, `Advance`, `CrossBorder`, `Automatic`, `Batch`, dan `FiatSell`. Hanya masukkan situs yang disetujui untuk layanan dan negara tersebut. Hindari parameter, fragmen, kredensial dan tautan yang berisi data pribadi. Setelah peninjauan, pemilik bisa merujuk pengajuan yang sesuai. DRACK Pay tidak meneruskan data ke mitra. Mengubah atau menghapus URL menonaktifkan tautan pada rujukan yang sudah ada. Pembatalan di DRACK Pay tidak membatalkan kegiatan di sistem mitra.
 
 ### Transfer keluar
 

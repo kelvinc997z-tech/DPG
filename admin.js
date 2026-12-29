@@ -28,11 +28,11 @@ function row(table,...cells){
   }))
 }
 let user,stores=[],challenge,tab,offset=0,sequence=0
-const errors={'Application changed':'Status berubah. Muat ulang pengajuan.','Partner unavailable':'Mitra belum tersedia untuk layanan dan negara ini.','Invalid application details':'Isi catatan 3–240 karakter.','Merchant frozen':'Akun merchant dibekukan.','Invalid or expired code':'Kode salah atau kedaluwarsa.','Invalid email':'Periksa alamat email.','Account conflict':'Daftar akun berubah atau email sudah terdaftar. Muat ulang daftar.','Access denied':'Akses ditolak.','Invalid scope':'Pilih toko untuk akun staf.','Email unavailable':'OTP belum dapat dikirim.'}
+const errors={'Review reason required':'Pilih alasan untuk merchant.','Review required':'Konfirmasikan pemeriksaan data terlebih dahulu.','Application changed':'Status berubah. Muat ulang pengajuan.','Partner unavailable':'Mitra belum tersedia untuk layanan dan negara ini.','Invalid application details':'Isi catatan 3–240 karakter.','Merchant frozen':'Akun merchant dibekukan.','Invalid or expired code':'Kode salah atau kedaluwarsa.','Invalid email':'Periksa alamat email.','Account conflict':'Daftar akun berubah atau email sudah terdaftar. Muat ulang daftar.','Access denied':'Akses ditolak.','Invalid scope':'Pilih toko untuk akun staf.','Email unavailable':'OTP belum dapat dikirim.'}
 async function api(path,body){
   const response=await fetch('/api/admin/'+path,body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{})
   if(response.status===401){
-    if(user)location.replace('/admin')
+    if(user)location.reload()
     else $('login').hidden=false
     throw Error('')
   }
@@ -65,10 +65,10 @@ $('auth').onsubmit=run(async()=>{
     fields.code.focus()
   }else{
     await api('verify',{challenge,code:fields.code.value})
-    location.replace('/admin')
+    location.reload()
   }
 })
-$('logout').onclick=run(async()=>{await api('logout',{});location.replace('/admin')})
+$('logout').onclick=run(async()=>{await api('logout',{});location.reload()})
 let statusTarget
 function statusDialog(store){
   statusTarget=store
@@ -214,6 +214,7 @@ async function loadStores(){
 }
 async function openTab(name){
   $('issued').textContent=''
+  if(name!=='verification')$('verification').replaceChildren()
   tab=name
   for(const item of tabs){
     const active=item.dataset.tab===tab
@@ -275,6 +276,13 @@ async function openTab(name){
       ...orders.map(r=>el('p',[date(r.updated),r.provider,r.network,r.amount+' USDT',r.status].join(' · '))))
     if(!orders.length)$('swaps').textContent='Belum ada permintaan swap.'
   }
+  if(tab==='verification'){
+    const [ui,items]=await Promise.all([import('./verification.js'),api('verification')])
+    if(tab==='verification')$('verification').replaceChildren(ui.reviewQueue(items,id=>api('verification?id='+encodeURIComponent(id)),async body=>{
+      await api('verification',body)
+      if(tab==='verification')await openTab('verification')
+    }))
+  }
   if(tab==='applications'){
     const list=await api('applications')
     const labels={pending:'Diajukan',review:'Dalam tinjauan',waiting:'Menunggu mitra',needs_info:'Perlu perbaikan',cancelled:'Dibatalkan',rejected:'Ditolak',referral:'Dirujuk ke mitra'}
@@ -335,9 +343,9 @@ run(async()=>{
   user=await api('me')
   $('role').textContent=roles[user.role]+' · '+user.email
   $('nav').hidden=$('app').hidden=$('logout').hidden=false
-  tabs[5].hidden=tabs[4].hidden=tabs[3].hidden=tabs[2].hidden=user.role!=='owner'
+  for(const item of tabs)item.hidden=user.role!=='owner'&&!['merchants','transactions'].includes(item.dataset.tab)
   await loadStores()
-  await openTab('merchants')
+  await openTab(location.hash==='#verification'&&user.role==='owner'?'verification':'merchants')
   setInterval(()=>api('me').catch(()=>{}),60000)
 })()
 

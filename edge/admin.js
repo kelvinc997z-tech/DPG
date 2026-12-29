@@ -1,3 +1,4 @@
+import {verification} from './verification.js'
 import {applications} from './services.js'
 import {createHash,randomBytes} from 'node:crypto'
 
@@ -103,6 +104,11 @@ export function administration(db,env,mail,check,json,qris){
         return {provider:r.provider,amount:q.amount,network:q.route.id,status:JSON.parse(r.result||'null')?.status||'unknown',updated:r.updated}
       }))
     }
+    if(path==='verification'){
+      check(user.role==='owner',403,'Access denied')
+      if(post)limit('verification:'+peer,30)
+      return json(handler.verification(null,post?data:null,user.email,post?null:params.get('id')))
+    }
     if(path==='applications'){
       check(user.role==='owner',403,'Access denied')
       if(post)limit('applications:'+peer,30)
@@ -179,6 +185,7 @@ export function administration(db,env,mail,check,json,qris){
 
   handler.isOwner=email=>hash(normalize(email))===owner
   handler.frozen=frozen
+  handler.verification=verification(db,check,env,frozen)
   handler.applications=applications(db,check,env,frozen)
   handler.team=(merchant,data,actor)=>{
     if(!data)return all('SELECT email,created FROM admin_access WHERE merchant=?',merchant)

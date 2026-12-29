@@ -64,6 +64,7 @@ export function commerce(db,check,admin,lookup,payoutContext){
     return {secret}
   }
   function route(m,kind,d,actor){
+    if(kind==='verification')return admin.verification(m,d)
     if(kind==='services')return admin.applications(m,d)
     if(kind==='payouts')return payouts(db,check,m,d,Date.now(),payoutContext)
     const now=Date.now()

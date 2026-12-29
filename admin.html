@@ -6,6 +6,7 @@
 <title>Admin · DRACK Pay</title>
 <link rel="icon" href="/assets/logo.png">
 <link rel="stylesheet" href="/admin.css">
+<link rel="stylesheet" href="/verification.css">
 <script src="/admin.js" defer></script>
 </head>
 <body>
@@ -16,6 +17,7 @@
     <button data-tab="merchants">Merchant</button>
     <button data-tab="transactions">Transaksi</button>
     <button data-tab="settings" hidden>Pengaturan</button>
+    <button data-tab="verification" hidden>KYC / KYB</button>
     <button data-tab="applications" hidden>Pengajuan</button>
     <button data-tab="kas-buy" hidden>Beli KAS · Uji</button>
     <button data-tab="swaps" hidden>Swap</button>
@@ -58,6 +60,7 @@
       <div id="kas-orders"></div>
     </section>
     <section id="swaps" hidden></section>
+    <section id="verification" hidden></section>
     <section id="applications" hidden></section>
     <section id="merchants" hidden>
       <div class="toolbar"><input id="search" type="search" placeholder="Cari nama, email, atau ID merchant" aria-label="Cari merchant"><select id="storeStatus" aria-label="Status merchant"><option value="">Semua status</option><option value="active">Aktif</option><option value="frozen">Dibekukan</option></select><span id="count"></span></div>

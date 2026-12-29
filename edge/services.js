@@ -1,6 +1,6 @@
 import {randomBytes} from 'node:crypto'
 
-const services=['KYB','Card','Bank','Advance','CrossBorder','Automatic','Batch','FiatSell']
+const services=['Card','Bank','Advance','CrossBorder','Automatic','Batch','FiatSell']
 const closed=['cancelled','rejected']
 const reviewSteps={
   pending:['review','needs_info','waiting','rejected'],
@@ -11,7 +11,7 @@ const reviewSteps={
 
 // An operator-configured, public onboarding page only. Never forward merchant
 // data, persist a user-provided URL, or treat a referral as partner approval.
-function partner(config,{service,country}){
+export function partner(config,{service,country}){
   try{
     const source=typeof config==='string'?JSON.parse(config):config
     const url=new URL(source[service][country])
@@ -31,7 +31,7 @@ export function applications(db,check,env,frozen){
   function list(shop){
     const rows=sql(`SELECT b.*,m.name,f.at frozenAt FROM business b JOIN merchants m ON b.merchant=m.id
       LEFT JOIN merchant_freezes f ON b.merchant=f.merchant
-      WHERE b.kind='services' AND (? IS NULL OR b.merchant=?) ORDER BY b.created DESC,b.rowid DESC`).all(shop,shop)
+      WHERE b.kind='services' AND coalesce(json_extract(b.data,'$.service'),'') NOT IN ('KYC','KYB') AND (? IS NULL OR b.merchant=?) ORDER BY b.created DESC,b.rowid DESC`).all(shop,shop)
     return rows.map(row=>{
       const {id,name,created}=row,data=read(row)
       const channel=partner(env.SERVICE_PARTNERS,data)
@@ -53,7 +53,7 @@ export function applications(db,check,env,frozen){
   function create(shop,input){
     const {service}=input
     check(services.includes(service),400,'Check service and country')
-    const current=sql("SELECT data FROM business WHERE kind='services' AND merchant=?").all(shop)
+    const current=sql("SELECT data FROM business WHERE kind='services' AND coalesce(json_extract(data,'$.service'),'') NOT IN ('KYC','KYB') AND merchant=?").all(shop)
     check(current.length<1000,409,'Record limit reached')
     check(!current.some(row=>{
       const old=JSON.parse(row.data)
@@ -66,7 +66,7 @@ export function applications(db,check,env,frozen){
   }
   function change(shop,input,owner){
     check(typeof input.id==='string',400,'Invalid application details')
-    const row=sql("SELECT * FROM business WHERE kind='services' AND id=? AND (? IS NULL OR merchant=?)").get(input.id,shop,shop)
+    const row=sql("SELECT * FROM business WHERE kind='services' AND coalesce(json_extract(data,'$.service'),'') NOT IN ('KYC','KYB') AND id=? AND (? IS NULL OR merchant=?)").get(input.id,shop,shop)
     check(row,404,'Not found')
     check(!frozen(row.merchant),423,'Merchant frozen')
     const data=read(row),at=Date.now()

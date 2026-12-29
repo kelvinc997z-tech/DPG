@@ -191,7 +191,7 @@ test('Attention uses the signed-in merchant and omits resolved, paused and futur
   const w=await world(t),api=w.shop('m','Kopi Senja',kaspa)
   const other=w.shop('second','Other','0x'+'2'.repeat(40))
   const url='/api/business/attention'
-  const none={goods:0,manual:0,blocked:0,refunds:0,services:0,transfers:0}
+  const none={goods:0,manual:0,blocked:0,refunds:0,services:0,verification:0,transfers:0}
   assert.equal((await w.call('merchant',{},url)).status,401)
   assert.equal((await api(url,{action:'anything'})).status,405)
   assert.deepEqual(await body(await api(url)),none)

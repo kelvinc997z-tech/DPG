@@ -41,7 +41,7 @@ export default {
     if(protocol!=='https:')return Response.redirect(req.url.replace(/^http:/,'https:'),308)
     const customer=hostname===pay
     if(req.method==='GET'||req.method==='HEAD'){
-      if(shared.includes(path)||(customer?['/product.js','/portal.js','/subscription.js','/goods-ui.js','/gateway.js','/swap-ui.js','/swap.css']:['/admin.js','/admin.css','/dashboard.css','/dashboard.js','/login.js','/wallet.js']).includes(path))return asset(path.slice(1))
+      if(shared.includes(path)||(customer?['/product.js','/portal.js','/subscription.js','/goods-ui.js','/gateway.js','/swap-ui.js','/swap.css']:['/verification.js','/verification-spec.js','/verification.css','/admin.js','/admin.css','/dashboard.css','/dashboard.js','/login.js','/wallet.js']).includes(path))return asset(path.slice(1))
       if(customer&&(path==='/'||path==='/checkout'||path==='/checkout/v2'))return asset('gateway.html')
       if(customer&&path==='/product')return asset('product.html')
       if(customer&&path==='/portal')return asset('portal.html')

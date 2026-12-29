@@ -112,6 +112,10 @@ const translations={
   'Duplicate payout reference':'Referensi sudah dipakai.',
   'Duplicate payout TX ID':'TX ID sudah dicatat.',
   'Invalid payout batch':'Periksa referensi, nominal dan alamat dompet. Maksimal 200 jadwal aktif.',
+  'Consent required':'Konfirmasikan pernyataan dan persetujuan penggunaan data.',
+  'Invalid verification data':'Periksa pilihan dan lengkapi data verifikasi.',
+  'Invalid legal name':'Periksa nama. Jangan masukkan nomor identitas atau tautan.',
+  'Application limit reached':'Batas pengajuan hari ini tercapai.',
   'Application changed':'Pengajuan berubah. Muat ulang untuk melihat status terbaru.',
   'Invalid application details':'Periksa data usaha dan catatan Anda.',
   'Check service and country':'Periksa kode negara dan pengajuan yang sudah ada.',
@@ -405,6 +409,7 @@ const attentionGroups=[
   ['blocked','subscriptions',t('Tagihan otomatis tertunda','Automatic billing delays')],
   ['refunds','refunds',t('Pengembalian dana terbuka','Open refunds')],
   ['transfers','payouts',t('Transfer jatuh tempo atau belum diverifikasi','Transfers due or unverified')],
+  ['verification','verification',t('Data verifikasi perlu dilengkapi','Verification details needed')],
   ['services','services',t('Pengajuan perlu dilengkapi','Applications needing information')]
 ]
 const attentionTarget=()=>attentionGroups.find(([key,target])=>location.hash==='#'+target+'/'+key)
@@ -494,7 +499,7 @@ function show(){
   $('visual').hidden=true
   positionAction()
   const name=view()
-  $('new').hidden=['swap','payouts'].includes(name)
+  $('new').hidden=['swap','payouts','verification'].includes(name)
   $('attention').hidden=true
   $('overview').hidden=name!=='overview'
   const payments=name==='payments'
@@ -1087,6 +1092,10 @@ async function workspace(kind,report){
   if(kind==='analytics')return analytics(report)
   if(kind==='settings')return [box(methods.shop||'DRACK Pay',...report.assets.map(a=>entry(a.token,network(a.chain),recipient(a.token)||'—')),el('a',{href:'#team'},t('Kelola tim','Manage team')))]
   if(!methods.emailAccount)return [box(t('Akun email diperlukan','Email account required'),note(t('Masuk dengan email merchant untuk mengakses menu ini.','Sign in with a merchant email to access this page.')))]
+  if(kind==='verification'){
+    const [ui,items]=await Promise.all([import('./verification.js'),business(kind)])
+    return [ui.merchantPanel(items,en,d=>change(kind,d))]
+  }
   const focus=attentionTarget()
   const allRows=await business(kind,focus?.[0]==='transfers'?{action:'attention'}:undefined)
   const data=focus?allRows.filter(taskFilters[focus[0]]):allRows
@@ -1284,7 +1293,7 @@ async function workspace(kind,report){
   if(kind==='team')return [box(t('Tambah staf','Add staff'),note(t('Staf hanya bisa melihat toko dan transaksi Anda.','Staff can only view your store and transactions.')),editor([email],t('Beri akses','Grant access'),submit),external('/admin',t('Masuk sebagai staf','Staff login'))),
     list(t('Staf toko','Store staff'),data.map(r=>entry(r.email,date(r.created),remove(r))))]
   if(kind==='services'){
-    const names={KYB:t('Verifikasi bisnis','Business verification'),Card:t('Pembelian dengan kartu','Card purchases'),Bank:t('Pencairan bank','Bank payouts'),Advance:t('Dana talangan','Early payouts'),CrossBorder:t('Transfer lintas negara','Cross-border payouts'),Automatic:t('Transfer otomatis','Automatic payouts'),Batch:t('Pencairan massal','Batch payouts'),FiatSell:t('Penjualan ke fiat','Fiat off-ramp')}
+    const names={Card:t('Pembelian dengan kartu','Card purchases'),Bank:t('Pencairan bank','Bank payouts'),Advance:t('Dana talangan','Early payouts'),CrossBorder:t('Transfer lintas negara','Cross-border payouts'),Automatic:t('Transfer otomatis','Automatic payouts'),Batch:t('Pencairan massal','Batch payouts'),FiatSell:t('Penjualan ke fiat','Fiat off-ramp')}
     const statuses={pending:t('Diajukan','Submitted'),review:t('Dalam tinjauan','In review'),waiting:t('Menunggu mitra','Awaiting partner'),
       needs_info:t('Perlu perbaikan','Changes requested'),cancelled:t('Dibatalkan','Cancelled'),referral:t('Lanjut di situs mitra','Continue with partner'),rejected:t('Ditolak','Declined')}
     const identity=r=>[field(t('Nama badan usaha','Legal business name'),'name','text',{value:r?.name}),
@@ -1313,6 +1322,7 @@ async function workspace(kind,report){
     }
     const review=report.review
     return [!focus&&box(t('Identitas dan risiko','Identity and risk'),
+      entry(t('Identitas dan badan usaha','Individual and business verification'),'KYC / KYB',el('a',{href:'#verification'},t('Buka verifikasi','Open verification'))),
       entry(t('Email merchant','Merchant email'),t('Terverifikasi dengan OTP','Verified via OTP')),
       entry(t('Tagihan kurang atau lebih bayar','Underpaid or overpaid invoices'),String(review.count),el('a',{href:'#overview'},t('Tinjau','Review'))),
       ...review.items.map(r=>entry(r.orderRef||short(r.id),difference(r),action(t('Buka','Open'),()=>openInvoice(r.id))))),

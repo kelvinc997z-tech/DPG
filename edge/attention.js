@@ -11,7 +11,12 @@ export function attention(db, shop, now = Date.now()) {
   const refunds = count(`business WHERE merchant=? AND kind='refunds'
     AND json_extract(data,'$.status') IN ('pending','approved')`)
   const services = count(`business WHERE merchant=? AND kind='services'
+    AND coalesce(json_extract(data,'$.service'),'') NOT IN ('KYC','KYB')
     AND json_extract(data,'$.status')='needs_info'`)
+  const verification = count(`business WHERE merchant=? AND kind='services'
+    AND json_extract(data,'$.service') IN ('KYC','KYB')
+    AND json_extract(data,'$.status') NOT IN ('rejected','cancelled')
+    AND (json_extract(data,'$.status')='needs_info' OR json_extract(data,'$.profile') IS NULL)`)
   const transfers = count("payout_plans WHERE shop=? AND ((state='planned' AND due<=?) OR state='recorded')", now)
-  return {goods, manual, blocked, refunds, services, transfers}
+  return {goods, manual, blocked, refunds, services, verification, transfers}
 }
