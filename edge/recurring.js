@@ -123,6 +123,20 @@ export function billing(db,env,check,{secret,business,lookup,issue,shop,frozen=(
           status:lookup(merchant,bill.invoice)?.status??null}}
       })
     }
+    if(d.action==='history'){
+      const plan=typeof d.id==='string'&&record(d.id,'subscriptions')
+      check(plan?.merchant===merchant,404,'Not found')
+      const before=d.before??Number.MAX_SAFE_INTEGER
+      check(Number.isSafeInteger(before)&&before>0,400,'Invalid period')
+      const rows=all(`SELECT period,invoice,mailed,mails FROM bills WHERE schedule=? AND period<?
+        ORDER BY period DESC LIMIT 21`,d.id,before)
+      const items=rows.slice(0,20).map(row=>{
+        const invoice=lookup(merchant,row.invoice)
+        check(invoice,404,'Invoice not found')
+        return {...row,status:invoice.status,units:invoice.units,token:invoice.token,orderRef:invoice.orderRef}
+      })
+      return {items,before:rows.length>20?items.at(-1).period:null}
+    }
     const enable=id=>{
       const plan=record(id,'subscriptions'),customer=plan&&record(plan.customer,'customers')
       check(plan?.merchant===merchant&&customer,404,'Not found')

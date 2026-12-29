@@ -62,9 +62,11 @@ test('An open order holds one code for a day, and a late payer gets the next one
   w.paid(slow.id)
   assert.equal((await body(await w.open(slow.id))).state,'short')
   assert.equal((await body(await w.products()))[0].short,1)
+  assert.equal((await body(await w.api('/api/business/attention'))).goods,1)
   assert.equal((await w.products({action:'remove',id})).status,409)
   await body(await w.products({action:'codes',id,codes:['LATE']}))
   assert.equal((await body(await w.products()))[0].short,0)
+  assert.equal((await body(await w.api('/api/business/attention'))).goods,0)
   assert.equal((await body(await w.open(slow.id))).content,'LATE')
 })
 

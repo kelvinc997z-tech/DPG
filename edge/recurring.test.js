@@ -157,3 +157,63 @@ test('The mail escapes the shop name and shows exact amounts',()=>{
   assert.ok(!mail.html.includes('<b>&'))
   assert.match(mail.html,/A&#60;b&#62;&#38;&#39;/)
 })
+
+test('Automatic invoice history is ordered, shop scoped, paginated and read only',async t=>{
+  const w=await world(t),api=w.shop('m','Kopi Senja',kaspa),id=await subscribe(api,{days:7})
+  const other=w.shop('second','Other','0x'+'1'.repeat(40))
+  const history=(caller,before)=>caller('/api/business/subscriptions',{action:'history',id,before})
+  assert.deepEqual(await body(await history(api)),{items:[],before:null})
+  assert.equal((await history(other)).status,404)
+  assert.equal((await history(api,'invalid')).status,400)
+  for(let period=0;period<21;period++){
+    await w.until(start+period*7*day+60000)
+    const row=w.sql.prepare('SELECT invoice FROM bills WHERE schedule=? ORDER BY period DESC LIMIT 1').get(id)
+    if(period<20)w.pay(row.invoice)
+  }
+  const first=await body(await history(api))
+  assert.equal(first.items.length,20)
+  assert.equal(first.items[0].period,start+20*7*day)
+  assert.equal(first.items[0].status,'pending')
+  assert.equal(first.items[1].status,'paid')
+  assert.equal(first.items[0].mails,1)
+  assert.equal(first.items[0].units,'500000000')
+  assert.equal(first.items[0].token,'KAS')
+  assert.equal(first.before,start+7*day)
+  const last=await body(await history(api,first.before))
+  assert.equal(last.before,null)
+  assert.deepEqual(last.items.map(row=>row.period),[start])
+  await body(await api('/api/business/subscriptions',{action:'manual',id}))
+  assert.deepEqual(await body(await history(api)),first)
+  assert.equal(w.mails.length,21)
+})
+
+test('Attention uses the signed-in merchant and omits resolved, paused and future work',async t=>{
+  const w=await world(t),api=w.shop('m','Kopi Senja',kaspa)
+  const other=w.shop('second','Other','0x'+'2'.repeat(40))
+  const url='/api/business/attention'
+  const none={goods:0,manual:0,blocked:0,refunds:0,services:0,transfers:0}
+  assert.equal((await w.call('merchant',{},url)).status,401)
+  assert.equal((await api(url,{action:'anything'})).status,405)
+  assert.deepEqual(await body(await api(url)),none)
+  const id=await subscribe(api,{auto:false,next:Date.now()})
+  assert.equal((await body(await api(url))).manual,1)
+  await body(await api('/api/business/subscriptions',{action:'pause',id,paused:true}))
+  await subscribe(api,{email:'later@example.com',auto:false,next:start+day})
+  await subscribe(api,{email:'auto@example.com'})
+  w.net.mail=503
+  await w.until(start+60000)
+  const add=w.sql.prepare('INSERT INTO business VALUES(?,?,?,?,?)')
+  for(const [ref,kind,status] of [['a','services','needs_info'],['b','services','review'],['c','refunds','rejected'],['d','refunds','approved'],['e','refunds','pending']]){
+    add.run(ref,'m',kind,Date.now(),JSON.stringify({status}))
+  }
+  const transfer=w.sql.prepare('INSERT INTO payout_plans VALUES(?,?,?,?,?,?,NULL)')
+  for(const [ref,due,state] of [['a',start,'planned'],['b',start,'recorded'],['c',start,'verified'],['d',start+day,'planned']]){
+    transfer.run('m',ref,ref,'{}',due,state)
+  }
+  const due=await body(await api('/api/business/payouts',{action:'attention'}))
+  assert.deepEqual(due.map(r=>r.ref),['a','b'])
+  assert.deepEqual(await body(await other('/api/business/payouts',{action:'attention'})),[])
+  assert.deepEqual(await body(await api(url)),{...none,blocked:1,refunds:2,services:1,transfers:2})
+  assert.deepEqual(await body(await other(url)),none)
+  assert.equal(w.mails.length,0)
+})
