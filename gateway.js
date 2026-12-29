@@ -321,6 +321,12 @@ function show(r){
    $('instructions').textContent=t('Gunakan dompet Kaspa Mainnet. Kirim tepat '+amount(r)+' satu kali ke alamat di atas. Bayar biaya jaringan terpisah. Pembayaran terdeteksi otomatis. Jika belum muncul setelah beberapa menit, tempel ID transaksi 64 digit heksadesimal tanpa 0x.','Use a Kaspa Mainnet wallet. Send exactly '+amount(r)+' once to the address above. Pay network fees separately. The payment is detected automatically. If it does not show after a few minutes, paste the 64-digit hexadecimal transaction ID without 0x.')
  }
  linkTo(r)
+ const qrBox=$('invoice-qr')
+ if(!repeat||r.status!=='pending'){
+   qrBox.replaceChildren()
+   const qr=typeof invoiceQR==='function' && invoiceQR(r,checkout?location.origin:checkoutOrigin,en)
+   if(qr)qrBox.append(qr)
+ }
  $('register').hidden=!(pending&&sepolia&&!checkout&&r.registerData)
  $('register').textContent=t('Daftarkan di Sepolia','Register on Sepolia')
  $('register').onclick=action(()=>walletAction(r,true))

@@ -12,7 +12,7 @@ import {merchantReport} from '../report.js'
 import files from './files.js'
 
 const shop='merchant.drackpay.online',pay='pay.drackpay.online'
-const shared=['/qris-ui.js','/qris.css','/style.css','/assets/logo.png','/assets/Onest-var.woff2']
+const shared=['/qr-lib.js','/invoice-qr.js','/qris-ui.js','/qris.css','/style.css','/assets/logo.png','/assets/Onest-var.woff2']
 const headers={'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer',
   'Strict-Transport-Security':'max-age=31536000','X-Robots-Tag':'noindex, nofollow',
   'Content-Security-Policy':"default-src 'self'; frame-ancestors 'none'; base-uri 'none'; object-src 'none'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data:; form-action 'self'"}

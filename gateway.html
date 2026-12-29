@@ -40,7 +40,7 @@ button:disabled{opacity:.6}
 <div class="flex tools"><h2 id="history"></h2><button id="refresh">↻</button></div><div id="items"></div></article>
 <article hidden id="detail">
 <div class="flex"><h2 id="amount"></h2><b id="status" role="status"></b></div>
-<p id="network"></p><p id="difference" role="status" hidden class="real"></p><div id="proof"></div>
+<p id="network"></p><div id="invoice-qr"></div><p id="difference" role="status" hidden class="real"></p><div id="proof"></div>
 <div class="actions"><a id="link" target="_blank" rel="noopener">Checkout ↗</a><button id="copy"></button><button id="copyRecipient" hidden></button><button id="copyAmount" hidden></button></div>
 <p id="linkNote" hidden></p>
 <p id="instructions"></p>
@@ -49,4 +49,4 @@ button:disabled{opacity:.6}
 <form id="verify"><label><span id="hashLabel"></span><input aria-label="Tx hash" placeholder="0x… Tx hash" required pattern="0x[a-fA-F0-9]{64}"></label><button id="verifyButton"></button></form>
 </article>
 <p role="status" id="msg"></p><footer><a id="demo" href="/demo"></a><div class="legal-links" style="display:flex;gap:8px 16px;flex-wrap:wrap;font-size:13px"><a href="https://drackpay.online/terms" data-en="Terms">Syarat dan Ketentuan</a><a href="https://drackpay.online/privacy" data-en="Privacy">Privasi</a><a href="https://drackpay.online/refunds" data-en="Risks and refunds">Risiko dan Pengembalian Dana</a></div></footer>
-</main><script src="/gateway.js"></script></html>
+</main><script src="/qr-lib.js"></script><script src="/invoice-qr.js"></script><script src="/gateway.js"></script></html>

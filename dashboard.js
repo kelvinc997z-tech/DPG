@@ -627,6 +627,8 @@ function invoiceParts(row){
   }},t('Bagikan tautan','Share link')))
   if(over(row))parts.push(el('div',{class:'notice'},el('p',{},t('Diterima ','Received ')+amount(row.received,row.token)+', '+difference(row)+'. '+t('Hubungi pelanggan untuk mengembalikan kelebihan pembayaran.','Arrange a refund with your customer.'))))
   else if(row.status==='underpaid')parts.push(el('div',{class:'notice'},el('p',{},t('Diterima ','Received ')+amount(row.received,row.token)+', '+difference(row)+'. '+t('Pelanggan bisa mengirim kekurangannya ke alamat yang sama.','The customer can send the remainder to the same address.'))))
+  const qr=typeof invoiceQR==='function' && invoiceQR(row,methods.checkout,en)
+  if(qr)parts.push(qr)
   if(buttons.length)parts.push(el('div',{class:'actions'},buttons))
   if(waiting&&bsc)parts.push(el('p',{class:'help'},t('Minta pelanggan memasukkan hash transaksi di checkout atau periksa sendiri di bawah.','Ask the customer to submit the transaction hash at checkout or verify it below.')))
   if(waiting&&!methods.checkout)parts.push(el('p',{class:'help'},t('Tautan ini hanya terbuka di komputer yang menjalankan gateway. Atur PUBLIC_URL supaya pelanggan bisa membukanya.','This link opens only on the computer running the gateway. Set PUBLIC_URL so customers can open it.')))

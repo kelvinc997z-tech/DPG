@@ -86,7 +86,7 @@ test('A customer can open an invoice by link and nothing else',async t=>{
   assert.match(page.headers['strict-transport-security'],/max-age/)
   assert.match(page.headers['x-robots-tag'],/noindex/)
   assert.equal(page.headers['cache-control'],'no-store')
-  for(const path of ['/gateway.js','/style.css','/assets/logo.png','/assets/Onest-var.woff2'])assert.equal((await open(path)).status,200,path)
+  for(const path of ['/qr-lib.js','/invoice-qr.js','/gateway.js','/style.css','/assets/logo.png','/assets/Onest-var.woff2'])assert.equal((await open(path)).status,200,path)
   const seen=await open('/api/invoices/'+invoice.id)
   assert.equal(seen.status,200)
   assert.equal(seen.json.recipient,address)
@@ -160,4 +160,23 @@ test('Signed KAS registration isolates shops, addresses, checkout and credential
   assert.equal((await send('wallets',next,b)).status,400)
   assert.equal((await send('wallets',next,a)).status,200)
   assert.equal((await send('methods',undefined,a)).json.nextAddress,next.address)
+})
+
+test('QR contains only a pending mainnet invoice link on the canonical checkout host',async()=>{
+  const {runInNewContext}=await import('node:vm')
+  const {readFileSync}=await import('node:fs')
+  const values=[]
+  const renderer=runInNewContext(readFileSync('invoice-qr.js','utf8')+';invoiceQR',{
+    qrcode:()=>({addData:v=>values.push(v),make(){},getModuleCount:()=>0}),
+    document:{createElement:()=>({style:{},append(){},getContext:()=>({fillRect(){}})})}
+  })
+  const row={token:'KAS',chain:'kaspa-mainnet',status:'pending',id:'0x'+'a'.repeat(64),recipient:'private',orderRef:'hidden'}
+  const host='https://pay.drackpay.online'
+  for(const bad of [{status:'paid'},{status:'confirming'},{status:'underpaid'},{id:row.id+'?x'},{chain:'0x38'}]){
+    assert.equal(renderer({...row,...bad},host),null)
+  }
+  assert.equal(renderer(row,host+'.invalid'),null)
+  renderer(row,host)
+  renderer({...row,token:'USDT',chain:'0x38'},host)
+  assert.deepEqual(values,[host+'/checkout#'+row.id,host+'/checkout#'+row.id])
 })
