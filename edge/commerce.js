@@ -140,7 +140,7 @@ export function commerce(db,check,admin,lookup,payoutContext){
     if(d.action==='advance'){
       check(kind==='subscriptions'&&old&&!old.paused&&old.next===d.next,409,'Schedule changed')
       const invoice=lookup(m,d.invoice)
-      check(invoice&&invoice.token===old.token&&invoice.units===old.units&&invoice.orderRef===reference(d.id,old.next),409,'Invoice mismatch')
+      check(invoice&&invoice.token===old.token&&(invoice.price??invoice.units)===old.units&&invoice.orderRef===reference(d.id,old.next),409,'Invoice mismatch')
       return update({next:old.next+old.days*day,last:d.invoice})
     }
     if(d.action==='approve'||d.action==='reject'||d.action==='record'){
@@ -186,7 +186,7 @@ export function commerce(db,check,admin,lookup,payoutContext){
   function emit(m,r){
     if(!get('SELECT 1 FROM hooks WHERE merchant=?',m))return
     const id=rand(),at=Date.now()
-    const body=JSON.stringify({id,at,invoice:r.id,orderRef:r.orderRef,token:r.token,units:r.units,status:r.status})
+    const body=JSON.stringify({id,at,invoice:r.id,orderRef:r.orderRef,token:r.token,units:r.units,price:r.price??r.units,status:r.status})
     db.exec('INSERT OR IGNORE INTO deliveries VALUES(?,?,?,?,?,0,?,NULL)',id,m,r.id,r.status,body,at)
   }
   async function flush(){

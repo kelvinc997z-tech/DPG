@@ -145,7 +145,10 @@ const translations={
   'Transfer already claimed':'Transfer telah digunakan untuk tagihan lain.',
   'Invalid BNB Smart Chain recipient':'Periksa alamat penerima BNB Smart Chain.',
   'Expected a successful direct USDT transfer':'Gunakan hash transfer USDT langsung yang berhasil.',
-  'USDT transfer does not match invoice':'Transfer USDT tidak cocok dengan tagihan ini.',
+  'USDT transfer does not match invoice':'Nominal transfer berbeda dari tagihan ini.',
+  'USDT order mismatch':'Nominal atau penerima transfer berbeda dari tagihan ini.',
+  'Transfer matches another order':'Nominal transfer ini persis milik pesanan lain. Periksa TX ID di pesanan itu.',
+  'No free amount for this price':'Terlalu banyak tagihan dengan harga ini di alamat yang sama. Gunakan alamat toko lain.',
   'An invoice for this amount is still open':'Masih ada tagihan dengan nominal yang sama di alamat ini. Tunggu hingga lunas atau gunakan alamat toko lain.',
   'Payment link cannot be revoked':'Tautan ini tidak bisa dicabut lagi karena pembayarannya sudah masuk. Muat ulang untuk melihat statusnya.',
   'No confirmed payment to accept':'Belum ada dana terkonfirmasi untuk tagihan ini.',
@@ -352,6 +355,13 @@ function renderOverview(data){
   }
   draw($('assets'),data.assets,()=>[$('assets').tHead,...assetBodies(data.assets)])
   draw($('charts'),[data.dates,assets.map(asset=>[asset.chain,asset.daily])],()=>assets.map(asset=>chart(asset,data.dates)))
+  // Never credited by themselves: the shop says which order a transfer without its last digits was for.
+  $('near').hidden=!data.near?.length
+  draw($('nearList'),data.near||[],()=>(data.near||[]).map(item=>entry(amount(item.amount,item.token),
+    moment(item.seen)+' · '+(item.orders.length===1
+      ?t('Mungkin pesanan ','Possibly order ')+item.orders[0].orderRef+' ('+amount(item.orders[0].units,item.token)+')'
+      :t('Bisa untuk ','Could be for ')+count(item.orders.length)+t(' pesanan',' orders')),
+    action(t('Cocokkan','Match'),()=>matchTransfer(item)))))
   $('review').hidden=!data.review.count
   draw($('reviewList'),data.review.items.map(listed),()=>invoiceTable(data.review.items,difference))
   $('reviewMore').hidden=data.review.count<=data.review.items.length
@@ -438,6 +448,26 @@ const taskFilters={
   refunds:r=>['pending','approved'].includes(r.status),
   transfers:r=>r.state==='recorded'||(r.state==='planned'&&r.due<=Date.now()),
   services:r=>r.status==='needs_info'
+}
+
+function matchTransfer(item){
+  const kas=item.token==='KAS'
+  popup(t('Transfer ini untuk pesanan mana?','Which order was this transfer for?'),
+    note(amount(item.amount,item.token)+' · '+moment(item.seen)),
+    el('a',{href:(kas?'https://explorer.kaspa.org/txs/':'https://bscscan.com/tx/')+item.tx,target:'_blank',rel:'noopener',class:'mono'},short(item.tx)+' ↗'),
+    note(item.orders.length>1?t('Harga pesanan ini sama. Tanyakan TX ID ke pelanggan jika Anda tidak yakin.','These orders have the same price. Ask the customer for the transaction ID if you are not sure.')
+      :t('Pastikan pelanggan pesanan ini memang yang mengirim.','Make sure this order’s customer sent it.')),
+    editor([choices(t('Pesanan','Order'),'id',[...(item.orders.length>1?[['',t('Pilih pesanan','Choose an order')]]:[]),...item.orders.map(o=>[o.id,o.orderRef+' · '+amount(o.units,item.token)])])],t('Catat sebagai pembayaran','Record as payment'),async d=>{
+      const order=item.orders.find(o=>o.id===d.id)
+      await call('/api/invoices/'+order.id+'/verify',{body:{hash:item.tx,orderRef:order.orderRef}})
+      $('toolbox').close()
+      load()
+    }),
+    action(t('Bukan untuk pesanan, sembunyikan','Not for an order, hide it'),async()=>{
+      await call('/api/near',{body:{recipient:item.recipient,tx:item.tx}})
+      $('toolbox').close()
+      load()
+    }))
 }
 
 async function loadAttention(mine){
@@ -625,6 +655,9 @@ const form=$('createForm'),createError=form.querySelector('.error')
 let requestId,selling=null
 // The invoice number this form filled in by itself.
 let suggested
+// Why the customer sees a slightly higher amount than the price typed here.
+const marked=(token,lang)=>lang==='en'?'The customer pays this price plus less than 0.01 '+token+' that marks the order, so payment is recorded automatically.'
+  :'Pelanggan membayar harga ini ditambah kurang dari 0,01 '+token+' sebagai penanda pesanan, jadi pembayaran tercatat otomatis.'
 function describe(){
   const token=form.elements.token.value,digits=decimals(token)
   $('preview').hidden=!methods.shop||!isReal(token)
@@ -645,9 +678,9 @@ function describe(){
   $('submit').hidden=$('submit').disabled=needsAddress
   $('createNotice').classList.toggle('real',isReal(token))
   $('createNotice').firstElementChild.textContent=bscToken(token)
-    ?t('Binance-Peg BSC-USD (BEP-20) · Satu transfer sesuai nominal. Pembayaran tercatat otomatis.','Binance-Peg BSC-USD (BEP-20) · One transfer for the exact amount. Payment is recorded automatically.')
+    ?t('Binance-Peg BSC-USD (BEP-20) · '+marked('USDT','id'),'Binance-Peg BSC-USD (BEP-20) · '+marked('USDT','en'))
     :isReal(token)
-    ?t('Kaspa Mainnet · Satu transfer sesuai nominal. Pembayaran tercatat otomatis.','Kaspa Mainnet · One transfer for the exact amount. Payment is recorded automatically.')
+    ?t('Kaspa Mainnet · ','Kaspa Mainnet · ')+(methods.emailAccount?marked('KAS',en?'en':'id'):t('Satu transfer sesuai nominal. Pembayaran tercatat otomatis.','One transfer for the exact amount. Payment is recorded automatically.'))
     :t('Token uji di '+network(assetOf(token)?.chain)+'. Tidak bernilai dan bukan pembayaran sungguhan.','Test tokens on '+network(assetOf(token)?.chain)+'. They have no value and are not real payment.')
 }
 const assetOf=token=>figures?.assets.find(asset=>asset.token===token)
@@ -874,8 +907,9 @@ function invoiceParts(row){
   if(qr)parts.push(qr)
   if(buttons.length)parts.push(el('div',{class:'actions'},buttons))
   if(waiting&&row.paymentTag)parts.push(el('p',{class:'help'},t('Bagikan QR atau tautan ini agar DRACK Wallet menyertakan penanda pesanan.','Share this QR or link so DRACK Wallet includes the order reference.')))
+  if(waiting&&!row.paymentTag&&row.price&&row.price!==row.units)parts.push(el('p',{class:'help'},t('Harga ','Price ')+amount(row.price,row.token)+t(' ditambah ',' plus ')+amount(String(BigInt(row.units)-BigInt(row.price)),row.token)+t(' sebagai penanda pesanan ini.',' that marks this order.')))
   if(waiting&&row.automatic&&!row.paymentTag)parts.push(el('p',{class:'help'},t('Pembayaran dengan nominal persis tercatat otomatis selama tiga hari sejak checkout terakhir dibuka. Setelah itu, buka checkout lagi atau periksa TX ID di bawah.','A payment of the exact amount is recorded automatically for three days after checkout was last opened. After that, open checkout again or check the transaction ID below.')))
-  if(waiting&&row.automatic===false&&!row.paymentTag&&!row.senderBound&&(bsc||row.shared))parts.push(el('p',{class:'help'},t('Tautan lain dengan nominal yang sama baru dicabut. Supaya pembayarannya tidak tertukar, tautan ini lunas setelah TX ID dimasukkan di checkout atau di bawah.','Another link for the same amount was just revoked. To keep their payments apart, this link is paid once the transaction ID is entered at checkout or below.')))
+  if(waiting&&row.automatic===false&&!row.paymentTag&&!row.senderBound&&(bsc||row.shared))parts.push(el('p',{class:'help'},t('Ada tautan lain dengan harga yang sama. Supaya pembayarannya tidak tertukar, tautan ini lunas setelah TX ID dimasukkan di checkout atau di bawah.','Another link has the same price. To keep their payments apart, this link is paid once the transaction ID is entered at checkout or below.')))
   if(waiting&&!methods.checkout)parts.push(el('p',{class:'help'},t('Tautan ini hanya terbuka di komputer yang menjalankan gateway. Atur PUBLIC_URL supaya pelanggan bisa membukanya.','This link opens only on the computer running the gateway. Set PUBLIC_URL so customers can open it.')))
   if(row.status==='pending'&&sepolia)parts.push(el('p',{class:'help'},t('Daftarkan sekali dari dompet penerima sebelum membagikan tautan.','Register once from the receiving wallet before sharing the link.')))
   parts.push(status)

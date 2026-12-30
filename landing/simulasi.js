@@ -8,8 +8,8 @@ const assets = {
 }
 
 // Returns the amount in the asset's smallest unit, or null. Same reading as the dashboard form.
-export function readUnits(text, token) {
-  const {digits,whole} = assets[token]
+export function readUnits(text, token, whole = assets[token].whole) {
+  const {digits} = assets[token]
   const match = text.trim().match(/^(\d+)(?:[.,](\d+))?$/)
   if (!match) return null
   const units = match[1].replace(/^0+(?=\d)/,'')
@@ -26,6 +26,13 @@ export function showUnits(value, token, english, grouped = true) {
   const units = BigInt(text.slice(0,-digits))
   return (grouped ? units.toLocaleString(english ? 'en-US' : 'id-ID') : String(units)) +
     (fraction ? (english ? '.' : ',') + fraction : '')
+}
+
+// The price plus 0.0001 to 0.0099, an amount no other order here has. See match.js.
+export function markUnits(price, token, used) {
+  const step = 10n ** BigInt(assets[token].digits - 4)
+  const free = Array.from({length:99},(_,i) => price + BigInt(i + 1) * step).filter(units => !used.includes(units))
+  return free[Math.floor(Math.random() * free.length)] ?? price + step
 }
 
 if (typeof document !== 'undefined' && document.getElementById('sim-create')) start()
@@ -131,11 +138,14 @@ function start() {
       : t('Ulangi dengan jumlah tepat','Start over with the exact amount')
     el('hint').dataset.state = state
     el('hint').textContent = state === 'open'
-      ? order.invalid ? t(...words[token]) : t('Ubah jumlahnya untuk melihat apa yang terjadi jika pelanggan salah kirim.','Change the amount to see what happens when a customer sends the wrong sum.')
+      ? order.invalid ? t(...words[token]) : t('Harga ','Price ') + money(order.price,token) + t(' ditambah penanda pesanan ',' plus an order marker of ') + money(order.units - order.price,token) + t('. Ubah jumlahnya untuk melihat apa yang terjadi jika pelanggan salah kirim.','. Change the amount to see what happens when a customer sends the wrong sum.')
       : state === 'wrong'
         ? t('Nominal berbeda. Tagihan ','The amount differs. The invoice is ') + money(order.units,token) + t(', yang dikirim ',' and the customer sent ') + money(order.sent,token) + '.'
         : 'TX ID: ' + order.tx + (state === 'paid' ? t('. Tagihan lunas, jangan kirim ulang.','. Invoice paid, do not send again.') : '')
-    if (state === 'wrong') el('result').textContent = t('Pesanan tetap belum dibayar. Pada transfer sungguhan, dana tidak bisa ditarik kembali dan pelanggan perlu menghubungi toko.','The order stays unpaid. A real transfer cannot be reversed, so the customer would need to contact the store.')
+    const gap = state === 'wrong' ? order.units - order.sent : 0n, slip = 10n ** BigInt(asset.digits - 2)
+    if (state === 'wrong') el('result').textContent = gap < slip && gap > -slip
+      ? t('Pesanan tetap belum dibayar. Karena hanya angka penandanya yang berbeda, transfer ini muncul di dasbor untuk dicocokkan toko.','The order stays unpaid. Only the marker digits differ, so this transfer appears in the dashboard for the store to match.')
+      : t('Pesanan tetap belum dibayar. Pada transfer sungguhan, dana tidak bisa ditarik kembali dan pelanggan perlu menghubungi toko.','The order stays unpaid. A real transfer cannot be reversed, so the customer would need to contact the store.')
     if (state === 'confirming') el('result').textContent = token === 'KAS'
       ? t('Terdeteksi otomatis. Simulasi ini dipercepat. Di jaringan Kaspa, konfirmasinya perlu sekitar dua menit.','Detected automatically. This simulation is sped up. On the Kaspa network, confirmation takes about two minutes.')
       : t('Terdeteksi otomatis. Simulasi ini dipercepat. Status berubah setelah 15 konfirmasi.','Detected automatically. This simulation is sped up. The status changes after 15 confirmations.')
@@ -170,9 +180,9 @@ function start() {
   create.addEventListener('submit',event => {
     event.preventDefault()
     const token = field('token').value, ref = field('ref').value.trim()
-    const units = readUnits(field('amount').value,token)
+    const price = readUnits(field('amount').value,token)
     problem = !/^[A-Za-z0-9][A-Za-z0-9._-]{0,47}$/.test(ref) ? 'ref'
-      : orders.some(item => item.ref === ref) ? 'used' : units === null ? token : null
+      : orders.some(item => item.ref === ref) ? 'used' : price === null ? token : null
     if (problem) {
       const input = field(problem === token ? 'amount' : 'ref')
       input.setAttribute('aria-invalid','true')
@@ -184,7 +194,8 @@ function start() {
     cancelAnimationFrame(frame)
     // An order left halfway stays unpaid in the list. One that matched only had confirmations to go.
     if (order) order.state = ['confirming','paid'].includes(order.state) ? 'paid' : 'open'
-    order = {ref,token,units,state:'open',confirmations:0}
+    const units = markUnits(price,token,orders.filter(item => item.token === token).map(item => item.units))
+    order = {ref,token,price,units,state:'open',confirmations:0}
     orders.unshift(order)
     pay.elements.sent.value = showUnits(units,token,english(),false)
     field('ref').value = 'ORD-' + (2481 + orders.length)
@@ -198,7 +209,7 @@ function start() {
   pay.addEventListener('submit',event => {
     event.preventDefault()
     if (order.state === 'open') {
-      order.sent = readUnits(pay.elements.sent.value,order.token)
+      order.sent = readUnits(pay.elements.sent.value,order.token,assets[order.token].whole + 1)
       order.invalid = order.sent === null
       if (order.invalid) {
         render()

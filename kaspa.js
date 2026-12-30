@@ -1,5 +1,6 @@
 import {atomic} from './atomic.js'
 import {revocation} from './revoke.js'
+import {payable,near} from './match.js'
 import {createHash,randomBytes} from 'node:crypto'
 import {Address} from 'kaspa-wasm'
 
@@ -70,7 +71,7 @@ function incoming(txs,address){
     .filter(p=>p.amount>0n)
 }
 
-export function kaspaStore(db,addresses,owner=()=>null){
+export function kaspaStore(db,addresses,owner=()=>null,missed=()=>{}){
   const {mainnet,score,history,busy}=indexer()
   requireValue(addresses.every(validKaspa)&&new Set(addresses).size===addresses.length,500,'Invalid or duplicate Kaspa mainnet address')
   db.exec(`CREATE TABLE IF NOT EXISTS kas_invoices(
@@ -96,15 +97,19 @@ export function kaspaStore(db,addresses,owner=()=>null){
   // A legacy invoice has no sender constraint and must remain exclusive.
   if(!db.prepare('PRAGMA table_info(kas_orders)').all().some(c=>c.name==='senderKey'))
     db.exec('ALTER TABLE kas_orders ADD COLUMN senderKey TEXT')
+  // price is what the merchant asked for, units what the customer sends. Older orders have no price.
+  if(!db.prepare('PRAGMA table_info(kas_orders)').all().some(c=>c.name==='price'))
+    db.exec('ALTER TABLE kas_orders ADD COLUMN price TEXT')
+  db.exec('CREATE INDEX IF NOT EXISTS kas_amount ON kas_orders(recipient,units)')
   const fingerprint=address=>createHash('sha256').update(address).digest('hex')
   db.exec('CREATE UNIQUE INDEX IF NOT EXISTS kas_orders_by_sender ON kas_orders(recipient,units,senderKey) WHERE paidAt IS NULL')
   db.exec('DROP INDEX IF EXISTS kas_open')
   // A round of checks reads the orders that are open, not every order ever made.
   db.exec('CREATE INDEX IF NOT EXISTS kas_claimed ON kas_orders(checkedAt) WHERE paidAt IS NULL AND tx IS NOT NULL')
   db.exec('CREATE INDEX IF NOT EXISTS kas_recipient ON kas_orders(recipient)')
-  const {revoke:revokeOrder,accept,outranked,contested}=revocation(db,'kas_orders',row=>view(row&&{...row,shared:1}))
+  const {revoke:revokeOrder,accept,outranked,contested,shadowed}=revocation(db,'kas_orders',row=>view(row&&{...row,shared:1}))
   const fields='id,requestId,recipient,units,created,startScore,tx,blockHash,paidAt,checkedAt,orderRef'
-  const invoices=`(SELECT ${fields},NULL AS senderKey,NULL AS revokedAt,0 AS shared FROM kas_invoices UNION ALL SELECT ${fields},senderKey,revokedAt,1 AS shared FROM kas_orders)`
+  const invoices=`(SELECT ${fields},NULL AS senderKey,NULL AS revokedAt,NULL AS price,0 AS shared FROM kas_invoices UNION ALL SELECT ${fields},senderKey,revokedAt,price,1 AS shared FROM kas_orders)`
   const counted=id=>db.prepare(`SELECT * FROM kas_payments WHERE invoice=?
     AND (confirmedAt IS NOT NULL OR score IS NOT NULL) ORDER BY seen,rowid`).all(id)
   const sum=rows=>rows.reduce((n,p)=>n+BigInt(p.amount),0n)
@@ -112,7 +117,7 @@ export function kaspaStore(db,addresses,owner=()=>null){
     if(!row)return
     const {requestId,startScore,senderKey,...invoice}=row
     const payments=counted(row.id), units=BigInt(row.units), received=sum(payments)
-    return {...invoice,...(senderKey?.startsWith("tag:")?{paymentTag:senderKey.slice(4)}:senderKey?{senderBound:true}:{}),token:'KAS',chain:'kaspa-mainnet',
+    return {...invoice,price:row.price??row.units,...(senderKey?.startsWith("tag:")?{paymentTag:senderKey.slice(4)}:senderKey?{senderBound:true}:{}),token:'KAS',chain:'kaspa-mainnet',
       tx:payments[0]?.tx??null,blockHash:payments[0]?.blockHash??null,
       status:row.revokedAt?'revoked':row.paidAt?'paid':!received?'pending':received<units?'underpaid':'confirming',
       received:String(received),
@@ -145,21 +150,23 @@ export function kaspaStore(db,addresses,owner=()=>null){
       return view(row)
     })
   }
-  async function createOrder(requestId,units,orderRef,recipient,guard,issued,sender=null,paymentTag=null){
+  // unique adds the order's own digits to the price. Without it the amount is asked for as it is.
+  async function createOrder(requestId,price,orderRef,recipient,guard,issued,sender=null,paymentTag=null,unique=false){
     requireValue(paymentTag===null||(!sender&&/^44504701[a-f0-9]{32}$/.test(paymentTag)),400,'Invalid payment tag')
     const senderKey=paymentTag?'tag:'+paymentTag:sender?fingerprint(sender):null
     const start=byRequest(requestId)?null:await score()
     return atomic(db,()=>{
       const old=byRequest(requestId)
       if(old){
-        requireValue(old.units===units&&old.orderRef===orderRef&&old.recipient===recipient&&old.senderKey===senderKey,409,'Idempotency conflict')
+        requireValue((old.price??old.units)===price&&old.orderRef===orderRef&&old.recipient===recipient&&old.senderKey===senderKey,409,'Idempotency conflict')
         return view(old)
       }
       guard()
       requireValue(!db.prepare('SELECT 1 FROM kas_invoices WHERE recipient=? AND paidAt IS NULL').get(recipient),409,'Legacy invoice still open')
+      const units=unique?payable(price,8,n=>db.prepare('SELECT 1 FROM kas_orders WHERE recipient=? AND units=?').get(recipient,n)):price
       requireValue(paymentTag||!db.prepare('SELECT 1 FROM kas_orders WHERE recipient=? AND units=? AND paidAt IS NULL AND revokedAt IS NULL AND (senderKey IS NULL OR ? IS NULL OR senderKey=?)').get(recipient,units,senderKey,senderKey),409,'An invoice for this amount is still open')
-      db.prepare('INSERT INTO kas_orders(id,requestId,recipient,units,created,startScore,orderRef,senderKey) VALUES(?,?,?,?,?,?,?,?)')
-        .run('0x'+randomBytes(32).toString('hex'),requestId,recipient,units,Date.now(),start,orderRef,senderKey)
+      db.prepare('INSERT INTO kas_orders(id,requestId,recipient,units,created,startScore,orderRef,senderKey,price) VALUES(?,?,?,?,?,?,?,?,?)')
+        .run('0x'+randomBytes(32).toString('hex'),requestId,recipient,units,Date.now(),start,orderRef,senderKey,unique?price:null)
       const created=view(byRequest(requestId))
       issued?.(created)
       return created
@@ -192,7 +199,7 @@ export function kaspaStore(db,addresses,owner=()=>null){
         if(row.shared&&!live.tx){
           requireValue(!db.prepare('SELECT 1 FROM kas_payments WHERE tx=?').get(tx.transaction_id),409,'Transfer already claimed')
           requireValue(!outranked(live),409,'A newer payment link uses this amount')
-          db.prepare('UPDATE kas_orders SET tx=? WHERE id=?').run(tx.transaction_id,row.id)
+          db.prepare('UPDATE kas_orders SET tx=?,units=? WHERE id=?').run(tx.transaction_id,row.units,row.id)
         }
         current.add(tx.transaction_id)
         const depth=Math.max(0,tip-accepted)
@@ -245,13 +252,20 @@ export function kaspaStore(db,addresses,owner=()=>null){
   }
   // The address decides what was paid. The hash only asks for a check now and
   // tells the payer why their transaction is not counted.
-  async function verify(row,hash){
+  // merchant means that the shop itself names the order. Then a transfer that only misses the
+  // extra digits is taken as payment, and the order keeps the amount that really arrived.
+  async function verify(row,hash,merchant=false){
     requireValue(typeof hash==='string'&&hex.test(hash),400,'Expected Kaspa transaction ID')
     if(row.shared){
       requireValue(!row.tx||row.tx===hash,409,'Order already has a transaction')
       if(!row.paidAt){
         const tip=await score()
         const tx=await mainnet('/transactions/'+hash+'?resolve_previous_outpoints=light')
+        const amount=incoming([tx],row.recipient)[0]?.amount
+        if(merchant&&!row.tx&&row.price&&amount&&near(row.units,amount,8)){
+          requireValue(!db.prepare('SELECT 1 FROM kas_orders WHERE recipient=? AND units=? AND id<>? AND price<>units').get(row.recipient,String(amount),row.id),409,'Transfer matches another order')
+          row={...row,units:String(amount)}
+        }else if(row.price&&amount&&near(row.units,amount,8)&&tx.transaction_id===hash&&tx.is_accepted===true&&tx.accepting_block_blue_score>row.startScore)missed('KAS',row.recipient,hash,amount)
         record(row,{txs:[tx],complete:false},tip,hash)
         requireValue(counted(row.id).some(p=>p.tx===hash),422,'Transfer does not match order or is not yet accepted')
       }
@@ -304,7 +318,8 @@ export function kaspaStore(db,addresses,owner=()=>null){
     const found=new Map(),shops=new Map()
     for(const job of jobs){
       const row=get(job.id)
-      if(!row?.shared||(row.senderKey&&!row.senderKey.startsWith('tag:'))||row.paidAt||row.tx||outranked(row))found.set(job.id,{row:view(row)})
+      if(row&&!row.tx&&shadowed(row))found.set(job.id,{})
+      else if(!row?.shared||(row.senderKey&&!row.senderKey.startsWith('tag:'))||row.paidAt||row.tx||outranked(row))found.set(job.id,{row:view(row)})
       else if(shops.has(row.recipient))shops.get(row.recipient).push({row,since:Math.max(row.created,job.cursor||0)})
       else if(shops.size<2)shops.set(row.recipient,[{row,since:Math.max(row.created,job.cursor||0)}])
     }
@@ -320,7 +335,11 @@ export function kaspaStore(db,addresses,owner=()=>null){
           const matches=paid.filter(({tx,amount})=>
             matchesPayload(row,tx)&&tx.is_accepted===true&&tx.accepting_block_blue_score>row.startScore&&amount===BigInt(row.units)&&
             !db.prepare('SELECT 1 FROM kas_payments WHERE tx=?').get(tx.transaction_id))
-          // Two equal transfers are not told apart here. The TX ID decides which one was meant.
+          // Two equal transfers are not told apart here, so the TX ID decides which one was meant.
+          // An amount of its own can only mean this order, so then the first transfer pays it.
+          if(row.price)for(const {tx,amount} of paid)
+            if(near(row.units,amount,8)&&tx.is_accepted===true&&tx.accepting_block_blue_score>row.startScore)missed('KAS',recipient,tx.transaction_id,amount)
+          if(row.price&&matches.length)matches.splice(0,matches.length-1)
           if(matches.length===1&&tip>=matches[0].tx.accepting_block_blue_score){
             if(!checks--)return {found}
             try{found.set(row.id,{row:await verify(row,matches[0].tx.transaction_id)})}
