@@ -28,6 +28,7 @@ code{font-size:14px;line-height:1.45;color:#101b17}
 .wallet-link{display:flex;align-items:center;justify-content:center;min-height:52px;margin:16px 0 8px;border-radius:16px;background:#14342f;color:white;font-weight:700;text-decoration:none}
 #walletNote{font-size:13px;color:#546460}
 #verifyButton{background:#14342f;color:white;min-height:48px}
+#exact{margin:14px 0 0;padding:12px 16px;border-radius:12px;background:#eef4f3;color:#1c3d36;font-size:14px}
 button:disabled{opacity:.6}
 .legal-links{justify-content:center}
 @media(max-width:520px){header strong{font-size:17px;gap:6px!important}header img{width:28px}header button{padding:8px 12px}header>.flex{gap:6px}#mode{text-align:center}h1{font-size:28px;margin-top:20px}footer{padding:16px 0}}
@@ -53,7 +54,7 @@ button:disabled{opacity:.6}
 <div class="flex tools"><h2 id="history"></h2><button id="refresh">↻</button></div><div id="items"></div></article>
 <article hidden id="detail">
 <div class="flex"><h2 id="amount"></h2><b id="status" role="status"></b></div>
-<p id="network"></p>
+<p id="network"></p><p id="exact" hidden></p>
 <div id="wallet" hidden><a id="walletLink" class="wallet-link"></a><p id="walletNote" hidden></p></div>
 <div id="invoice-qr"></div><p id="difference" role="status" hidden class="real"></p><div id="proof"></div>
 <div class="actions"><a id="link" target="_blank" rel="noopener">Checkout ↗</a><button id="copy"></button><button id="copyRecipient" hidden></button><button id="copyAmount" hidden></button></div>

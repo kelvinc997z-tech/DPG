@@ -119,9 +119,9 @@ for(const token of ['KAS','USDT'])test(token+': a revoked link cannot take the t
   await body(await w.act(a.id))
   const b=await body(await w.make(token,'B')),tx=w.send(b)
   w.settle()
-  assert.equal((await w.pays(a,tx)).status,409)
+  assert.ok([409,422].includes((await w.pays(a,tx)).status))
   assert.equal((await body(await w.pays(b,tx))).status,'paid')
-  assert.equal((await w.pays(a,tx)).status,409)
+  assert.ok([409,422].includes((await w.pays(a,tx)).status))
   // Once the newer one is settled, a second transfer can be reported on the old link.
   const late=w.send(a)
   w.settle()
@@ -137,7 +137,7 @@ for(const token of ['KAS','USDT'])test(token+': part of the amount never counts,
   assert.equal((await w.seen(a.id)).received,'0')
 })
 
-test('After revoking, a product order rests its address for a day and finds a late transfer on its own',async t=>{
+test('After revoking a product order, the next buyer has another amount and a late transfer is found on its own',async t=>{
   const w=await setup(t),product=(await body(await w.api('/api/business/products',{name:'Kopi',token:'KAS',units:'2500000000'}))).id
   await body(await w.api('/api/business/orders',{id:product,published:true}))
   const order=async key=>body(await w.call('pay',{},'/api/product',{action:'checkout',product,key:key.repeat(64)}))
@@ -145,17 +145,15 @@ test('After revoking, a product order rests its address for a day and finds a la
   assert.equal(first.paymentTag,undefined)
   await body(await w.act(first.id))
   const second=await w.seen((await order('b')).invoice)
-  assert.ok(second.paymentTag,'told apart by its tag, not by the amount')
-  w.pay(second.id)
-  const third=await w.seen((await order('c')).invoice)
-  assert.ok(third.paymentTag,'the address still rests')
-  w.pay(third.id)
+  assert.equal(second.recipient,first.recipient)
+  assert.equal(second.price,first.price)
+  assert.notEqual(second.units,first.units)
   w.send(first)
   await w.until(Date.now()+60000)
   w.settle()
   await w.until(Date.now()+60000)
   assert.deepEqual((await w.report()).review.items.map(r=>[r.id,!!r.paidAt]),[[first.id,true]])
-  assert.equal((await w.seen((await order('d')).invoice)).paymentTag,undefined,'free once its money arrived')
+  assert.equal((await w.seen(second.id)).status,'pending')
 })
 
 test('A revoked digital order gives its code back and delivers only once accepted',async t=>{
@@ -234,16 +232,16 @@ test('Revoking an older KAS invoice frees its address, and old and new never sha
   assert.equal((await w.seen(other.id)).status,'paid')
   assert.ok([409,422].includes((await w.pays(old,tx)).status))
   assert.equal((await w.seen(old.id)).received,'0')
-  // The same amount: the newer link comes first, and one transfer pays one invoice.
+  // The same price: the newer link has an amount of its own, and one transfer pays one invoice.
   const same=await body(await w.make('KAS','OLD')),paid=w.send(same)
   w.settle()
-  assert.equal((await w.pays(old,paid)).status,409)
+  assert.equal((await w.pays(old,paid)).status,422)
   assert.equal((await body(await w.pays(same,paid))).status,'paid')
   const late=w.send(old)
   w.settle()
   assert.equal((await body(await w.pays(old,late))).received,old.units)
   assert.equal((await body(await w.act(old.id,'accept'))).status,'paid')
-  assert.equal((await w.report()).assets.find(x=>x.token==='KAS').received,String(2500000000n*2n+700000000n))
+  assert.equal((await w.report()).assets.find(x=>x.token==='KAS').received,String(BigInt(old.units)+BigInt(same.units)+BigInt(other.units)))
 })
 
 test('A late transfer for a revoked older invoice is found on its own',async t=>{

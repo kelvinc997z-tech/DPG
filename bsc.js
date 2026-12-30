@@ -2,6 +2,7 @@ import {createHash,randomBytes} from 'node:crypto'
 import {getAddress} from 'ethers/address'
 import {atomic} from './atomic.js'
 import {revocation} from './revoke.js'
+import {payable,near} from './match.js'
 
 // Binance-Peg BSC-USD, 18 decimals. Never accept token metadata from a client.
 export const BSC_USDT='0x55d398326f99059fF775485246999027B3197955'
@@ -88,7 +89,7 @@ export async function bscPayoutProof({recipient,units,created},tx){
   return confirmed({recipient:recipient.toLowerCase(),units,created,startBlock:0},tx.toLowerCase())
 }
 
-export function bscStore(db){
+export function bscStore(db,missed=()=>{}){
   db.exec(`CREATE TABLE IF NOT EXISTS bsc_invoices(
     id TEXT PRIMARY KEY, merchant TEXT NOT NULL, requestId TEXT NOT NULL, recipient TEXT NOT NULL,
     units TEXT NOT NULL, orderRef TEXT, created INTEGER NOT NULL, startBlock INTEGER NOT NULL,
@@ -96,26 +97,30 @@ export function bscStore(db){
   // A legacy invoice has no sender constraint and must remain exclusive.
   if(!db.prepare('PRAGMA table_info(bsc_invoices)').all().some(c=>c.name==='senderKey'))
     db.exec('ALTER TABLE bsc_invoices ADD COLUMN senderKey TEXT')
+  // price is what the merchant asked for, units what the customer sends. See kaspa.js.
+  if(!db.prepare('PRAGMA table_info(bsc_invoices)').all().some(c=>c.name==='price'))
+    db.exec('ALTER TABLE bsc_invoices ADD COLUMN price TEXT')
+  db.exec('CREATE INDEX IF NOT EXISTS bsc_amount ON bsc_invoices(recipient,units)')
   const fingerprint=address=>createHash('sha256').update(address).digest('hex')
   db.exec('CREATE UNIQUE INDEX IF NOT EXISTS bsc_invoices_by_sender ON bsc_invoices(recipient,units,senderKey) WHERE paidAt IS NULL')
   const raw=id=>db.prepare('SELECT * FROM bsc_invoices WHERE id=?').get(id)
   function view(row){
     if(!row)return
     const {requestId,startBlock,senderKey,...invoice}=row
-    return {...invoice,...(senderKey?.startsWith("tag:")?{paymentTag:senderKey.slice(4)}:senderKey?{senderBound:true}:{}),token:'USDT',chain,contract:BSC_USDT,required,status:row.revokedAt?'revoked':row.tx?'paid':'pending'}
+    return {...invoice,price:row.price??row.units,...(senderKey?.startsWith("tag:")?{paymentTag:senderKey.slice(4)}:senderKey?{senderBound:true}:{}),token:'USDT',chain,contract:BSC_USDT,required,status:row.revokedAt?'revoked':row.tx?'paid':'pending'}
   }
-  const {revoke,accept,outranked,contested}=revocation(db,'bsc_invoices',view)
+  const {revoke,accept,outranked,contested,shadowed}=revocation(db,'bsc_invoices',view)
   const get=id=>view(raw(id))
   const list=merchant=>db.prepare('SELECT * FROM bsc_invoices WHERE merchant=? ORDER BY created DESC,rowid DESC').all(merchant).map(view)
-  async function create(merchant,rid,units,orderRef=null,recipient,guard=()=>{},issued,sender=null,paymentTag=null){
+  async function create(merchant,rid,price,orderRef=null,recipient,guard=()=>{},issued,sender=null,paymentTag=null,unique=false){
     check(paymentTag===null||(!sender&&/^44504701[a-f0-9]{32}$/.test(paymentTag)),400,'Invalid payment tag')
     const senderKey=paymentTag?'tag:'+paymentTag:sender?fingerprint(sender):null
-    check(typeof units==='string'&&/^[1-9][0-9]{0,77}$/.test(units)&&BigInt(units)<2n**256n,400,'Invalid USDT units')
+    check(typeof price==='string'&&/^[1-9][0-9]{0,76}$/.test(price),400,'Invalid USDT units')
     check(validBscAddress(recipient),400,'Invalid BNB Smart Chain recipient')
     recipient=recipient.toLowerCase()
     function existing(){
       const saved=db.prepare('SELECT * FROM bsc_invoices WHERE merchant=? AND requestId=?').get(merchant,rid)
-      if(saved)check(saved.units===units&&saved.recipient===recipient&&saved.orderRef===orderRef&&saved.senderKey===senderKey,409,'Idempotency key already used')
+      if(saved)check((saved.price??saved.units)===price&&saved.recipient===recipient&&saved.orderRef===orderRef&&saved.senderKey===senderKey,409,'Idempotency key already used')
       return view(saved)
     }
     const previous=existing()
@@ -125,24 +130,42 @@ export function bscStore(db){
       const prev=existing()
       if(prev)return prev
       guard()
+      const units=unique?payable(price,18,n=>db.prepare('SELECT 1 FROM bsc_invoices WHERE recipient=? AND units=?').get(recipient,n)):price
       check(paymentTag||!db.prepare('SELECT 1 FROM bsc_invoices WHERE recipient=? AND units=? AND paidAt IS NULL AND revokedAt IS NULL AND (senderKey IS NULL OR ? IS NULL OR senderKey=?)').get(recipient,units,senderKey,senderKey),409,'An invoice for this amount is still open')
       const id='0x'+randomBytes(32).toString('hex')
-      db.prepare('INSERT INTO bsc_invoices(id,merchant,requestId,recipient,units,orderRef,created,startBlock,senderKey) VALUES(?,?,?,?,?,?,?,?,?)')
-        .run(id,merchant,rid,recipient,units,orderRef,Date.now(),floor,senderKey)
+      db.prepare('INSERT INTO bsc_invoices(id,merchant,requestId,recipient,units,orderRef,created,startBlock,senderKey,price) VALUES(?,?,?,?,?,?,?,?,?,?)')
+        .run(id,merchant,rid,recipient,units,orderRef,Date.now(),floor,senderKey,unique?price:null)
       const created=get(id)
       issued?.(created)
       return created
     })
   }
-  async function verify(invoice,hash){
+  // merchant means that the shop itself names the order, see kaspa.js. False is a customer, for whom
+  // a transfer without the extra digits is only put on the shop's list.
+  async function verify(invoice,hash,merchant){
     check(typeof hash==='string'&&hashPattern.test(hash),400,'Invalid BNB Smart Chain transaction hash')
-    const tx=hash.toLowerCase(),row=raw(invoice.id)
+    const tx=hash.toLowerCase()
+    let row=raw(invoice.id)
     check(row,404,'Invoice not found')
     function settled(current){
       check(current.tx===tx,409,'Invoice already paid')
       return view(current)
     }
     if(row.tx)return settled(row)
+    if(merchant!==undefined&&row.price){
+      // One node says how much it was. Both must then confirm exactly that amount.
+      const receipt=await rpc(nodes[0],'eth_getTransactionReceipt',tx)
+      const log=receipt?.logs?.find(l=>l.address?.toLowerCase()===BSC_USDT.toLowerCase()&&l.topics?.[2]===topic(row.recipient))
+      const amount=hashPattern.test(log?.data)?String(BigInt(log.data)):row.units
+      if(near(row.units,amount,18)){
+        if(!merchant){
+          if(receipt.status==='0x1'&&number(receipt.blockNumber)>row.startBlock)missed('USDT',row.recipient,tx,amount)
+          check(false,409,'USDT transfer does not match invoice')
+        }
+        check(!db.prepare('SELECT 1 FROM bsc_invoices WHERE recipient=? AND units=? AND id<>? AND price<>units').get(row.recipient,amount,row.id),409,'Transfer matches another order')
+        row={...row,units:amount}
+      }
+    }
     const a=await confirmed(row,tx)
     check(!row.senderKey||row.senderKey.startsWith("tag:")||fingerprint(a.from)===row.senderKey,409,'Wrong sending wallet')
     return atomic(db,()=>{
@@ -150,7 +173,7 @@ export function bscStore(db){
       if(current.tx)return settled(current)
       check(!db.prepare('SELECT 1 FROM bsc_invoices WHERE tx=?').get(tx),409,'Transfer already claimed')
       check(!outranked(current),409,'A newer payment link uses this amount')
-      db.prepare('UPDATE bsc_invoices SET tx=?,blockHash=?,paidAt=? WHERE id=?').run(tx,a.blockHash,Date.now(),row.id)
+      db.prepare('UPDATE bsc_invoices SET tx=?,blockHash=?,paidAt=?,units=? WHERE id=?').run(tx,a.blockHash,Date.now(),row.units,row.id)
       return get(row.id)
     })
   }
@@ -161,7 +184,8 @@ export function bscStore(db){
     const found=new Map(),open=[]
     for(const job of jobs){
       const row=raw(job.id),tag=row?.senderKey?.startsWith('tag:')?row.senderKey.slice(4):''
-      if(!row||row.tx||outranked(row)||(row.senderKey&&!tag))found.set(job.id,{row:view(row)})
+      if(row&&!row.tx&&shadowed(row))found.set(job.id,{})
+      else if(!row||row.tx||outranked(row)||(row.senderKey&&!tag))found.set(job.id,{row:view(row)})
       else open.push({row,tag,cursor:job.cursor||0})
     }
     if(!open.length)return {found}
@@ -177,8 +201,10 @@ export function bscStore(db){
       for(const {row,tag} of open){
         let paid=null,waiting=false
         for(const log of logs){
-          if(log.removed||log.topics?.[2]!==topic(row.recipient)||!hashPattern.test(log.data)||BigInt(log.data)!==BigInt(row.units)||
+          if(log.removed||log.topics?.[2]!==topic(row.recipient)||!hashPattern.test(log.data)||
             !hashPattern.test(log.transactionHash)||number(log.blockNumber)<=row.startBlock)continue
+          if(row.price&&near(row.units,BigInt(log.data),18))missed('USDT',row.recipient,log.transactionHash.toLowerCase(),BigInt(log.data))
+          if(BigInt(log.data)!==BigInt(row.units))continue
           const tx=log.transactionHash.toLowerCase()
           if(db.prepare('SELECT 1 FROM bsc_invoices WHERE tx=?').get(tx))continue
           // The order tag follows the transfer's own data. It tells orders of the same amount apart.

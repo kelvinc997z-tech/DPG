@@ -18,6 +18,7 @@ import {merchants} from '../merchants.js'
 import {bscStore,validBscAddress} from '../bsc.js'
 import {kaspaStore} from '../kaspa.js'
 import {merchantReport} from '../report.js'
+import {nearStore} from '../match.js'
 import files from './files.js'
 
 const shop='merchant.drackpay.online',pay='pay.drackpay.online'
@@ -104,11 +105,12 @@ export class Gateway extends DurableObject{
     const secret=db.prepare('SELECT secret FROM config WHERE id=1').get().secret
     this.accounts=merchants(db,[],check,secret)
     this.mail=emailAuth(db,secret,env)
-    this.bsc=bscStore(db)
+    this.near=nearStore(db)
+    this.bsc=bscStore(db,this.near.add)
     this.swap=swapPilot(db,env,check,json,this.limit.bind(this))
     this.qris=qrisSandbox(db,env,check,json,this.limit.bind(this))
     this.admin=administration(db,env,this.mail,check,json,this.qris)
-    this.kas=kaspaStore(db,[],this.accounts.owner)
+    this.kas=kaspaStore(db,[],this.accounts.owner,this.near.add)
     preparePayouts(db)
     this.monitor=paymentMonitor(db,this.kas,this.bsc)
     const lookup=(m,id)=>{
@@ -180,10 +182,10 @@ export class Gateway extends DurableObject{
       check(post&&req.headers.get('Origin')===origin,403,'Invalid origin')
       if(data.action==='checkout')this.limit('product-checkout:'+peer,12)
       return json(await this.biz.checkout(data,accounts,()=>this.limit('request-product:'+peer,6,600000),
-        async(m,{ref,units,token},recipient,guard,attach,tag)=>{
+        async(m,{ref,units,token},recipient,guard,attach)=>{
           const row=token==='KAS'
-            ?await kas.createOrder(m+':'+ref,units,ref,recipient,guard,attach,null,tag)
-            :await bsc.create(m,ref,units,ref,recipient,guard,attach,null,tag)
+            ?await kas.createOrder(m+':'+ref,units,ref,recipient,guard,attach,null,null,true)
+            :await bsc.create(m,ref,units,ref,recipient,guard,attach,null,null,true)
           this.monitor.track(row)
           this.biz.emit(m,row)
           return row
@@ -311,7 +313,17 @@ export class Gateway extends DurableObject{
         nextNumber:emailAccount?nextNumber(db,id):null,
         bsc:emailAccount,bscAddress:emailAccount?wallets.findLast(a=>a.startsWith('0x'))||null:null,
         nextAddress:emailAccount?(pool.at(-1)||null):pool.find(a=>!db.prepare('SELECT 1 FROM kas_invoices WHERE recipient=?').get(a))||null})
-      if(!post&&/^\/api\/report(?:\/|$)/.test(path))return json(merchantReport({db,kas,kaspa:pool,merchant:true,bscRows})(path+search))
+      if(!post&&/^\/api\/report(?:\/|$)/.test(path)){
+        const report=merchantReport({db,kas,kaspa:pool,merchant:true,bscRows})(path+search)
+        return json(path==='/api/report'&&emailAccount?{...report,near:this.near.list(wallets)}:report)
+      }
+      if(path==='/api/near'){
+        check(post,405,'Method not allowed')
+        check(!req.headers.has('Authorization')&&emailAccount,403,'Access denied')
+        check(typeof data.recipient==='string'&&typeof data.tx==='string',400,'Invalid request')
+        this.near.ignore(wallets,data.recipient,data.tx)
+        return json({})
+      }
       if(path==='/api/invoices'){
         if(!post){
           const rows=pool.length?kas.list(100,pool):[]
@@ -326,7 +338,7 @@ export class Gateway extends DurableObject{
         const dashboard=!req.headers.has('Authorization')
         check(product===undefined||(emailAccount&&dashboard&&source===undefined),403,'Access denied')
         const expected=req.headers.get('X-Expected-Recipient')
-        return json(await this.issue(id,emailAccount,rid,{token,units,orderRef},expected,{source,product,dashboard}))
+        return json(await this.issue(id,emailAccount,rid,{token,units,orderRef},expected,{source,product}))
       }
       const [,target,step]=path.match(decision)||[]
       if(step){
@@ -367,19 +379,21 @@ export class Gateway extends DurableObject{
       this.monitor.track(row)
       this.monitor.touch(row.id)
     }
-    const automatic=!!this.monitor?.active(row.id)
+    const automatic=!!this.monitor?.active(row.id)&&(!!row.tx||!!row.paidAt||this.watchable(row))
     if(post){
       this.limit(row.id,6)
       if(row.shared||row.chain==='0x38')check(data.orderRef===row.orderRef,409,'Order reference mismatch')
     }
+    // Only the shop's own session may say that a transfer without the extra digits was for an order.
+    const named=!customer&&!req.headers.has('Authorization')
     if(row.chain==='0x38'){
       check(row.merchant===owner,404,'Invoice not found')
-      const result=post?await bsc.verify(row,data.hash):row
+      const result=post?await bsc.verify(row,data.hash,named):row
       if(post)this.biz.emit(owner,result)
       return json({...(customer?closed(publicBsc(result)):publicBsc(result)),automatic,...this.goods.about(row.id),shop:accounts.name(owner)})
     }
     kas.watch(row.id)
-    const result=post?await kas.verify(row,data.hash):kas.view(row)
+    const result=post?await kas.verify(row,data.hash,named):kas.view(row)
     if(post)this.biz.emit(owner,result)
     return json({...(customer?closed(result):result),automatic,...this.goods.about(row.id),shop:accounts.name(owner)})
   }
@@ -388,25 +402,13 @@ export class Gateway extends DurableObject{
     if(r.chain==='0x38')return !r.senderBound&&!this.bsc.contested(r)
     return !!r.shared&&(!r.senderKey||r.senderKey.startsWith('tag:'))&&!this.kas.contested(r)
   }
-  async issue(id,emailAccount,rid,{token,units,orderRef},expected,{source,product,dashboard=false,beforeInsert}={}){
+  async issue(id,emailAccount,rid,{token,units,orderRef},expected,{source,product,beforeInsert}={}){
     const {accounts,kas,bsc,db}=this
     const pool=accounts.addresses(id).filter(a=>a.startsWith('kaspa:'))
     const issued=r=>{
       if(product!==undefined)this.goods.attach(id,product,r.id)
       this.biz.issued(id,r,source)
       if(this.watchable(r))this.monitor?.track(r)
-    }
-    // Digital delivery always uses a payment tag tied to this invoice.
-    const dashboardInvoice=async(create,lookup)=>{
-      if(!dashboard)return create(null)
-      const previous=()=>lookup()?.senderKey?.match(/^tag:(44504701[a-f0-9]{32})$/)?.[1]
-      if(product!==undefined)return create(previous()||'44504701'+randomBytes(16).toString('hex'))
-      try{return await create(previous()||null)}
-      catch(error){
-        const prior=previous()
-        if(error.status!==409||(!prior&&error.message!=='An invoice for this amount is still open'))throw error
-        return create(prior||'44504701'+randomBytes(16).toString('hex'))
-      }
     }
     if(emailAccount)check(orderRef,400,'Order reference required')
     // Check after RPC awaits, inside the synchronous insert transaction.
@@ -425,9 +427,7 @@ export class Gateway extends DurableObject{
       check(/^[1-9][0-9]{0,23}$/.test(units),400,'Invalid USDT units')
       check(validBscAddress(expected)&&accounts.owner(expected.toLowerCase())===id,409,'Receiving address changed')
       check(!kas.byRequest(id+':'+rid),409,'Idempotency conflict')
-      const r=publicBsc(await dashboardInvoice(
-        tag=>bsc.create(id,rid,units,orderRef,expected,guard,issued,null,tag),
-        ()=>db.prepare('SELECT senderKey FROM bsc_invoices WHERE merchant=? AND requestId=?').get(id,rid)))
+      const r=publicBsc(await bsc.create(id,rid,units,orderRef,expected,guard,issued,null,null,true))
       this.goods.verifyProduct(r.id,product)
       this.biz.emit(id,r)
       return {...r,...this.goods.about(r.id)}
@@ -436,9 +436,7 @@ export class Gateway extends DurableObject{
     check(pool.length,409,'No unused Kaspa addresses')
     check(!db.prepare('SELECT 1 FROM bsc_invoices WHERE merchant=? AND requestId=?').get(id,rid),409,'Idempotency conflict')
     if(emailAccount)check(expected===pool.at(-1),409,'Receiving address changed')
-    const row=emailAccount?await dashboardInvoice(
-      tag=>kas.createOrder(id+':'+rid,units,orderRef,expected,guard,issued,null,tag),
-      ()=>kas.byRequest(id+':'+rid)):await kas.create(id+':'+rid,units,orderRef,pool,expected,()=>check(!this.admin.frozen(id),423,'Merchant frozen'))
+    const row=emailAccount?await kas.createOrder(id+':'+rid,units,orderRef,expected,guard,issued,null,null,true):await kas.create(id+':'+rid,units,orderRef,pool,expected,()=>check(!this.admin.frozen(id),423,'Merchant frozen'))
     this.goods.verifyProduct(row.id,product)
     this.biz.emit(id,row)
     return {...row,...this.goods.about(row.id)}

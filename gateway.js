@@ -49,9 +49,10 @@ async function call(path='',body,rid){
  const res=await fetch(api+path,{headers,method:body?'POST':'GET',body:JSON.stringify(body)})
  if(res.status===401&&!checkout)location.replace('/login')
  const data=await res.json()
- if(!res.ok)throw Object.assign(Error(!en&&data.error==='Transfer does not match order or is not yet accepted'?'Transaksi belum diterima atau tidak sesuai dengan pesanan.':data.error),{status:res.status})
+ if(!res.ok)throw Object.assign(Error(mismatch.includes(data.error)?t('Transaksi belum diterima jaringan atau nominalnya berbeda dari pesanan ini. Jika sudah mengirim, jangan kirim ulang. Berikan TX ID ini ke toko.','The transaction is not accepted yet, or its amount differs from this order. If you already sent it, do not send again. Give this transaction ID to the store.'):data.error),{status:res.status})
  return data
 }
+const mismatch=['Transfer does not match order or is not yet accepted','USDT transfer does not match invoice','USDT order mismatch']
 function amount(r,value=r.units){
  const digits=r.chain==='0x38'?18:decimals(r.token)
  const units=String(value).padStart(digits+1,'0')
@@ -387,7 +388,7 @@ function show(r){
  }
  $('progress').textContent=''
  $('instructions').textContent=''
- $('copyAmount').hidden=!!r.paymentTag||!bsc||paid
+ $('copyAmount').hidden=!!r.paymentTag||!(bsc||kas)||r.status!=='pending'
  $('copyAmount').textContent=t('Salin nominal','Copy amount')
  $('copyAmount').onclick=action(async()=>{
    await navigator.clipboard.writeText(amount(r).split(' ')[0])
@@ -406,9 +407,14 @@ function show(r){
  }else if(kas&&r.status==='pending'){
    $('instructions').textContent=t('Gunakan dompet Kaspa Mainnet. Kirim tepat '+amount(r)+' satu kali ke alamat di atas. Bayar biaya jaringan terpisah. Pembayaran terdeteksi otomatis. Jika belum muncul setelah beberapa menit, tempel ID transaksi 64 digit heksadesimal tanpa 0x.','Use a Kaspa Mainnet wallet. Send exactly '+amount(r)+' once to the address above. Pay network fees separately. The payment is detected automatically. If it does not show after a few minutes, paste the 64-digit hexadecimal transaction ID without 0x.')
  }
+ // The last digits belong to this order alone, so its payment is recognised by the amount.
+ const own=r.status==='pending'&&!r.paymentTag&&r.price&&r.price!==r.units
+ $('exact').hidden=!own
+ if(own)$('exact').textContent=t('Kirim persis '+amount(r)+'. Harganya '+amount(r,r.price)+', ditambah '+amount(r,String(BigInt(r.units)-BigInt(r.price)))+' sebagai penanda pesanan Anda. Jangan dibulatkan.',
+   'Send exactly '+amount(r)+'. The price is '+amount(r,r.price)+', plus '+amount(r,String(BigInt(r.units)-BigInt(r.price)))+' that marks your order. Do not round it.')
  linkTo(r)
  walletButton(r)
- if(kas&&r.automatic&&r.status==='pending')$('instructions').textContent=t('Kirim tepat '+amount(r)+' dalam satu transfer. Pembayaran tercatat sendiri, halaman ini boleh ditutup.','Send exactly '+amount(r)+' in one transfer. The payment is recorded by itself. You can close this page.')
+ if(kas&&r.automatic&&r.status==='pending')$('instructions').textContent=t((own?'Kirim':'Kirim tepat '+amount(r))+' dalam satu transfer. Pembayaran tercatat sendiri, halaman ini boleh ditutup.',(own?'Send it':'Send exactly '+amount(r))+' in one transfer. The payment is recorded by itself. You can close this page.')
  if(r.paymentTag&&r.status==='pending')$('instructions').textContent=t('Pindai QR dengan DRACK Wallet versi terbaru. Nomor pesanan disertakan otomatis.','Scan with the latest DRACK Wallet. The order reference is included automatically.')
  if(paid){
    const source=sessionStorage.getItem('source:'+r.id)
@@ -480,7 +486,7 @@ function show(r){
  if(bsc){
    if(!r.paymentTag)$('instructions').textContent=input.value?t('Sudah mengirim USDT? Jangan kirim ulang. Verifikasi hash transaksi di bawah.','If you sent USDT, do not send it again. Verify the hash below.'):
      t('Kirim tepat '+amount(r)+' dari dompet pribadi dalam satu transfer. Siapkan BNB untuk biaya jaringan. Tempel hash transaksi setelah mengirim.','Send exactly '+amount(r)+' in one transfer from a personal wallet. Keep BNB for gas. Paste the hash after sending.')
-   if(r.automatic&&!r.paymentTag)$('instructions').textContent=t('Kirim tepat '+amount(r)+' lewat BNB Smart Chain (BEP-20) dalam satu transfer. Pembayaran tercatat sendiri, halaman ini boleh ditutup.','Send exactly '+amount(r)+' on BNB Smart Chain (BEP-20) in one transfer. The payment is recorded by itself. You can close this page.')
+   if(r.automatic&&!r.paymentTag)$('instructions').textContent=t((own?'Kirim':'Kirim tepat '+amount(r))+' lewat BNB Smart Chain (BEP-20) dalam satu transfer. Pembayaran tercatat sendiri, halaman ini boleh ditutup.',(own?'Send it':'Send exactly '+amount(r))+' on BNB Smart Chain (BEP-20) in one transfer. The payment is recorded by itself. You can close this page.')
    if(input.value)$('copyRecipient').hidden=$('copyAmount').hidden=true
    input.oninput=()=>{$('progress').textContent='';clearTimeout(timer);poll(r)}
    $('verify').onsubmit=action(()=>verifyBsc(r,input.value.toLowerCase()))
