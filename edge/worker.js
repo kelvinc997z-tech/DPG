@@ -312,9 +312,22 @@ export class Gateway extends DurableObject{
         check(step==='revoke'||!req.headers.has('Authorization'),403,'Access denied')
         const saved=kas.get(target)||bsc.get(target)
         check(saved&&accounts.owner(saved.recipient)===id,404,'Invoice not found')
-        const result=publicBsc((saved.chain==='0x38'?bsc:kas)[step](target))
+        // Accounts with single-use addresses give each address to one invoice only.
+        check(emailAccount||saved.shared||saved.chain==='0x38',409,'Payment link cannot be revoked')
+        let result
+        try{result=publicBsc(await (saved.chain==='0x38'?bsc:kas)[step](target))}
+        catch(error){
+          // The check before revoking an older KAS invoice can be the one that finds its payment.
+          const now=kas.view(kas.get(target))
+          if(now?.paidAt&&now.status==='paid')this.biz.emit(id,now)
+          throw error
+        }
         // A transfer may be on its way, so automatic checks go on as if the page had just been opened.
-        if(step==='revoke')this.monitor.touch(target)
+        if(step==='revoke'){
+          const row=kas.get(target)
+          if(row&&!row.paidAt&&!row.tx&&this.watchable(row))this.monitor.track(row)
+          this.monitor.touch(target)
+        }
         this.biz.emit(id,result)
         return json({...result,...this.goods.about(target)})
       }
@@ -379,7 +392,7 @@ export class Gateway extends DurableObject{
       check(!this.admin.frozen(id),423,'Merchant frozen')
       beforeInsert?.()
       const duplicate=db.prepare(`SELECT 1 FROM bsc_invoices WHERE merchant=? AND (requestId=? OR orderRef=? AND (revokedAt IS NULL OR tx IS NOT NULL))
-        UNION ALL SELECT 1 FROM kas_orders WHERE requestId=? OR (recipient IN (SELECT recipient FROM wallets WHERE owner=?) AND orderRef=? AND (revokedAt IS NULL OR tx IS NOT NULL))
+        UNION ALL SELECT 1 FROM kas_orders WHERE requestId=? OR (recipient IN (SELECT recipient FROM wallets WHERE owner=?) AND orderRef=? AND (revokedAt IS NULL OR tx IS NOT NULL OR EXISTS(SELECT 1 FROM kas_payments WHERE invoice=kas_orders.id)))
         UNION ALL SELECT 1 FROM kas_invoices WHERE recipient IN (SELECT recipient FROM wallets WHERE owner=?) AND orderRef=? LIMIT 1`)
         .get(id,rid,orderRef,id+':'+rid,id,orderRef,id,orderRef)
       check(!duplicate,409,'Order reference already used')

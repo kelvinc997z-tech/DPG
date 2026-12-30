@@ -80,6 +80,8 @@ const network=chain=>({'kaspa-mainnet':'Kaspa Mainnet','0x38':'BNB Smart Chain',
 const over=row=>/^[1-9]/.test(row.excess||'')
 // Money that arrived for a link the merchant had already revoked.
 const late=row=>row.status==='revoked'&&!!row.tx
+// An older KAS invoice takes several transfers, so it can be revoked with a part of its amount received.
+const partial=row=>late(row)&&BigInt(row.received??row.units)<BigInt(row.units)
 const tag=real=>el('span',{class:real?'tag real':'tag'},real?t('Dana nyata','Real funds'):t('Token uji','Test token'))
 const statusName=status=>({revoked:t('Dicabut','Revoked'),paid:t('Lunas','Paid'),confirming:t('Menunggu konfirmasi','Confirming'),underpaid:t('Kurang bayar','Underpaid'),pending:t('Belum dibayar','Awaiting payment')})[status]||status
 const state=row=>el('span',{class:'states'},
@@ -147,7 +149,7 @@ const translations={
   'A newer payment link uses this amount':'Ada tautan lain yang masih terbuka dengan nominal sama di alamat ini. Periksa TX ID di tautan itu, atau cabut dahulu.',
   'Order reference already used':'Nomor pesanan sudah digunakan.',
   'Order reference required':'Masukkan nomor pesanan.',
-  'Legacy invoice still open':'Tagihan lama di alamat ini belum lunas. Selesaikan dahulu atau gunakan alamat lain.',
+  'Legacy invoice still open':'Tagihan lama di alamat ini belum lunas. Cabut tautannya dahulu atau gunakan alamat lain.',
   'Transfer does not match order or is not yet accepted':'Transaksi belum diterima atau tidak sesuai dengan pesanan.',
   'Invalid BSC address':'Periksa alamat BNB Smart Chain.',
   'Invalid Kaspa mainnet address':'Periksa alamat Kaspa Mainnet.',
@@ -220,7 +222,7 @@ function invoiceTable(rows,note){
       cell('c-state','',state(row)),
       cell('c-amount num','',money(row.units,row.token),note&&el('span',{class:'sub'},note(row)))))))
 }
-const difference=row=>late(row)?t('masuk setelah dicabut','arrived after revoking'):over(row)?t('lebih ','over by ')+amount(row.excess,row.token):t('kurang ','short by ')+amount(row.missing,row.token)
+const difference=row=>partial(row)?t('diterima ','received ')+amount(row.received,row.token):late(row)?t('masuk setelah dicabut','arrived after revoking'):over(row)?t('lebih ','over by ')+amount(row.excess,row.token):t('kurang ','short by ')+amount(row.missing,row.token)
 
 function assetBodies(assets){
   const bodies=[]
@@ -825,8 +827,8 @@ function invoiceParts(row){
     if(receipt)buttons.push(action(t('Bukti pembayaran','Payment receipt'),()=>previewReceipt(row,receipt)))
     if(methods.emailAccount)buttons.push(action(t('Ajukan pengembalian','Request refund'),()=>refundRequest(row)))
   }
-  // One order, one transfer: a link can be revoked until its payment shows up.
-  if(row.status==='pending'&&methods.emailAccount&&(bsc||kas&&row.shared))buttons.push(action(t('Cabut tautan','Revoke link'),()=>revokeLink(row)))
+  if(revocable(row))buttons.push(action(t('Cabut tautan','Revoke link'),()=>revokeLink(row)))
+  if(partial(row)&&methods.emailAccount)buttons.push(action(t('Ajukan pengembalian','Request refund'),()=>refundRequest(row)))
   if(late(row)&&row.paidAt&&methods.emailAccount)buttons.unshift(el('button',{type:'button',class:'primary',onclick:run(async()=>{
     await call('/api/invoices/'+row.id+'/accept',{body:{}})
     await readInvoice(row.id)
@@ -842,7 +844,9 @@ function invoiceParts(row){
   }},t('Bagikan tautan','Share link')))
   if(over(row))parts.push(el('div',{class:'notice'},el('p',{},t('Diterima ','Received ')+amount(row.received,row.token)+', '+difference(row)+'. '+t('Hubungi pelanggan untuk mengembalikan kelebihan pembayaran.','Arrange a refund with your customer.'))))
   else if(row.status==='underpaid')parts.push(el('div',{class:'notice'},el('p',{},t('Diterima ','Received ')+amount(row.received,row.token)+', '+difference(row)+'. '+t('Pelanggan bisa mengirim kekurangannya ke alamat yang sama.','The customer can send the remainder to the same address.'))))
-  if(row.status==='revoked')parts.push(el('div',{class:'notice'},el('p',{},late(row)
+  if(row.status==='revoked')parts.push(el('div',{class:'notice'},el('p',{},partial(row)
+    ?t('Sebagian dana sudah diterima sebelum tautan ini dicabut: ','Part of the amount had arrived before this link was revoked: ')+amount(row.received,row.token)+t('. Kembalikan ke pelanggan atau sepakati langsung dengannya.','. Return it to the customer or settle it with them directly.')
+    :late(row)
     ?t('Dana masuk ke dompet toko setelah tautan ini dicabut. Terima sebagai pembayaran pesanan ini, atau kembalikan ke pelanggan.','Money reached the store wallet after this link was revoked. Accept it as payment for this order, or return it to the customer.')
     :t('Tautan ini sudah dicabut. Checkout tidak lagi menampilkan alamat dan nominal.','This link is revoked. The checkout no longer shows an address or amount.'))))
   const qr=typeof invoiceQR==='function' && invoiceQR(row,methods.checkout,en)
@@ -892,10 +896,15 @@ function invoiceParts(row){
   }
   return parts
 }
+// One order, one transfer: a link can be revoked until its payment shows up. An older KAS invoice
+// takes several transfers and can still be revoked while a part is missing.
+const revocable=row=>methods.emailAccount&&['pending','underpaid'].includes(row.status)&&(row.chain==='0x38'||row.token==='KAS')
 function revokeLink(row){
   popup(t('Cabut tautan ','Revoke link ')+(row.orderRef||short(row.id))+'?',
-    note(t('Pelanggan yang membuka tautan ini tidak lagi melihat alamat dan nominal. Tautan yang dicabut tidak bisa diaktifkan lagi. Nomor pesanannya bisa dipakai untuk tautan baru.','Customers who open this link no longer see an address or amount. A revoked link cannot be switched on again. Its order number can be used for a new link.')),
+    note(t('Pelanggan yang membuka tautan ini tidak lagi melihat alamat dan nominal. Tautan yang dicabut tidak bisa diaktifkan lagi.','Customers who open this link no longer see an address or amount. A revoked link cannot be switched on again.')+
+      (row.status==='pending'?t(' Nomor pesanannya bisa dipakai untuk tautan baru.',' Its order number can be used for a new link.'):'')),
     note(t('Transfer yang sudah dikirim tidak bisa dihentikan dan tetap masuk ke dompet toko. Pelanggan bisa mengirim TX ID di tautan lama, lalu Anda yang memutuskan.','A transfer that was already sent cannot be stopped and still reaches the store wallet. The customer can submit its transaction ID on the old link, and you decide what happens.')),
+    row.status==='underpaid'&&note(t('Dana yang sudah diterima tetap tercatat di tagihan ini: ','What was already received stays recorded on this invoice: ')+amount(row.received,row.token)+'.'),
     editor([],t('Cabut tautan','Revoke link'),async()=>{
       await call('/api/invoices/'+row.id+'/revoke',{body:{}})
       $('toolbox').close()
