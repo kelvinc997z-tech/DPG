@@ -3,7 +3,7 @@
 // together. Cloudflare uses BSC for USDT. Local test tokens stay separate.
 
 const DAY=86400000
-const states=['pending','underpaid','confirming','paid','overpaid']
+const states=['pending','underpaid','confirming','paid','overpaid','revoked']
 const PERIODS=[7,30,90]
 
 function reject(message){
@@ -15,7 +15,7 @@ const sum=values=>values.reduce((total,value)=>total+BigInt(value),0n)
 // A partial payment counts here even though its invoice is not paid yet.
 export function receipts(row){
   if(row.payments)return row.payments.filter(p=>p.status==='confirmed').map(p=>({at:p.seen,units:p.amount,tx:p.tx}))
-  return row.status==='paid'?[{at:row.paidAt,units:row.units,tx:row.tx}]:[]
+  return row.status==='paid'||row.status==='revoked'&&row.paidAt?[{at:row.paidAt,units:row.units,tx:row.tx}]:[]
 }
 const missing=row=>row.missing??(row.status==='pending'?row.units:'0')
 const excess=row=>row.excess??'0'
@@ -58,7 +58,7 @@ export function summarize(rows,assets,{days,zone,now=Date.now()}){
         open:{count:open.length,units:String(sum(open.map(missing)))},
         confirming:{count:waiting.length,units:String(sum(waiting.map(unconfirmed)))}}
     }),
-    review:rows.filter(r=>r.status==='underpaid'||excess(r)!=='0')
+    review:rows.filter(r=>r.status==='underpaid'||excess(r)!=='0'||r.status==='revoked'&&receipts(r).length)
   }
 }
 

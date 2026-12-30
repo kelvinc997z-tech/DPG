@@ -78,10 +78,13 @@ const day=(text,options={day:'numeric',month:'short'})=>new Date(text+'T00:00:00
 const short=id=>id.slice(0,10)+'…'+id.slice(-4)
 const network=chain=>({'kaspa-mainnet':'Kaspa Mainnet','0x38':'BNB Smart Chain','0x7a69':t('Anvil lokal','Local Anvil'),'0xaa36a7':'Ethereum Sepolia'})[chain]||t('Jaringan tidak dikenal','Unknown network')
 const over=row=>/^[1-9]/.test(row.excess||'')
+// Money that arrived for a link the merchant had already revoked.
+const late=row=>row.status==='revoked'&&!!row.tx
 const tag=real=>el('span',{class:real?'tag real':'tag'},real?t('Dana nyata','Real funds'):t('Token uji','Test token'))
-const statusName=status=>({paid:t('Lunas','Paid'),confirming:t('Menunggu konfirmasi','Confirming'),underpaid:t('Kurang bayar','Underpaid'),pending:t('Belum dibayar','Awaiting payment')})[status]||status
+const statusName=status=>({revoked:t('Dicabut','Revoked'),paid:t('Lunas','Paid'),confirming:t('Menunggu konfirmasi','Confirming'),underpaid:t('Kurang bayar','Underpaid'),pending:t('Belum dibayar','Awaiting payment')})[status]||status
 const state=row=>el('span',{class:'states'},
-  el('span',{class:'state '+(['paid','confirming','underpaid','pending'].includes(row.status)?row.status:'')},statusName(row.status)),
+  el('span',{class:'state '+(['paid','confirming','underpaid','pending','revoked'].includes(row.status)?row.status:'')},statusName(row.status)),
+  late(row)&&el('span',{class:'state over'},t('Dana masuk','Money arrived')),
   over(row)&&el('span',{class:'state over'},t('Lebih bayar','Overpaid')))
 
 // ---- requests
@@ -136,6 +139,9 @@ const translations={
   'Expected a successful direct USDT transfer':'Gunakan hash transfer USDT langsung yang berhasil.',
   'USDT transfer does not match invoice':'Transfer USDT tidak cocok dengan tagihan ini.',
   'An invoice for this amount is still open':'Masih ada tagihan dengan nominal yang sama di alamat ini. Tunggu hingga lunas atau gunakan alamat toko lain.',
+  'Payment link cannot be revoked':'Tautan ini tidak bisa dicabut lagi karena pembayarannya sudah masuk. Muat ulang untuk melihat statusnya.',
+  'No confirmed payment to accept':'Belum ada dana terkonfirmasi untuk tagihan ini.',
+  'A newer payment link uses this amount':'Ada tautan lain yang masih terbuka dengan nominal sama di alamat ini. Periksa TX ID di tautan itu, atau cabut dahulu.',
   'Order reference already used':'Nomor pesanan sudah digunakan.',
   'Order reference required':'Masukkan nomor pesanan.',
   'Legacy invoice still open':'Tagihan lama di alamat ini belum lunas. Selesaikan dahulu atau gunakan alamat lain.',
@@ -196,7 +202,7 @@ function empty(title){
   return el('div',{class:'empty'},title)
 }
 // What the table shows of an invoice, so background checks alone do not redraw it.
-const listed=row=>[row.id,row.orderRef,row.status,row.missing,row.excess]
+const listed=row=>[row.id,row.orderRef,row.status,row.missing,row.excess,row.tx]
 function invoiceTable(rows,note){
   const cell=(name,label,...content)=>el('td',{class:name,...(label&&{'data-label':label})},...content)
   return el('table',{class:'list'},
@@ -211,7 +217,7 @@ function invoiceTable(rows,note){
       cell('c-state','',state(row)),
       cell('c-amount num','',money(row.units,row.token),note&&el('span',{class:'sub'},note(row)))))))
 }
-const difference=row=>over(row)?t('lebih ','over by ')+amount(row.excess,row.token):t('kurang ','short by ')+amount(row.missing,row.token)
+const difference=row=>late(row)?t('masuk setelah dicabut','arrived after revoking'):over(row)?t('lebih ','over by ')+amount(row.excess,row.token):t('kurang ','short by ')+amount(row.missing,row.token)
 
 function assetBodies(assets){
   const bodies=[]
@@ -338,7 +344,7 @@ function renderOverview(data){
   $('review').hidden=!data.review.count
   draw($('reviewList'),data.review.items.map(listed),()=>invoiceTable(data.review.items,difference))
   $('reviewMore').hidden=data.review.count<=data.review.items.length
-  $('reviewMore').textContent=t('Menampilkan '+data.review.items.length+' dari '+data.review.count+'. Untuk melihat sisanya, buka Tagihan dan pilih status Kurang bayar atau Lebih bayar.','Showing '+data.review.items.length+' of '+data.review.count+'. To see the rest, open Invoices and filter by Underpaid or Overpaid.')
+  $('reviewMore').textContent=t('Menampilkan '+data.review.items.length+' dari '+data.review.count+'. Untuk melihat sisanya, buka Tagihan dan pilih status Kurang bayar, Lebih bayar, atau Dicabut.','Showing '+data.review.items.length+' of '+data.review.count+'. To see the rest, open Invoices and filter by Underpaid, Overpaid or Revoked.')
   draw($('latest'),data.latest.map(listed),()=>data.latest.length?invoiceTable(data.latest)
     :empty(t('Belum ada tagihan','No invoices yet')))
   const kas=data.kaspa
@@ -396,7 +402,7 @@ function renderInvoices(total){
     return
   }
   $('count').textContent=total?t(`Menampilkan ${count(shown.length)} dari ${count(total)} tagihan`,`Showing ${count(shown.length)} of ${count(total)} invoices`):''
-  draw($('results'),[filtered,shown.map(listed)],()=>shown.length?invoiceTable(shown,row=>over(row)||row.status==='underpaid'?difference(row):null)
+  draw($('results'),[filtered,shown.map(listed)],()=>shown.length?invoiceTable(shown,row=>late(row)||over(row)||row.status==='underpaid'?difference(row):null)
     :filtered?empty(t('Tidak ada tagihan yang cocok','No matching invoices'))
     :empty(t('Belum ada tagihan','No invoices yet')))
 }
@@ -574,7 +580,7 @@ $('export').onclick=run(async()=>{
     rows.push(...list.items)
     before=list.next
   }while(before)
-  const received=row=>row.received??(row.status==='paid'?row.units:'0')
+  const received=row=>row.received??(row.status==='paid'||late(row)?row.units:'0')
   const lines=kind==='payments'?
     [['received_utc','transaction_id','invoice_id','order_ref','asset','network','funds','amount','recipient'],
       ...rows.map(row=>[new Date(row.created).toISOString(),row.tx,row.id,row.orderRef,row.token,row.chain,
@@ -815,6 +821,13 @@ function invoiceParts(row){
     if(receipt)buttons.push(action(t('Bukti pembayaran','Payment receipt'),()=>previewReceipt(row,receipt)))
     if(methods.emailAccount)buttons.push(action(t('Ajukan pengembalian','Request refund'),()=>refundRequest(row)))
   }
+  // One order, one transfer: a link can be revoked until its payment shows up.
+  if(row.status==='pending'&&methods.emailAccount&&(bsc||kas&&row.shared))buttons.push(action(t('Cabut tautan','Revoke link'),()=>revokeLink(row)))
+  if(late(row)&&row.paidAt&&methods.emailAccount)buttons.unshift(el('button',{type:'button',class:'primary',onclick:run(async()=>{
+    await call('/api/invoices/'+row.id+'/accept',{body:{}})
+    await readInvoice(row.id)
+    load()
+  },detailError)},t('Terima sebagai lunas','Accept as paid')),action(t('Ajukan pengembalian','Request refund'),()=>refundRequest(row)))
   if(row.product)parts.push(el('p',{class:'order'},t('Produk digital ','Digital product '),el('strong',{},row.product)))
   if(row.orderRef)parts.push(el('p',{class:'order'},t('Pesanan ','Order '),el('strong',{},row.orderRef)))
   if(waiting&&methods.checkout&&navigator.share&&(kas||bsc))buttons.push(el('button',{type:'button',onclick:async()=>{
@@ -825,6 +838,9 @@ function invoiceParts(row){
   }},t('Bagikan tautan','Share link')))
   if(over(row))parts.push(el('div',{class:'notice'},el('p',{},t('Diterima ','Received ')+amount(row.received,row.token)+', '+difference(row)+'. '+t('Hubungi pelanggan untuk mengembalikan kelebihan pembayaran.','Arrange a refund with your customer.'))))
   else if(row.status==='underpaid')parts.push(el('div',{class:'notice'},el('p',{},t('Diterima ','Received ')+amount(row.received,row.token)+', '+difference(row)+'. '+t('Pelanggan bisa mengirim kekurangannya ke alamat yang sama.','The customer can send the remainder to the same address.'))))
+  if(row.status==='revoked')parts.push(el('div',{class:'notice'},el('p',{},late(row)
+    ?t('Dana masuk ke dompet toko setelah tautan ini dicabut. Terima sebagai pembayaran pesanan ini, atau kembalikan ke pelanggan.','Money reached the store wallet after this link was revoked. Accept it as payment for this order, or return it to the customer.')
+    :t('Tautan ini sudah dicabut. Checkout tidak lagi menampilkan alamat dan nominal.','This link is revoked. The checkout no longer shows an address or amount.'))))
   const qr=typeof invoiceQR==='function' && invoiceQR(row,methods.checkout,en)
   if(qr)parts.push(qr)
   if(buttons.length)parts.push(el('div',{class:'actions'},buttons))
@@ -834,7 +850,7 @@ function invoiceParts(row){
   if(row.status==='pending'&&sepolia)parts.push(el('p',{class:'help'},t('Daftarkan sekali dari dompet penerima sebelum membagikan tautan.','Register once from the receiving wallet before sharing the link.')))
   parts.push(status)
 
-  const payments=row.payments||(row.tx?[{tx:row.tx,amount:row.units,seen:row.paidAt,status:row.status==='paid'?'confirmed':'confirming'}]:[])
+  const payments=row.payments||(row.tx?[{tx:row.tx,amount:row.units,seen:row.paidAt,status:row.paidAt?'confirmed':'confirming'}]:[])
   parts.push(el('div',{class:'block'},el('h3',{},t('Pembayaran','Payments')),payments.length
     ?el('ul',{class:'payments'},payments.map(p=>el('li',{},el('span',{class:'amount'},amount(p.amount,row.token)),
       el('span',{},p.status==='confirmed'?t('Terkonfirmasi','Confirmed'):p.confirmations===undefined?t('Menunggu konfirmasi','Confirming')
@@ -845,14 +861,15 @@ function invoiceParts(row){
   parts.push(el('div',{class:'block'},el('h3',{},t('Rincian','Details')),el('dl',{},
     fact(t('Jaringan','Network'),network(row.chain)),
     fact(t('Dibuat','Created'),moment(row.created)),
-    fact(t('Lunas','Paid'),moment(row.paidAt)),
+    fact(t('Dicabut','Revoked'),moment(row.revokedAt)),
+    fact(late(row)?t('Dana diterima','Received'):t('Lunas','Paid'),moment(row.paidAt)),
     kas&&fact(t('Terakhir diperiksa','Last checked'),moment(row.checkedAt)||t('Belum pernah','Not yet')),
     fact(t('ID tagihan','Invoice ID'),row.id,{mono:true}),
     fact(kas||bsc?t('Alamat dompet toko','Store wallet address'):t('Alamat penerima','Receiving address'),row.recipient,{mono:true}),
     !kas&&!bsc&&fact(t('Kontrak pembayaran','Payment contract'),row.contract,{mono:true}),
     !kas&&fact(t('Kontrak token','Token contract'),bsc?row.contract:row.tokenAddress,{mono:true}),
     fact(t('Hash blok','Block hash'),row.blockHash,{mono:true}))))
-  if(row.status!=='paid'&&!(kas&&row.status==='confirming')){
+  if(row.status!=='paid'&&!late(row)&&!(kas&&row.status==='confirming')){
     const input=el('input',{required:true,autocomplete:'off',spellcheck:'false',maxlength:66,pattern:kas?'[a-fA-F0-9]{64}':'0x[a-fA-F0-9]{64}',
       placeholder:kas?t('64 karakter, tanpa 0x','64 characters, without 0x'):'0x…'})
     // Keep what is being typed when the panel refreshes itself.
@@ -864,11 +881,22 @@ function invoiceParts(row){
       await readInvoice(row.id)
       load()
     },detailError)},el('h3',{},t('Periksa transaksi','Check a transaction')),
-      el('p',{class:'lede'},row.shared?t('Masukkan TX ID untuk memverifikasi pesanan ini.','Enter the transaction ID to verify this order.'):kas?t('DRACK Pay memantau alamat ini secara otomatis. Masukkan ID transaksi hanya jika pembayaran belum muncul setelah beberapa menit.','DRACK Pay monitors this address automatically. Enter the transaction ID only if the payment has not appeared after a few minutes.')
+      el('p',{class:'lede'},row.status==='revoked'?t('Pelanggan terlanjur mengirim? Masukkan TX ID supaya dananya tercatat di sini.','Did the customer already send? Enter the transaction ID to record it here.'):row.shared?t('Masukkan TX ID untuk memverifikasi pesanan ini.','Enter the transaction ID to verify this order.'):kas?t('DRACK Pay memantau alamat ini secara otomatis. Masukkan ID transaksi hanya jika pembayaran belum muncul setelah beberapa menit.','DRACK Pay monitors this address automatically. Enter the transaction ID only if the payment has not appeared after a few minutes.')
         :t('Tempel hash transaksi jika pembayaran belum tercatat.','Paste the transaction hash if a payment is not recorded yet.')),
       el('div',{class:'inline'},el('label',{},t('ID transaksi','Transaction ID'),input),el('button',{},t('Periksa','Check')))))
   }
   return parts
+}
+function revokeLink(row){
+  popup(t('Cabut tautan ','Revoke link ')+(row.orderRef||short(row.id))+'?',
+    note(t('Pelanggan yang membuka tautan ini tidak lagi melihat alamat dan nominal. Tautan yang dicabut tidak bisa diaktifkan lagi. Nomor pesanannya bisa dipakai untuk tautan baru.','Customers who open this link no longer see an address or amount. A revoked link cannot be switched on again. Its order number can be used for a new link.')),
+    note(t('Transfer yang sudah dikirim tidak bisa dihentikan dan tetap masuk ke dompet toko. Pelanggan bisa mengirim TX ID di tautan lama, lalu Anda yang memutuskan.','A transfer that was already sent cannot be stopped and still reaches the store wallet. The customer can submit its transaction ID on the old link, and you decide what happens.')),
+    editor([],t('Cabut tautan','Revoke link'),async()=>{
+      await call('/api/invoices/'+row.id+'/revoke',{body:{}})
+      $('toolbox').close()
+      await readInvoice(row.id)
+      load()
+    }))
 }
 // Registering an invoice on Sepolia is signed in the merchant's own browser wallet.
 async function register(row,status){
@@ -979,7 +1007,7 @@ async function analytics(report){
   period.lastChild.value=days
   period.lastChild.onchange=e=>{$('period').value=e.target.value;load()}
   const groups=report.assets.map(a=>{
-    const cohort=n=>rows.filter(r=>r.token===a.token&&r.created>=now-(n+1)*span&&r.created<now-n*span)
+    const cohort=n=>rows.filter(r=>r.token===a.token&&r.status!=='revoked'&&r.created>=now-(n+1)*span&&r.created<now-n*span)
     const current=cohort(0),prev=cohort(1)
     const paid=list=>list.filter(r=>r.status==='paid')
     const rate=list=>list.length?(100*paid(list).length/list.length).toLocaleString(locale,{maximumFractionDigits:1})+'%':'—'
@@ -1244,13 +1272,13 @@ async function workspace(kind,report){
     const clients=await business('customers')
     if(!clients.length)return [box(t('Jadwal tagihan','Billing schedule'),el('a',{href:'#customers'},t('Tambahkan pelanggan terlebih dahulu','Add a customer first')))]
     return [!focus&&box(t('Jadwal baru','New schedule'),note(t('Tagihan terbit sendiri tiap periode, sekitar pukul 07.00 WIB, lalu tautannya dikirim ke email pelanggan. Pelanggan tetap menyetujui setiap pembayaran dari dompetnya.','Each period the invoice is issued on its own, around 00:00 UTC, and its link is emailed to the customer. Customers still approve every payment in their own wallet.')),
-      note(t('Tagihan berikutnya menunggu sampai tagihan sebelumnya lunas. Pastikan pelanggan sudah setuju menerima email ini.','The next invoice waits until the previous one is paid. Make sure the customer agreed to receive these emails.')),
+      note(t('Tagihan berikutnya menunggu sampai tagihan sebelumnya lunas atau dicabut. Pastikan pelanggan sudah setuju menerima email ini.','The next invoice waits until the previous one is paid or revoked. Make sure the customer agreed to receive these emails.')),
       editor([choices(t('Pelanggan','Customer'),'customer',clients.map(c=>[c.id,c.name+' · '+c.email])),...price,choices(t('Setiap','Every'),'days',[7,30,90,365].map(n=>[n,n+t(' hari',' days')])),field(t('Mulai','Start'),'next','date',{value:new Date().toLocaleDateString('sv-SE')}),choices(t('Pengiriman','Delivery'),'mode',[['manual',t('Saya terbitkan sendiri','I issue it myself')],['auto',t('Otomatis (email)','Automatic (email)')]])],save,d=>submit({...priceData(d),auto:d.mode==='auto',customer:d.customer,next:Date.parse(d.next),days:Number(d.days)}))),
       list(t('Jadwal tagihan','Billing schedule'),data.sort((a,b)=>a.next-b.next).map(s=>{
         const due=new Date(s.next).toISOString().slice(0,10)
         const who=clients.find(c=>c.id===s.customer)?.name||'—',plan=amount(s.units,s.token)+' · '+t('tiap ','every ')+s.days+t(' hari',' days')
         if(s.auto){
-          const issued=s.bill&&day(new Date(s.bill.period).toISOString().slice(0,10),{dateStyle:'medium'}),open=s.bill&&s.bill.status!=='paid'
+          const issued=s.bill&&day(new Date(s.bill.period).toISOString().slice(0,10),{dateStyle:'medium'}),open=s.bill&&!['paid','revoked'].includes(s.bill.status)
           const wait={unpaid:t('Tagihan berikutnya menunggu yang ini lunas.','The next invoice waits until this one is paid.'),
             amount:t('Menunggu: ada tagihan lain dengan nominal sama yang belum dibayar di alamat ini.','Waiting: another invoice for the same amount is still open on this address.'),
             address:t('Tidak bisa terbit: tambahkan alamat penerima '+s.token+' di Pengaturan.','Cannot issue: add a '+s.token+' receiving address in Settings.'),
@@ -1344,7 +1372,7 @@ async function workspace(kind,report){
         }))))))]
   }
   if(kind==='developers')return [
-    box(t('Kunci API','API keys'),editor([field(t('Nama kunci','Key name'),'name','text',{maxlength:64}),choices(t('Akses','Scope'),'scope',[['test',t('Uji API','Sandbox')],['read',t('Baca laporan','Read reports')],['write',t('Baca dan buat tagihan','Read and issue invoices')]])],t('Buat kunci','Create key'),submit),
+    box(t('Kunci API','API keys'),editor([field(t('Nama kunci','Key name'),'name','text',{maxlength:64}),choices(t('Akses','Scope'),'scope',[['test',t('Uji API','Sandbox')],['read',t('Baca laporan','Read reports')],['write',t('Baca, buat, dan cabut tagihan','Read, issue and revoke invoices')]])],t('Buat kunci','Create key'),submit),
       ...data.keys.map(r=>entry(r.name,r.scope+' · '+date(r.created),remove(r))),
       note(t('Gunakan Authorization: Bearer <key> dari server Anda. Kunci hanya tampil sekali. Mode uji menyimpan tagihan selama 24 jam tanpa alamat pembayaran.','Send Authorization: Bearer <key> from your server. Keys are shown once. Test orders have no payment address and expire in 24 hours.')),external('https://drackpay.online/sumber#api',t('Dokumentasi API','API documentation'))),
     box('Webhook',!data.url&&note(t('Tambahkan TXT pada _drackpay.<host webhook> dengan nilai berikut.','Add a TXT record at _drackpay.<webhook host> with this value.')),!data.url&&el('code',{},data.proof),data.url?entry(data.url,'HTTPS',action(t('Putuskan','Disconnect'),()=>{if(confirm(t('Hapus webhook dan riwayatnya?','Remove webhook and history?')))return submit({action:'disconnect'})})):

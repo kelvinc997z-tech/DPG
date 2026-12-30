@@ -42,7 +42,8 @@ export function billing(db,env,check,{secret,business,lookup,issue,shop,frozen=(
     // Holds the place while the network is asked, so a crash cannot repeat this step at once.
     set(id,now+hour,null,tries)
     let bill=latest(id),invoice=bill&&lookup(merchant,bill.invoice)
-    if(invoice&&invoice.status!=='paid'){
+    // A revoked invoice closes its period unpaid, and the next period is billed as usual.
+    if(invoice&&!['paid','revoked'].includes(invoice.status)){
       if(!bill.mailed)return deliver(id,plan,customer,bill,invoice,tries)
       // One open invoice per customer. The next one waits until this one is paid.
       return plan.next>now?set(id,plan.next):set(id,now+day,'unpaid')
@@ -156,7 +157,7 @@ export function billing(db,env,check,{secret,business,lookup,issue,shop,frozen=(
     if(d.action==='manual'){run('DELETE FROM schedules WHERE id=? AND merchant=?',d.id,merchant);return {}}
     if(d.action==='resend'){
       const schedule=get('SELECT * FROM schedules WHERE id=? AND merchant=? AND due IS NOT NULL',d.id,merchant),bill=schedule&&latest(d.id)
-      check(bill&&lookup(merchant,bill.invoice)?.status!=='paid',409,'No open invoice')
+      check(bill&&!['paid','revoked'].includes(lookup(merchant,bill.invoice)?.status),409,'No open invoice')
       check(!bill.mailed||bill.mails<3&&clock()-bill.mailed>=hour,429,'Mail already sent')
       run('UPDATE bills SET mailed=NULL WHERE invoice=?',bill.invoice)
       set(d.id,clock())

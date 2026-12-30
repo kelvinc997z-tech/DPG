@@ -57,6 +57,8 @@
       <dd data-en="Read details and payment status from pay.drackpay.online using the invoice link.">Baca rincian dan status pembayaran dari pay.drackpay.online menggunakan tautan tagihan.</dd>
       <dt><code>POST /api/invoices/{id}/verify</code></dt>
       <dd data-en="Submit the transaction ID and order reference to the checkout host. Read the invoice until it shows paid.">Kirim ID transaksi dan nomor pesanan ke host checkout, lalu periksa tagihan sampai statusnya lunas.</dd>
+      <dt><code>POST /api/invoices/{id}/revoke</code></dt>
+      <dd data-en="Revoke an unpaid payment link on the merchant host with an empty JSON object. Write keys may call it. The status becomes revoked, the webhook is told, and the checkout no longer returns an address or amount. A transfer that still arrives is not returned. The merchant accepts or refunds it in the dashboard.">Cabut tautan pembayaran yang belum dibayar pada host merchant dengan objek JSON kosong. Kunci tulis dapat memakainya. Status menjadi revoked, webhook diberi tahu, dan checkout tidak lagi memberikan alamat atau nominal. Transfer yang tetap masuk tidak dikembalikan otomatis. Merchant menerima atau mengembalikannya lewat dasbor.</dd>
       <dt><code>GET /api/report/payments</code></dt>
       <dd data-en="Read confirmed payments by merchant. Authentication is required.">Baca pembayaran terkonfirmasi per merchant. Autentikasi diperlukan.</dd>
     </dl>

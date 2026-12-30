@@ -1,6 +1,7 @@
 import {createHash,randomBytes} from 'node:crypto'
 import {getAddress} from 'ethers/address'
 import {atomic} from './atomic.js'
+import {revocation} from './revoke.js'
 
 // Binance-Peg BSC-USD, 18 decimals. Never accept token metadata from a client.
 export const BSC_USDT='0x55d398326f99059fF775485246999027B3197955'
@@ -92,8 +93,9 @@ export function bscStore(db){
   function view(row){
     if(!row)return
     const {requestId,startBlock,senderKey,...invoice}=row
-    return {...invoice,...(senderKey?.startsWith("tag:")?{paymentTag:senderKey.slice(4)}:senderKey?{senderBound:true}:{}),token:'USDT',chain,contract:BSC_USDT,required,status:row.tx?'paid':'pending'}
+    return {...invoice,...(senderKey?.startsWith("tag:")?{paymentTag:senderKey.slice(4)}:senderKey?{senderBound:true}:{}),token:'USDT',chain,contract:BSC_USDT,required,status:row.revokedAt?'revoked':row.tx?'paid':'pending'}
   }
+  const {revoke,accept,outranked}=revocation(db,'bsc_invoices',view)
   const get=id=>view(raw(id))
   const list=merchant=>db.prepare('SELECT * FROM bsc_invoices WHERE merchant=? ORDER BY created DESC,rowid DESC').all(merchant).map(view)
   async function create(merchant,rid,units,orderRef=null,recipient,guard=()=>{},issued,sender=null,paymentTag=null){
@@ -114,7 +116,7 @@ export function bscStore(db){
       const prev=existing()
       if(prev)return prev
       guard()
-      check(paymentTag||!db.prepare('SELECT 1 FROM bsc_invoices WHERE recipient=? AND units=? AND paidAt IS NULL AND (senderKey IS NULL OR ? IS NULL OR senderKey=?)').get(recipient,units,senderKey,senderKey),409,'An invoice for this amount is still open')
+      check(paymentTag||!db.prepare('SELECT 1 FROM bsc_invoices WHERE recipient=? AND units=? AND paidAt IS NULL AND revokedAt IS NULL AND (senderKey IS NULL OR ? IS NULL OR senderKey=?)').get(recipient,units,senderKey,senderKey),409,'An invoice for this amount is still open')
       const id='0x'+randomBytes(32).toString('hex')
       db.prepare('INSERT INTO bsc_invoices(id,merchant,requestId,recipient,units,orderRef,created,startBlock,senderKey) VALUES(?,?,?,?,?,?,?,?,?)')
         .run(id,merchant,rid,recipient,units,orderRef,Date.now(),floor,senderKey)
@@ -138,13 +140,14 @@ export function bscStore(db){
       const current=raw(row.id)
       if(current.tx)return settled(current)
       check(!db.prepare('SELECT 1 FROM bsc_invoices WHERE tx=?').get(tx),409,'Transfer already claimed')
+      check(!outranked(current),409,'A newer payment link uses this amount')
       db.prepare('UPDATE bsc_invoices SET tx=?,blockHash=?,paidAt=? WHERE id=?').run(tx,a.blockHash,Date.now(),row.id)
       return get(row.id)
     })
   }
   async function detect(id,cursor){
     const row=raw(id)
-    if(!row||row.tx||(row.senderKey&&!row.senderKey.startsWith("tag:")))return {row:view(row)}
+    if(!row||row.tx||outranked(row)||(row.senderKey&&!row.senderKey.startsWith("tag:")))return {row:view(row)}
     const safe=(await head(nodes[0]))-required+1
     const from=Math.max(row.startBlock+1,(cursor||0)-16)
     if(safe<from)return {row:view(row),cursor}
@@ -160,5 +163,5 @@ export function bscStore(db){
     }
     return {row:get(id),cursor:to}
   }
-  return {detect,create,get,list,verify}
+  return {detect,create,get,list,verify,revoke,accept}
 }
