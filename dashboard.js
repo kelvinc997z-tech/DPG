@@ -120,6 +120,9 @@ const translations={
   'Transfer predates schedule':'Transfer terjadi sebelum jadwal berlaku.',
   'Waiting for Kaspa confirmations':'Menunggu konfirmasi Kaspa. Cek lagi nanti tanpa mengirim ulang.',
   'Unregistered sending wallet':'Dompet pengirim belum terdaftar di toko ini.',
+  'Too early to unlock':'Belum bisa dibuka. Transfer ini mungkin masih diproses jaringan.',
+  'No clear answer from the network yet':'Jaringan belum memberi jawaban pasti. Masukkan TX ID dari dompet, atau cek lagi nanti.',
+  'BNB Smart Chain RPC unavailable':'BNB Smart Chain tidak bisa dihubungi. Coba lagi nanti.',
   'Duplicate payout reference':'Referensi sudah dipakai.',
   'Duplicate payout TX ID':'TX ID sudah dicatat.',
   'Invalid payout batch':'Periksa referensi, nominal dan alamat dompet. Maksimal 200 jadwal aktif.',
@@ -446,7 +449,7 @@ const taskFilters={
   manual:s=>!s.auto&&!s.paused&&s.next<=Date.now(),
   blocked:s=>s.auto&&!s.paused&&['address','amount','mail','quota','network','unpaid'].includes(s.note),
   refunds:r=>['pending','approved'].includes(r.status),
-  transfers:r=>r.state==='recorded'||(r.state==='planned'&&r.due<=Date.now()),
+  transfers:r=>['recorded','sending'].includes(r.state)||(r.state==='planned'&&r.due<=Date.now()),
   services:r=>r.status==='needs_info'
 }
 
@@ -1105,6 +1108,26 @@ function payoutWorkspace(data,submit,list,focus){
             $('toolbox').close()
           }))
       }
+      if(r.state==='sending'&&r.send){
+        const {send}=r
+        details.push(note(send.failed?t('Transaksi ini gagal di jaringan. Tidak ada yang terkirim, dan transfer bisa dibuka lagi.','This transaction failed on the network. Nothing was sent, and the transfer can be unlocked.')
+            :t('Terkunci karena mungkin sudah dikirim. Jangan kirim ulang. DRACK Pay mengecek jaringan secara otomatis.','Locked because it may have been sent. Do not send it again. DRACK Pay checks the network automatically.')),
+          entry(t('Dikirim dari dompet','Sent from wallet'),send.from+' · '+moment(send.at)),
+          send.tx&&external('https://bscscan.com/tx/'+send.tx,t('Lihat transaksi','View transaction')),
+          action(t('Cek jaringan sekarang','Check the network now'),async()=>{
+            await submit({action:'settle',send:send.id})
+            $('toolbox').close()
+          }),
+          !send.failed&&editor([field(t('TX ID dari dompet','TX ID from the wallet'),'tx','text',{spellcheck:'false',maxlength:66,value:send.tx})],t('Cari dengan TX ID ini','Look for this TX ID'),async d=>{
+            await submit({action:'sent',send:send.id,tx:d.tx.trim()})
+            $('toolbox').close()
+          }),
+          send.failed||send.unlock<=Date.now()?action(t('Buka kunci','Unlock'),async()=>{
+            if(!confirm(t('Pastikan tidak ada transaksi tertunda ke alamat ini di riwayat dompet Anda. Buka kunci agar transfer bisa dikirim lagi?','Make sure your wallet history shows no pending transaction to this address. Unlock so that the transfer can be sent again?')))return
+            await submit({action:'unlock',send:send.id})
+            $('toolbox').close()
+          }):note(t('Jika transfer ini ternyata tidak dikirim, kuncinya bisa dibuka setelah ','If this transfer turns out not to be sent, it can be unlocked after ')+moment(send.unlock)+'.'))
+      }
       if(r.interval)details.push(note(t('Interval ','Interval ')+r.interval+t(' hari',' days')))
       if(r.tx){
         const explorer=r.token==='KAS'?'https://explorer.kaspa.org/txs/':'https://bscscan.com/tx/'
@@ -1134,13 +1157,13 @@ function payoutWorkspace(data,submit,list,focus){
     }))
   const start=field(t('Jadwal lokal','Local schedule'),'due','datetime-local',{value:new Date(now-new Date().getTimezoneOffset()*60000).toISOString().slice(0,16)})
   const interval=choices(t('Ulangi','Repeat'),'interval',[[0,t('Sekali','Once')],...[7,30,90].map(n=>[n,t('Setiap ','Every ')+n+t(' hari',' days')])])
-  const csv=el('textarea',{name:'csv',required:true,rows:4,spellcheck:'false',maxlength:1500,placeholder:'ref,token,amount,address'})
+  const csv=el('textarea',{name:'csv',required:true,rows:4,spellcheck:'false',maxlength:6000,placeholder:'ref,token,amount,address'})
   const file=el('input',{type:'file',accept:'.csv,text/csv',onchange:async()=>{
     const f=file.files[0]
     if(!f)return
     csv.value=''
-    try{if(f.size>4096)throw Error();csv.value=await f.text()}
-    catch{problem(Error(t('Pilih CSV maksimal 4 KB.','Select a CSV up to 4 KB.')))}
+    try{if(f.size>8192)throw Error();csv.value=await f.text()}
+    catch{problem(Error(t('Pilih CSV maksimal 8 KB.','Select a CSV up to 8 KB.')))}
   }})
   const addRecipient=action(t('Tambah penerima','Add recipient'),()=>{
     popup(t('Penerima baru','New recipient'),editor([
@@ -1165,7 +1188,7 @@ function payoutWorkspace(data,submit,list,focus){
         const [ref,token,value,recipient]=fields
         return {ref,token,recipient,units:units(value,token)}
       })
-      if(!items.length||items.length>10)throw Error(t('Masukkan 1–10 transfer.','Enter 1–10 transfers.'))
+      if(!items.length||items.length>50)throw Error(t('Masukkan 1–50 transfer.','Enter 1–50 transfers.'))
       const due=new Date(d.due).getTime(),interval=Number(d.interval)
       const totals=['KAS','USDT'].map(token=>({token,units:String(items.filter(r=>r.token===token).reduce((n,r)=>n+BigInt(r.units),0n))})).filter(r=>r.units!=='0')
       popup(t('Periksa transfer','Review transfers'),note(moment(due)+' · '+zone),el('strong',{},totals.map(amountOf).join(' · ')),
@@ -1175,11 +1198,20 @@ function payoutWorkspace(data,submit,list,focus){
           $('toolbox').close()
         }))
     })
-  if(focus)return [list(focus[2],data.map(row)),data.length===300&&note(t('Menampilkan hingga 300 transfer yang perlu ditindaklanjuti.','Showing up to 300 transfers that need attention.'))]
+  const usdt=due.filter(r=>r.token==='USDT').slice(0,50)
+  const wallet=usdt.length>0&&box(t('Kirim dari dompet browser','Send from browser wallet'),
+    note(t('Anda menyetujui di dompet sendiri. TX ID dan status dicatat otomatis setelah jaringan mengonfirmasi.','You approve in your own wallet. TX IDs and status are recorded automatically once the network confirms.')),
+    el('strong',{},amount(String(usdt.reduce((n,r)=>n+BigInt(r.units),0n)),'USDT')+' · '+usdt.length+t(' penerima',' recipients')),
+    action(t('Kirim ','Send ')+usdt.length+t(' transfer USDT',' USDT transfers'),async()=>{
+      const {payFromWallet}=await import('./payout-wallet.js')
+      await payFromWallet({el,t,note,entry,action,choices,popup,dialog:$('toolbox'),amount,short,business,reload:load,address:methods.bscAddress,rows:usdt})
+    }))
+  if(focus)return [wallet,list(focus[2],data.map(row)),data.length===300&&note(t('Menampilkan hingga 300 transfer yang perlu ditindaklanjuti.','Showing up to 300 transfers that need attention.'))]
   return [box(t('Siapkan transfer','Prepare transfers'),
-    note(t('KAS di Kaspa atau USDT di BNB Smart Chain. Gunakan titik desimal dan satu baris per penerima, maksimal 10 baris.','KAS on Kaspa or USDT on BNB Smart Chain. Use a decimal point and one row per recipient, up to 10 rows.')),
-    note(t('Jadwal berikutnya dibuat setelah TX ID dicatat. Setiap transfer perlu persetujuan di dompet.','The next date is scheduled after recording a TX ID. Approve each transfer in your wallet.')),
+    note(t('KAS di Kaspa atau USDT di BNB Smart Chain. Gunakan titik desimal dan satu baris per penerima, maksimal 50 baris.','KAS on Kaspa or USDT on BNB Smart Chain. Use a decimal point and one row per recipient, up to 50 rows.')),
+    note(t('USDT bisa dikirim sekaligus dari dompet browser, KAS lewat QR satu per satu. Jadwal berikutnya dibuat setelah transfer tercatat.','Send USDT in one go from a browser wallet, and KAS one by one with a QR code. The next date is scheduled once a transfer is recorded.')),
     addRecipient,el('a',{download:'drack-payouts.csv',href:'data:text/csv;charset=utf-8,ref%2Ctoken%2Camount%2Caddress%0A'},t('Unduh format CSV','Download CSV template')),plan),
+    wallet,data.some(r=>r.state==='sending')&&list(t('Sedang dikirim, terkunci','Being sent, locked'),data.filter(r=>r.state==='sending').map(row)),
     list(t('Siap dikirim','Due now'),due.map(row)),list(t('Terjadwal','Scheduled'),open.filter(r=>r.due>now).map(row)),
     list(t('TX ID tercatat','Recorded transfers'),data.filter(r=>r.state==='recorded').map(row)),
     list(t('Terverifikasi di blockchain','Verified on-chain'),data.filter(r=>r.state==='verified').map(row)),

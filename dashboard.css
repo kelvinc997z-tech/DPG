@@ -563,3 +563,12 @@ input:read-only:not([type=date]){background:var(--sunken)}
  .list .c-act:empty{display:none}
  .c-act button{min-height:40px}
 }
+
+.payout-wallet,.payout-rows{display:grid;gap:14px;min-width:0}
+.payout-wallet>:empty{display:none}
+.payout-wallet .error{color:var(--bad)}
+.payout-rows{max-height:min(44vh,420px);overflow:auto;padding-right:4px}
+#toolbox .payout-row{display:flex;gap:12px;align-items:flex-start;border-top:1px solid var(--line);padding-top:12px;cursor:pointer}
+#toolbox .payout-row input{width:18px;height:18px;flex:none;margin:2px 0 0;accent-color:var(--accent)}
+.payout-row span{display:grid;gap:4px;min-width:0;overflow-wrap:anywhere}
+.payout-row small{color:var(--soft)}
