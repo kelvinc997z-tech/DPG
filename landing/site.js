@@ -104,3 +104,64 @@ if(ribbon){
     event.currentTarget.setAttribute('aria-pressed',String(paused))
   }
 }
+
+if($('pasar')){
+  const coin=$('coin'),side=$('direction'),quantity=$('quantity')
+  const keys={btc:'XXBTZUSD',doge:'XDGUSD',xrp:'XXRPZUSD',eth:'XETHZUSD',ada:'ADAUSD',ltc:'XLTCZUSD',pol:'POLUSD',avax:'AVAXUSD',link:'LINKUSD',sol:'SOLUSD',bnb:'BNBUSD',bch:'BCHUSD'}
+  const symbols=Object.keys(keys)
+  let tick={},updated=0,loading=false
+  const renderTrade=()=>{
+    const symbol=coin.value,buy=side.value==='buy',en=lang==='en'
+    const fmt=n=>new Intl.NumberFormat(en?'en-US':'id-ID',{maximumSignificantDigits:9}).format(n)
+    const price=(asset,ask)=>Number(tick[keys[asset]]?.[ask?'a':'b']?.[0])
+    const rate=price(symbol,buy),value=quantity.value.trim().replace(',','.')
+    const valid=/^\d+(\.\d+)?$/.test(value)&&Number(value)>0
+    const available=Number.isFinite(rate)&&rate>0
+    const result=buy?Number(value)/rate:Number(value)*rate
+    $('denom').textContent=buy?'USD':symbol.toUpperCase()
+    $('quote').textContent=!valid?(en?'Enter a positive amount':'Masukkan nominal positif'):available?'≈ '+fmt(result)+' '+(buy?symbol.toUpperCase():'USD'):'—'
+    $('quote-time').textContent=available?'1 '+symbol.toUpperCase()+' ≈ '+fmt(rate)+' USD · Kraken · '+new Date(updated).toLocaleTimeString(en?'en-GB':'id-ID'):loading?(en?'Loading rates…':'Memuat harga…'):(en?'No quote. Check prices on Kraken.':'Harga tidak tersedia. Periksa di Kraken.')
+    $('exchange').href='https://pro.kraken.com/app/trade/'+symbol+'-usd'
+    $('exchange').textContent=(buy?(en?'Buy ':'Beli '):(en?'Sell ':'Jual '))+symbol.toUpperCase()+(en?' on Kraken Pro ↗':' di Kraken Pro ↗')
+    for(const node of document.querySelectorAll('[data-price]')){
+      const v=price(node.dataset.price,buy)
+      node.textContent=Number.isFinite(v)&&v>0?fmt(v)+' USD':'— USD'
+    }
+  }
+  async function refreshPrices(){
+    if(loading||document.hidden)return
+    loading=true
+    renderTrade()
+    try{
+      const r=await fetch('https://api.kraken.com/0/public/Ticker?pair='+symbols.map(s=>s.toUpperCase()+'USD').join(','),{cache:'no-store',referrerPolicy:'no-referrer',signal:AbortSignal.timeout(9000)})
+      const response=await r.json()
+      if(!r.ok||response.error?.length||!response.result)throw Error()
+      tick=response.result
+      updated=Date.now()
+    }catch{tick={}}
+    finally{loading=false;renderTrade()}
+  }
+  function chooseSide(value){
+    if(side.value!==value)side.value=value
+    quantity.value=value==='buy'?'100':'1'
+    renderTrade()
+  }
+  function linkedAsset(){
+    const id=location.hash.slice(1)
+    if(symbols.includes(id)){
+      coin.value=id
+      renderTrade()
+      $('pasar').scrollIntoView()
+    }else if(id==='jual')chooseSide('sell')
+  }
+  coin.onchange=quantity.oninput=renderTrade
+  side.onchange=()=>chooseSide(side.value)
+  for(const a of document.querySelectorAll('[data-select]'))a.onclick=()=>{coin.value=a.dataset.select;renderTrade()}
+  for(const a of document.querySelectorAll('[data-side]'))a.onclick=()=>chooseSide(a.dataset.side)
+  for(const b of document.querySelectorAll('[data-lang]'))b.addEventListener('click',renderTrade)
+  addEventListener('hashchange',linkedAsset)
+  addEventListener('load',linkedAsset)
+  document.addEventListener('visibilitychange',()=>{if(!document.hidden){tick={};refreshPrices()}})
+  setInterval(refreshPrices,30000)
+  refreshPrices()
+}

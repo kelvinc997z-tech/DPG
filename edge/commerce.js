@@ -1,9 +1,11 @@
+import {payouts} from './payouts.js'
+import {catalog} from './catalog.js'
 import {randomBytes,createHash,createHmac} from 'node:crypto'
 const rand=()=>randomBytes(24).toString('hex')
 const digest=s=>createHash('sha256').update(s).digest('hex')
 const day=86400000
-const allowed=['customers','products','subscriptions','refunds','services']
-export function commerce(db,check,admin,lookup){
+const allowed=['customers','products','subscriptions','refunds']
+export function commerce(db,check,admin,lookup,payoutContext){
   const get=(sql,...p)=>db.prepare(sql).get(...p),all=(sql,...p)=>db.prepare(sql).all(...p)
   db.exec('CREATE TABLE IF NOT EXISTS business(id TEXT PRIMARY KEY,merchant TEXT,kind TEXT,created INTEGER,data TEXT)')
   db.exec('CREATE INDEX IF NOT EXISTS by_shop ON business(merchant,kind,created)')
@@ -40,6 +42,7 @@ export function commerce(db,check,admin,lookup){
     const items=JSON.parse(link.items).map(id=>lookup(link.merchant,id)).filter(Boolean).map(({id,orderRef,units,token,status,created})=>({id,orderRef,units,token,status,created}))
     return {merchant:link.merchant,items,expires:link.expires}
   }
+  const store=catalog(db,check,admin?.frozen)
   const read=(merchant,kind,id)=>JSON.parse(get('SELECT data FROM business WHERE merchant=? AND kind=? AND id=?',merchant,kind,id)?.data||'null')
   const rows=(merchant,kind)=>all('SELECT id,created,data FROM business WHERE merchant=? AND kind=? ORDER BY created DESC',merchant,kind).map(({data,...r})=>({...r,...JSON.parse(data)}))
   // Bind webhook enrollment to a DNS proof before sending any order details.
@@ -53,6 +56,7 @@ export function commerce(db,check,admin,lookup){
       const result=await fetch('https://cloudflare-dns.com/dns-query?type=TXT&name=_drackpay.'+u.hostname,{headers:{Accept:'application/dns-json'},redirect:'manual',signal:AbortSignal.timeout(5000)})
       if(result.ok)records=(await result.json()).Answer
     }catch{}
+    check(!admin?.frozen?.(m),423,'Merchant frozen')
     check(records?.some(r=>r.type===16&&r.data==='"'+proof(m)+'"'),409,'Webhook domain not verified')
     check(!get('SELECT 1 FROM hooks WHERE merchant=?',m),409,'Disconnect existing webhook')
     const secret=rand()
@@ -60,7 +64,11 @@ export function commerce(db,check,admin,lookup){
     return {secret}
   }
   function route(m,kind,d,actor){
+    if(kind==='verification')return admin.verification(m,d)
+    if(kind==='services')return admin.applications(m,d)
+    if(kind==='payouts')return payouts(db,check,m,d,Date.now(),payoutContext)
     const now=Date.now()
+    if(kind==='orders')return store.manage(m,d)
     if(kind==='team')return admin.team(m,d,actor)
     if(kind==='developers'){
       if(!d)return {proof:proof(m),keys:all('SELECT id,name,scope,created FROM developer WHERE merchant=?',m),url:get('SELECT url FROM hooks WHERE merchant=?',m)?.url,
@@ -87,6 +95,7 @@ export function commerce(db,check,admin,lookup){
       const active=new Map(all('SELECT customer,expires FROM portals p JOIN business b ON b.id=p.customer WHERE b.merchant=? AND expires>?',m,now).map(r=>[r.customer,r.expires]))
       return rows(m,kind).map(c=>({...c,expires:active.get(c.id),snapshot:digest(JSON.stringify(c.invoices||[]))}))
     }
+    if(!d&&kind==='subscriptions')return rows(m,kind).map(s=>({...s,lastStatus:s.last?lookup(m,s.last)?.status:null}))
     if(!d)return rows(m,kind)
     if(kind==='customers'&&['portal','revoke'].includes(d.action)){
       const c=read(m,kind,d.id)
@@ -120,11 +129,16 @@ export function commerce(db,check,admin,lookup){
     if(d.action==='remove'){
       check(old&&['customers','products','subscriptions'].includes(kind),400,'Invalid record')
       if(kind==='customers')check(!rows(m,'subscriptions').some(s=>s.customer===d.id),409,'Remove subscription first')
+      if(kind==='products')db.exec("UPDATE product_orders SET state='declined' WHERE merchant=? AND product=? AND state='pending'",m,d.id)
       db.exec('DELETE FROM business WHERE merchant=? AND id=?',m,d.id)
       return {}
     }
+    if(kind==='subscriptions'&&d.action==='pause'){
+      check(old&&typeof d.paused==='boolean',400,'Invalid schedule')
+      return update({paused:d.paused})
+    }
     if(d.action==='advance'){
-      check(kind==='subscriptions'&&old&&old.next===d.next,409,'Schedule changed')
+      check(kind==='subscriptions'&&old&&!old.paused&&old.next===d.next,409,'Schedule changed')
       const invoice=lookup(m,d.invoice)
       check(invoice&&invoice.token===old.token&&invoice.units===old.units&&invoice.orderRef===reference(d.id,old.next),409,'Invoice mismatch')
       return update({next:old.next+old.days*day,last:d.invoice})
@@ -147,9 +161,6 @@ export function commerce(db,check,admin,lookup){
       const email=text(d.email,254).toLowerCase()
       check(/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)&&!rows(m,kind).some(c=>c.email===email),400,'Invalid or duplicate email')
       value={name:text(d.name),email}
-    }else if(kind==='services'){
-      check(['KYB','Card','Bank'].includes(d.service)&&/^[A-Z]{2}$/.test(d.country)&&!rows(m,kind).some(r=>r.service===d.service&&r.status!=='rejected'),409,'Check service and country')
-      value={name:text(d.name),country:d.country,service:d.service,status:'pending'}
     }else{
       let token=d.token
       if(kind==='refunds'){
@@ -195,6 +206,13 @@ export function commerce(db,check,admin,lookup){
   }
   // When the next delivery is due, or null.
   const next=()=>get('SELECT due FROM deliveries WHERE due IS NOT NULL ORDER BY due LIMIT 1')?.due??null
-  return {route,emit,flush,next,sandbox,portal,key:s=>get('SELECT merchant,scope FROM developer WHERE digest=?',digest(s))}
+  function issued(m,r,source){
+    if(!source)return
+    const sub=read(m,'subscriptions',source)
+    check(sub&&!sub.paused&&sub.next<Date.now()+day&&reference(source,sub.next)===r.orderRef,409,'Schedule changed')
+    route(m,'customers',{action:'link',id:sub.customer,invoice:r.id})
+    route(m,'subscriptions',{action:'advance',id:source,next:sub.next,invoice:r.id})
+  }
+  return {issued,checkout:store.checkout,route,emit,flush,next,sandbox,portal,key:s=>get('SELECT merchant,scope FROM developer WHERE digest=?',digest(s))}
 }
 function reference(id,next){return 'SUB-'+id.slice(0,16)+'-'+next}

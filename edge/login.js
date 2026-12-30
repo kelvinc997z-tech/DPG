@@ -1,6 +1,8 @@
+const merchantDestination='/dashboard'+(['#verification','#verification/verification','#verification/verificationUpdates','#services','#subscriptions','#products','#payouts','#overview'].includes(location.hash)?location.hash:'')
 const $=id=>document.getElementById(id)
 const unavailable='Pengiriman OTP belum tersedia. Silakan coba lagi nanti atau hubungi support@drack.site.'
 const errors={
+  'Merchant frozen':'Akun merchant dibekukan. Hubungi support@drack.site.',
   'Email unavailable':unavailable,
   'Invalid email':'Periksa alamat email Anda.',
   'Invalid or expired code':'Kode salah atau kedaluwarsa. Periksa kembali atau minta kode baru.',
@@ -39,7 +41,7 @@ function action(work){
 }
 async function send(){
   const email=$('email').value.trim()
-  challenge=(await request('email/request',{email})).challenge
+  challenge=(await request('email/request',{email,mode:location.hash==='#merchant'?'merchant':'auto'})).challenge
   $('code').value=''
   step('verify','Periksa email Anda','Masukkan kode yang dikirim ke '+email+'. Kode berlaku 5 menit.')
   let left=60
@@ -60,7 +62,8 @@ $('resend').onclick=action(send)
 $('change').onclick=()=>location.reload()
 $('verify').onsubmit=action(async()=>{
   const data=await request('email/verify',{challenge,code:$('code').value})
-  if(data.ok)return location.replace('/dashboard')
+  if(data.role==='owner')return location.replace('/admin')
+  if(data.ok)return location.replace(merchantDestination)
   grant=data.grant
   step('business','Daftarkan bisnis Anda','Gunakan alamat dompet toko. Jangan masukkan kunci privat atau seed phrase.')
 })
@@ -70,12 +73,13 @@ $('address').oninput=()=>{
 }
 $('business').onsubmit=action(async()=>{
   await request('register',{grant,name:$('shop').value.trim(),address:$('address').value.trim()})
-  location.replace('/dashboard')
+  location.replace(merchantDestination)
 })
 $('auth').onsubmit=action(async()=>{
   await request('login',{key:$('auth').elements[0].value})
-  location.replace('/dashboard')
+  location.replace(merchantDestination)
 })
+if(location.hash==='#merchant')$('title').textContent='Masuk sebagai merchant'
 if(location.hash==='#register')$('title').textContent='Daftar merchant'
 fetch('/api/registration').then(r=>r.json()).then(data=>{
   if(data.enabled)$('emailForm').querySelector('button').disabled=false

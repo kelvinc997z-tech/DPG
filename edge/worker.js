@@ -1,4 +1,9 @@
+import {preparePayouts} from './payouts.js'
+import {attention} from './attention.js'
+import {paymentMonitor} from './monitor.js'
 import {commerce} from './commerce.js'
+import {billing,billingRoute} from './recurring.js'
+import {digital,goodsRoute} from './goods.js'
 import {swapPilot,swapRoute} from './swap.js'
 import {qrisRoute,qrisSandbox} from './qris.js'
 import {administration} from './admin.js'
@@ -16,6 +21,7 @@ import files from './files.js'
 const shop='merchant.drackpay.online',pay='pay.drackpay.online'
 const shared=['/qr-lib.js','/invoice-qr.js','/qris-ui.js','/qris.css','/style.css','/assets/logo.png','/assets/Onest-var.woff2']
 const headers={'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer',
+  'X-Frame-Options':'DENY','Permissions-Policy':'camera=(), microphone=(), geolocation=()',
   'Strict-Transport-Security':'max-age=31536000','X-Robots-Tag':'noindex, nofollow',
   'Content-Security-Policy':"default-src 'self'; frame-ancestors 'none'; base-uri 'none'; object-src 'none'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data:; form-action 'self'"}
 const json=(body,status=200,extra={})=>Response.json(body,{status,headers:{...headers,...extra}})
@@ -35,9 +41,11 @@ export default {
     if(protocol!=='https:')return Response.redirect(req.url.replace(/^http:/,'https:'),308)
     const customer=hostname===pay
     if(req.method==='GET'||req.method==='HEAD'){
-      if(shared.includes(path)||(customer?['/portal.js','/gateway.js','/swap-ui.js','/swap.css']:['/admin.js','/admin.css','/dashboard.css','/dashboard.js','/login.js','/wallet.js']).includes(path))return asset(path.slice(1))
-      if(customer&&(path==='/'||path==='/checkout'))return asset('gateway.html')
+      if(shared.includes(path)||(customer?['/product.js','/portal.js','/subscription.js','/goods-ui.js','/gateway.js','/swap-ui.js','/swap.css']:['/verification.js','/verification-spec.js','/verification.css','/admin.js','/admin.css','/dashboard.css','/dashboard.js','/login.js','/wallet.js']).includes(path))return asset(path.slice(1))
+      if(customer&&(path==='/'||path==='/checkout'||path==='/checkout/v2'))return asset('gateway.html')
+      if(customer&&path==='/product')return asset('product.html')
       if(customer&&path==='/portal')return asset('portal.html')
+      if(customer&&path==='/langganan')return asset('subscription.html')
       if(customer&&path==='/swap')return asset('swap-checkout.html')
       if(customer&&path==='/qris')return asset('qris-checkout.html')
       if(!customer&&path==='/admin')return asset('admin.html')
@@ -47,9 +55,9 @@ export default {
       }
       if(!customer&&path==='/api/registration')return json({enabled:!!env.RESEND_API_KEY,method:'email'})
     }
-    if(customer&&path!=='/api/portal'&&!invoice.test(path)&&!qrisRoute.test(path)&&!swapRoute.test(path))return json({error:'Not found'},404)
+    if(customer&&path!=='/api/product'&&path!=='/api/portal'&&path!=='/api/qris/kas'&&path!==billingRoute&&path!==goodsRoute&&!invoice.test(path)&&!qrisRoute.test(path)&&!swapRoute.test(path))return json({error:'Not found'},404)
     if(!customer&&!['/','/dashboard','/qris'].includes(path)&&!path.startsWith('/api/'))return json({error:'Not found'},404)
-    if(customer && swapRoute.test(path)){
+    if(swapRoute.test(path)){
       const forwarded = new Request(req)
       forwarded.headers.set('CF-IPCountry',req.cf?.country || 'XX')
       return env.GATEWAY.getByName('kaspa-mainnet').fetch(forwarded)
@@ -79,16 +87,31 @@ export class Gateway extends DurableObject{
     const secret=db.prepare('SELECT secret FROM config WHERE id=1').get().secret
     this.accounts=merchants(db,[],check,secret)
     this.mail=emailAuth(db,secret,env)
-    this.admin=administration(db,env,this.mail,check,json)
     this.bsc=bscStore(db)
     this.swap=swapPilot(db,env,check,json,this.limit.bind(this))
     this.qris=qrisSandbox(db,env,check,json,this.limit.bind(this))
+    this.admin=administration(db,env,this.mail,check,json,this.qris)
     this.kas=kaspaStore(db,[],this.accounts.owner)
-    this.biz=commerce(db,check,this.admin,(m,id)=>{
+    preparePayouts(db)
+    this.monitor=paymentMonitor(db,this.kas,this.bsc)
+    const lookup=(m,id)=>{
       check(typeof id==='string',400,'Invalid invoice')
       const r=this.kas.view(this.kas.get(id))||this.bsc.get(id)
       return r&&this.accounts.owner(r.recipient)===m?r:null
+    }
+    this.biz=commerce(db,check,this.admin,lookup,{
+      kas:this.kas,owner:this.accounts.owner,frozen:this.admin.frozen,limit:this.limit.bind(this)
     })
+    this.goods=digital(db,check,{business:this.biz.route,lookup,limit:this.limit.bind(this)})
+    // Every place that learns of a payment tells the webhook, and from here the digital item too.
+    const emit=this.biz.emit
+    this.biz.emit=(merchant,row)=>{
+      emit(merchant,row)
+      if(row.status==='paid')this.goods.deliver(row.id)
+    }
+    this.billing=billing(db,env,check,{secret,business:this.biz.route,lookup,shop:this.accounts.name,frozen:this.admin.frozen,
+      issue:(m,order,beforeInsert)=>this.issue(m,true,order.orderRef,order,
+        this.accounts.addresses(m).findLast(a=>a.startsWith(order.token==='KAS'?'kaspa:':'0x')),{beforeInsert})})
   }
   limit(id,max,ttl=60000){
     const now=Date.now()
@@ -107,18 +130,19 @@ export class Gateway extends DurableObject{
   async route(req){
     const {origin,hostname,pathname:path,search}=new URL(req.url)
     const {accounts,kas,bsc,db}=this,customer=hostname===pay,post=req.method==='POST'
+    const active=id=>check(!this.admin.frozen(id),423,'Merchant frozen')
     const address=req.headers.get('CF-Connecting-IP')||'unknown',peer=visitor(address)
     check(post||req.method==='GET'||req.method==='HEAD',405,'Method not allowed')
     let data
     if(post){
       check(req.headers.get('Origin')===origin||(!req.headers.has('Origin')&&(customer||req.headers.has('Authorization'))),403,'Invalid origin')
-      check(req.headers.get('Content-Type')==='application/json',415,'Expected application/json')
+      check(/^application\/json(?:;\s*charset=utf-8)?$/i.test(req.headers.get('Content-Type')),415,'Expected application/json')
       this.limit(peer+path.split('/')[2],30)
       const decoder=new TextDecoder()
       let text=''
       for await(const chunk of req.body||[]){
         text+=decoder.decode(chunk,{stream:true})
-        check(text.length<=2048,413,'Too large')
+        check(text.length<=(!customer&&path==='/api/business/payouts'?4096:2048),413,'Too large')
       }
       try{data=JSON.parse(text+decoder.decode())}catch{}
       check(data&&typeof data==='object'&&!Array.isArray(data),400,'Invalid JSON')
@@ -127,22 +151,54 @@ export class Gateway extends DurableObject{
       check(!post||req.headers.get('Origin')===origin,403,'Invalid origin')
       return this.admin(req,data,this.limit.bind(this),peer)
     }
+    if(customer&&path==='/api/product'){
+      check(post&&req.headers.get('Origin')===origin,403,'Invalid origin')
+      if(data.action==='checkout')this.limit('product-checkout:'+peer,12)
+      return json(await this.biz.checkout(data,accounts,()=>this.limit('request-product:'+peer,6,600000),
+        async(m,{ref,units,token},recipient,guard,attach,tag)=>{
+          const row=token==='KAS'
+            ?await kas.createOrder(m+':'+ref,units,ref,recipient,guard,attach,null,tag)
+            :await bsc.create(m,ref,units,ref,recipient,guard,attach,null,tag)
+          this.monitor.track(row)
+          this.biz.emit(m,row)
+          return row
+        }))
+    }
     if(customer&&path==='/api/portal'){
       check(post,405,'Method not allowed')
       const {merchant,...summary}=this.biz.portal(data.token)
+      active(merchant)
       return json({...summary,shop:accounts.name(merchant)})
+    }
+    if(customer&&path===billingRoute){
+      check(post,405,'Method not allowed')
+      return json(this.billing.customer(data))
+    }
+    if(customer&&path===goodsRoute){
+      check(post,405,'Method not allowed')
+      return json(this.goods.open(data))
     }
     const swapMatch=customer&&path.match(swapRoute)
     if(swapMatch)return this.swap(req,path,swapMatch,data,address)
+    if(customer&&path==='/api/qris/kas')return this.qris.walletPurchase(req,data,peer)
     const sandboxCheckout=customer&&path.match(qrisRoute)
     if(sandboxCheckout){
       check(!post,405,'Method not allowed')
-      return this.qris.checkout(sandboxCheckout,peer,req)
+      return this.qris.checkout(sandboxCheckout,peer,req,active)
     }
     const sid=hash(req.headers.get('Cookie')?.match(/(?:^|;\s*)__Host-drack=([a-f0-9]{64})(?:;|$)/)?.[1]||'')
     let id
     if(!customer){
+      const merchantSwap=path.match(swapRoute)
+      if(merchantSwap){
+        const merchant=db.prepare('SELECT merchant FROM sessions WHERE id=? AND expires>?').get(sid,Date.now())?.merchant
+        check(merchant,401,'Unauthorized')
+        active(merchant)
+        check(!post||req.headers.get('Origin')===origin,403,'Invalid origin')
+        return this.swap(req,path,merchantSwap,data,address,merchant)
+      }
       const login=id=>{
+        active(id)
         const token=randomBytes(32).toString('hex')
         db.exec('DELETE FROM sessions WHERE id=? OR expires<=?',sid,Date.now())
         db.exec('INSERT INTO sessions VALUES(?,?,?)',hash(token),id,Date.now()+sessionSeconds*1000)
@@ -152,8 +208,20 @@ export class Gateway extends DurableObject{
         this.limit('send:'+peer,5,600000)
         return json(await this.mail.request(data,merchant,this.limit.bind(this)))
       }
-      if(post&&path==='/api/email/request')return sendCode()
+      // Route owner sign-in through the admin OTP flow, never through merchant enrollment.
+      // A merchant OTP cannot be exchanged for an admin session.
+      const adminLogin=step=>{
+        check(req.headers.get('Origin')===origin,403,'Invalid origin')
+        const adminReq=new Request(origin+'/api/admin/'+step,{method:'POST',headers:{cookie:req.headers.get('Cookie')||''}})
+        return this.admin(adminReq,data,this.limit.bind(this),peer)
+      }
+      if(post&&path==='/api/email/request'){
+        if(data.mode!=='merchant'&&this.admin.isOwner(data.email))return adminLogin('request')
+        return sendCode()
+      }
       if(post&&path==='/api/email/verify'){
+        const challenge=typeof data.challenge==='string'&&db.prepare("SELECT email FROM challenges WHERE id=? AND scope='admin'").get(data.challenge)
+        if(challenge&&this.admin.isOwner(challenge.email))return adminLogin('verify')
         const result=this.mail.verify(data)
         return result.merchant?login(result.merchant):json(result)
       }
@@ -171,12 +239,14 @@ export class Gateway extends DurableObject{
       if(bearer){
         const key=this.biz.key(bearer)
         check(key,401,'Unauthorized')
+        active(key.merchant)
         if(key.scope==='test')return json(this.biz.sandbox(key.merchant,req,path,data))
         check(post?key.scope==='write'&&path==='/api/invoices':
           path==='/api/methods'||path==='/api/invoices'||invoice.test(path)||path.startsWith('/api/report'),403,'Access denied')
         id=key.merchant
       }else id=path!=='/login'&&req.headers.has('Authorization')?accounts.identify(req.headers.get('Authorization').match(/^Bearer (.+)$/)?.[1]):
         db.prepare('SELECT merchant FROM sessions WHERE id=? AND expires>?').get(sid,Date.now())?.merchant
+      if(id)active(id)
       if(path==='/login')return id?redirect('/dashboard'):asset('login.html')
       if(path==='/')return redirect(id?'/dashboard':'/login')
       if(path==='/dashboard')return id?asset('dashboard.html'):redirect('/login')
@@ -185,12 +255,22 @@ export class Gateway extends DurableObject{
       const merchantEmail=this.mail.emailFor(id),emailAccount=!!merchantEmail
       if(path.startsWith('/api/business/')){
         check(!req.headers.has('Authorization')&&emailAccount&&(!post||req.headers.get('Origin')===origin),403,'Access denied')
-        return json(await this.biz.route(id,path.slice('/api/business/'.length),data,merchantEmail))
+        const kind=path.slice('/api/business/'.length)
+      if(kind==='attention'){
+        check(req.method==='GET',405,'Method not allowed')
+        return json(attention(db,id))
+      }
+      if(kind==='subscriptions')return json(await this.billing.route(id,data,merchantEmail))
+      if(kind==='products')return json(await this.goods.route(id,data,merchantEmail))
+      if(kind==='orders'&&data?.published===true&&typeof data.id==='string')
+        check(!this.goods.isDigital(id,data.id),409,'Use a direct invoice for digital delivery')
+      return json(await this.biz.route(id,kind,data,merchantEmail))
       }
       if(path==='/qris'&&!post){
         check(this.qris.allowed(merchantEmail),404,'QRIS Sandbox is not enabled for this account')
         return asset('qris-merchant.html')
       }
+      if(!post&&path==='/api/qris')return this.qris.history(id,merchantEmail)
       if(post&&path==='/api/qris')return this.qris.create(id,merchantEmail,req.headers.get('Idempotency-Key'),data)
       if(emailAccount&&post&&path==='/api/wallets/message')return sendCode(id)
       if(emailAccount&&post&&path==='/api/wallets'){
@@ -210,41 +290,27 @@ export class Gateway extends DurableObject{
           const rows=pool.length?kas.list(100,pool):[]
           return json(bscRows?rows.concat(bscRows()).sort((a,b)=>b.created-a.created).slice(0,100):rows)
         }
-        const rid=req.headers.get('Idempotency-Key'),{token,units,orderRef=null}=data
+        const rid=req.headers.get('Idempotency-Key'),{token,units,orderRef=null,product}=data
         check(rid&&/^[a-zA-Z0-9_-]{8,80}$/.test(rid),400,'Missing idempotency key')
-        check(Object.keys(data).every(k=>['token','units','orderRef'].includes(k))&&typeof units==='string',400,'Expected integer units')
+        const source=data.source
+        if(source!==undefined)check(emailAccount&&!req.headers.has('Authorization')&&typeof source==='string'&&/^[a-f0-9]{48}$/.test(source),403,'Access denied')
+        check(Object.keys(data).every(k=>['token','units','orderRef','source','product'].includes(k))&&typeof units==='string',400,'Expected integer units')
         check(orderRef===null||typeof orderRef==='string'&&/^[A-Za-z0-9][A-Za-z0-9._-]{0,47}$/.test(orderRef),400,'Invalid order reference')
+        const dashboard=!req.headers.has('Authorization')
+        check(product===undefined||(emailAccount&&dashboard&&source===undefined),403,'Access denied')
         const expected=req.headers.get('X-Expected-Recipient')
-        if(emailAccount)check(orderRef,400,'Order reference required')
-        // Check after RPC awaits, inside the synchronous insert transaction.
-        const guard=()=>{
-          const duplicate=db.prepare(`SELECT 1 FROM bsc_invoices WHERE merchant=? AND (requestId=? OR orderRef=?)
-            UNION ALL SELECT 1 FROM kas_orders WHERE requestId=? OR (recipient IN (SELECT recipient FROM wallets WHERE owner=?) AND orderRef=?)
-            UNION ALL SELECT 1 FROM kas_invoices WHERE recipient IN (SELECT recipient FROM wallets WHERE owner=?) AND orderRef=? LIMIT 1`)
-            .get(id,rid,orderRef,id+':'+rid,id,orderRef,id,orderRef)
-          check(!duplicate,409,'Order reference already used')
-        }
-        if(token==='USDT'&&emailAccount){
-          check(/^[1-9][0-9]{0,23}$/.test(units),400,'Invalid USDT units')
-          check(validBscAddress(expected)&&accounts.owner(expected.toLowerCase())===id,409,'Receiving address changed')
-          check(!kas.byRequest(id+':'+rid),409,'Idempotency conflict')
-          const r=publicBsc(await bsc.create(id,rid,units,orderRef,expected,guard))
-          this.biz.emit(id,r)
-          return json(r)
-        }
-        check(token==='KAS'&&/^[1-9][0-9]{0,11}$/.test(units),400,'Expected KAS and integer units')
-        check(pool.length,409,'No unused Kaspa addresses')
-        check(!db.prepare('SELECT 1 FROM bsc_invoices WHERE merchant=? AND requestId=?').get(id,rid),409,'Idempotency conflict')
-        if(emailAccount)check(expected===pool.at(-1),409,'Receiving address changed')
-        const row=emailAccount?await kas.createOrder(id+':'+rid,units,orderRef,expected,guard):await kas.create(id+':'+rid,units,orderRef,pool,expected)
-        this.biz.emit(id,row)
-        return json(row)
+        return json(await this.issue(id,emailAccount,rid,{token,units,orderRef},expected,{source,product,dashboard}))
       }
     }
     const match=path.match(invoice),row=match&&(kas.get(match[1])||bsc.get(match[1]))
     const owner=row&&accounts.owner(row.recipient)
     check(owner&&(customer||owner===id),404,'Invoice not found')
     check(post===!!match[2],405,'Method not allowed')
+    if(customer&&!post&&!row.paidAt&&this.admin.frozen(owner)){
+      return json({id:row.id,orderRef:row.orderRef,token:row.token||'KAS',status:'suspended'})
+    }
+    const automatic=this.monitor?.active(row.id)
+    if(automatic&&!row.paidAt)this.monitor.touch(row.id)
     if(post){
       this.limit(row.id,6)
       if(row.shared||row.chain==='0x38')check(data.orderRef===row.orderRef,409,'Order reference mismatch')
@@ -253,24 +319,85 @@ export class Gateway extends DurableObject{
       check(row.merchant===owner,404,'Invoice not found')
       const result=post?await bsc.verify(row,data.hash):row
       if(post)this.biz.emit(owner,result)
-      return json({...publicBsc(result),shop:accounts.name(owner)})
+      return json({...publicBsc(result),automatic,...this.goods.about(row.id),shop:accounts.name(owner)})
     }
     kas.watch(row.id)
     const result=post?await kas.verify(row,data.hash):kas.view(row)
     if(post)this.biz.emit(owner,result)
-    return json({...result,shop:accounts.name(owner)})
+    return json({...result,automatic,...this.goods.about(row.id),shop:accounts.name(owner)})
+  }
+  async issue(id,emailAccount,rid,{token,units,orderRef},expected,{source,product,dashboard=false,beforeInsert}={}){
+    const {accounts,kas,bsc,db}=this
+    const pool=accounts.addresses(id).filter(a=>a.startsWith('kaspa:'))
+    const issued=r=>{
+      if(product!==undefined)this.goods.attach(id,product,r.id)
+      this.biz.issued(id,r,source)
+      if(r.paymentTag)this.monitor.track(r)
+    }
+    // Digital delivery always uses a payment tag tied to this invoice.
+    const dashboardInvoice=async(create,lookup)=>{
+      if(!dashboard)return create(null)
+      const previous=()=>lookup()?.senderKey?.match(/^tag:(44504701[a-f0-9]{32})$/)?.[1]
+      if(product!==undefined)return create(previous()||'44504701'+randomBytes(16).toString('hex'))
+      try{return await create(previous()||null)}
+      catch(error){
+        const prior=previous()
+        if(error.status!==409||(!prior&&error.message!=='An invoice for this amount is still open'))throw error
+        return create(prior||'44504701'+randomBytes(16).toString('hex'))
+      }
+    }
+    if(emailAccount)check(orderRef,400,'Order reference required')
+    // Check after RPC awaits, inside the synchronous insert transaction.
+    const guard=()=>{
+      check(!this.admin.frozen(id),423,'Merchant frozen')
+      beforeInsert?.()
+      const duplicate=db.prepare(`SELECT 1 FROM bsc_invoices WHERE merchant=? AND (requestId=? OR orderRef=?)
+        UNION ALL SELECT 1 FROM kas_orders WHERE requestId=? OR (recipient IN (SELECT recipient FROM wallets WHERE owner=?) AND orderRef=?)
+        UNION ALL SELECT 1 FROM kas_invoices WHERE recipient IN (SELECT recipient FROM wallets WHERE owner=?) AND orderRef=? LIMIT 1`)
+        .get(id,rid,orderRef,id+':'+rid,id,orderRef,id,orderRef)
+      check(!duplicate,409,'Order reference already used')
+      if(product!==undefined)this.goods.reserve(id,product,{token,units})
+    }
+    if(token==='USDT'&&emailAccount){
+      check(/^[1-9][0-9]{0,23}$/.test(units),400,'Invalid USDT units')
+      check(validBscAddress(expected)&&accounts.owner(expected.toLowerCase())===id,409,'Receiving address changed')
+      check(!kas.byRequest(id+':'+rid),409,'Idempotency conflict')
+      const r=publicBsc(await dashboardInvoice(
+        tag=>bsc.create(id,rid,units,orderRef,expected,guard,issued,null,tag),
+        ()=>db.prepare('SELECT senderKey FROM bsc_invoices WHERE merchant=? AND requestId=?').get(id,rid)))
+      this.goods.verifyProduct(r.id,product)
+      this.biz.emit(id,r)
+      return {...r,...this.goods.about(r.id)}
+    }
+    check(token==='KAS'&&/^[1-9][0-9]{0,11}$/.test(units),400,'Expected KAS and integer units')
+    check(pool.length,409,'No unused Kaspa addresses')
+    check(!db.prepare('SELECT 1 FROM bsc_invoices WHERE merchant=? AND requestId=?').get(id,rid),409,'Idempotency conflict')
+    if(emailAccount)check(expected===pool.at(-1),409,'Receiving address changed')
+    const row=emailAccount?await dashboardInvoice(
+      tag=>kas.createOrder(id+':'+rid,units,orderRef,expected,guard,issued,null,tag),
+      ()=>kas.byRequest(id+':'+rid)):await kas.create(id+':'+rid,units,orderRef,pool,expected,()=>check(!this.admin.frozen(id),423,'Merchant frozen'))
+    this.goods.verifyProduct(row.id,product)
+    this.biz.emit(id,row)
+    return {...row,...this.goods.about(row.id)}
   }
   async alarm(){
     try{
       await this.biz.flush()
-      await this.kas.sweep(5,r=>this.biz.emit(this.accounts.owner(r.recipient),r))
+      const notify=r=>this.biz.emit(this.accounts.owner(r.recipient),r)
+      await this.kas.sweep(5,notify).catch(()=>{})
+      await this.monitor.sweep(notify)
     }
-    finally{await this.plan()}
+    finally{
+      // Bills go out even while the Kaspa indexer is down.
+      try{await Promise.all([this.billing.flush(),this.qris.sweep()])}
+      finally{await this.plan()}
+    }
   }
   // Sets the next round, or none while there is nothing to check or deliver. A round every
   // 20 seconds around the clock would spend the free plan's daily allowance on idle checks.
   async plan(){
-    const soon=Date.now()+20000,delivery=this.biz.next()
+    const soon=Date.now()+20000,due=[this.biz.next(),this.billing.next(),this.monitor?.next(),this.qris?.next()].filter(v=>v!=null)
+    const delivery=due.length?Math.min(...due):null
     const at=this.kas.waiting()?soon:delivery===null?null:Math.max(delivery,soon)
     if(at===null)return
     const set=await this.ctx.storage.getAlarm()

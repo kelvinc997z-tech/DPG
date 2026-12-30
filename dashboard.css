@@ -479,9 +479,74 @@ main.wrap,footer.wrap,.environment .wrap{width:calc(100% - clamp(40px,6vw,110px)
 }
 @media print{
  body{padding:0}
- body>*:not(#detail),#detail :is(button,.actions,.help,form){display:none!important}
+ body>*:not(#detail):not(.receipt-print),#detail :is(button,.actions,.help,form){display:none!important}
  #detail[open]{position:static;width:100%;max-width:none;height:auto;max-height:none;overflow:visible;border:none;box-shadow:none}
  #detail:before{content:"DRACK Pay";font-size:22px}
  #detail::backdrop{background:white}
 }
 #menu{align-self:center}
+.merchant-swap,.merchant-swap .swap-offers{display:grid;gap:16px;min-width:0;overflow-wrap:anywhere}
+.merchant-swap .pair{align-items:start}
+.merchant-swap .box form{grid-template-columns:minmax(0,1fr);gap:16px}
+.merchant-swap .swap-side{display:grid;gap:8px;padding:18px;border:1px solid var(--line);border-radius:16px;background:var(--sunken);min-width:0}
+.merchant-swap small{color:var(--soft)}
+.merchant-swap .swap-amount{display:flex;align-items:center;gap:10px;min-width:0}
+.merchant-swap .swap-amount :is(input,output){flex:1;min-width:0;padding:0;border:0;background:none;color:var(--ink);font-weight:550;font-size:clamp(20px,2.4vw,32px);line-height:1.4}
+.merchant-swap .swap-amount strong{display:flex;align-items:center;gap:7px}
+.merchant-swap .swap-amount img{border-radius:50%}
+.merchant-swap p:empty,.merchant-swap .swap-offers:empty{display:none}
+.merchant-swap button{white-space:normal}
+
+#paymentTotals:not([hidden]){display:flex;flex-wrap:wrap;gap:16px 40px;margin-top:24px;padding:20px 0;border-block:1px solid var(--line)}
+#paymentTotals div{min-width:0;overflow-wrap:anywhere}
+#paymentTotals small{color:var(--soft)}
+#paymentTotals strong{display:block;font-size:22px;font-weight:550;margin-top:5px;font-variant-numeric:tabular-nums}
+#rangeError{color:var(--amber)}
+#filters input[type=date]{min-width:0;width:100%;min-height:42px}
+#filters label[hidden]{display:none}
+@media(max-width:680px){#filters label{min-width:0}#paymentTotals strong{font-size:19px}}
+.auto{display:flex;flex-wrap:wrap;gap:4px 10px;align-items:center;margin-top:4px}
+.auto .wait{flex-basis:100%;color:var(--warn)}
+@media(max-width:700px){.entry:has(.auto)>div:first-child{flex-basis:100%}}
+.wide{grid-column:1/-1}
+.box textarea,#toolbox textarea{font:450 14px/1.5 Onest,system-ui,sans-serif;width:100%;color:inherit;background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:10px 14px;resize:vertical}
+input:read-only:not([type=date]){background:var(--sunken)}
+
+.receipt-view{width:min(540px,calc(100% - 24px));padding:clamp(16px,4vw,32px);border-radius:22px}
+.receipt-view .actions{display:flex;gap:8px;flex-wrap:wrap;margin:24px 0 0}
+.receipt-view .actions button{font-size:14px;padding:10px 14px}
+.receipt-view .actions button:first-child{background:var(--mint,#99e6cf);color:#102c25}
+.receipt-view p:empty,.receipt-print{display:none}
+.receipt-sheet{overflow-wrap:anywhere;line-height:1.45;text-align:left}
+.receipt-brand{display:flex;align-items:center;gap:10px;font-size:18px;font-weight:700}
+.receipt-sheet h2{margin:24px 0 2px;font-size:24px}
+.receipt-sheet p{margin:0}
+.receipt-value{margin:20px 0;padding:16px 0;border-block:1px solid var(--line)}
+.receipt-value strong{display:block;font-size:28px;font-variant-numeric:tabular-nums}
+.receipt-sheet dl{display:grid;gap:12px;margin:0}
+.receipt-sheet dl>div{display:block;break-inside:avoid}
+.receipt-sheet :is(dt,small){color:var(--soft);font-size:13px}
+.receipt-sheet dd{margin:2px 0;font-size:15px}
+.receipt-sheet h3{margin:20px 0 0;font-size:16px;break-after:avoid}
+.receipt-sheet section{padding:12px 0;border-bottom:1px solid var(--line);break-inside:avoid}
+.receipt-sheet code{display:block;font-size:13px;white-space:normal;word-break:break-all}
+@media print{
+ body:has(.receipt-print) #detail,.receipt-view{display:none!important}
+ body:has(.receipt-print),html:has(.receipt-print){display:block!important;background:white!important;overflow:visible!important;height:auto!important;margin:0!important;padding:0!important;color-scheme:light}
+ body:has(.receipt-print)>.receipt-print{display:block!important;color:#101918;--soft:#475651;--line:#bdccc7;width:100%;max-width:170mm;margin:0 auto}
+ .receipt-print :is(dd,h2,h3,p,code,strong){color:#101918}
+ .receipt-view::backdrop,#detail::backdrop{display:none!important}
+}
+.receipt-sheet dl>div:nth-last-child(-n+2) dd{font:13px/1.5 monospace;word-break:break-all}
+
+#attention{margin:20px 0 24px}
+#attention h2{font-size:16px}
+#attention-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(270px,100%),1fr));gap:10px;margin-top:12px}
+#attention-list a{display:flex;gap:12px;align-items:center;padding:14px 16px;min-height:68px;border-radius:16px;border:1px solid var(--line);background:var(--surface);color:var(--ink);text-decoration:none;font-size:14px;font-weight:550}
+#attention-list a:hover,#attention-list a:focus-visible{border-color:var(--rule);background:var(--sunken)}
+#attention-list strong{flex:none;border-radius:12px;padding:7px 10px;min-width:36px;text-align:center;background:var(--warn-bg);color:var(--warn);font-size:16px}
+#attention-list a span:last-child{margin-left:auto;color:var(--soft);font-size:20px}
+#toolbox .periods{display:grid;gap:8px;min-width:0}
+#toolbox .periods .entry{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;padding:14px 0;gap:10px;border-bottom:1px solid var(--line)}
+#toolbox .periods .entry div{flex:1 1 220px;overflow-wrap:anywhere}
+#toolbox .periods small{display:block;color:var(--soft);margin-top:5px}

@@ -1,4 +1,4 @@
-import {randomBytes} from 'node:crypto'
+import {createHash,randomBytes} from 'node:crypto'
 import {getAddress} from 'ethers/address'
 import {atomic} from './atomic.js'
 
@@ -49,7 +49,11 @@ async function proof(node,row,tx){
   const block=number(r.blockNumber)
   check(block>row.startBlock,409,'Transfer predates invoice')
   check(height-block+1>=required,425,'Waiting for BNB Smart Chain confirmations')
-  const canonical=await rpc(node,'eth_getBlockByNumber',r.blockNumber,false)
+  const [canonical,signed]=await Promise.all([rpc(node,'eth_getBlockByNumber',r.blockNumber,false),rpc(node,'eth_getTransactionByHash',tx)])
+  const tag=row.senderKey?.startsWith('tag:')?row.senderKey.slice(4):''
+  const input='0xa9059cbb'+topic(row.recipient).slice(2)+BigInt(row.units).toString(16).padStart(64,'0')+tag
+  check(signed?.hash===tx&&signed.blockHash===r.blockHash&&signed.from?.toLowerCase()===r.from.toLowerCase()&&
+    signed.to?.toLowerCase()===BSC_USDT.toLowerCase()&&signed.input?.toLowerCase()===input,409,'USDT order mismatch')
   check(canonical&&hashPattern.test(canonical.hash)&&canonical.hash===r.blockHash&&
     number(canonical.number)===block&&canonical.transactions?.[number(r.transactionIndex)]===tx,503,'Block not canonical')
   check(number(canonical.timestamp)>=Math.floor(row.created/1000),409,'Transfer predates invoice')
@@ -62,26 +66,45 @@ async function proof(node,row,tx){
   return {blockHash:canonical.hash,from:r.from.toLowerCase()}
 }
 
+// The same two independent RPC nodes must agree for both money in and money out.
+async function confirmed(row,tx){
+  const [a,b]=await Promise.all(nodes.map(node=>proof(node,row,tx)))
+  check(a.blockHash===b.blockHash&&a.from===b.from,503,'BNB Smart Chain nodes disagree')
+  return a
+}
+
+export async function bscPayoutProof({recipient,units,created},tx){
+  check(typeof tx==='string'&&hashPattern.test(tx)&&validBscAddress(recipient),400,'Invalid TX ID')
+  return confirmed({recipient:recipient.toLowerCase(),units,created,startBlock:0},tx.toLowerCase())
+}
+
 export function bscStore(db){
   db.exec(`CREATE TABLE IF NOT EXISTS bsc_invoices(
     id TEXT PRIMARY KEY, merchant TEXT NOT NULL, requestId TEXT NOT NULL, recipient TEXT NOT NULL,
     units TEXT NOT NULL, orderRef TEXT, created INTEGER NOT NULL, startBlock INTEGER NOT NULL,
     tx TEXT UNIQUE, blockHash TEXT, paidAt INTEGER, UNIQUE(merchant,requestId))`)
+  // A legacy invoice has no sender constraint and must remain exclusive.
+  if(!db.prepare('PRAGMA table_info(bsc_invoices)').all().some(c=>c.name==='senderKey'))
+    db.exec('ALTER TABLE bsc_invoices ADD COLUMN senderKey TEXT')
+  const fingerprint=address=>createHash('sha256').update(address).digest('hex')
+  db.exec('CREATE UNIQUE INDEX IF NOT EXISTS bsc_invoices_by_sender ON bsc_invoices(recipient,units,senderKey) WHERE paidAt IS NULL')
   const raw=id=>db.prepare('SELECT * FROM bsc_invoices WHERE id=?').get(id)
   function view(row){
     if(!row)return
-    const {requestId,startBlock,...invoice}=row
-    return {...invoice,token:'USDT',chain,contract:BSC_USDT,required,status:row.tx?'paid':'pending'}
+    const {requestId,startBlock,senderKey,...invoice}=row
+    return {...invoice,...(senderKey?.startsWith("tag:")?{paymentTag:senderKey.slice(4)}:senderKey?{senderBound:true}:{}),token:'USDT',chain,contract:BSC_USDT,required,status:row.tx?'paid':'pending'}
   }
   const get=id=>view(raw(id))
   const list=merchant=>db.prepare('SELECT * FROM bsc_invoices WHERE merchant=? ORDER BY created DESC,rowid DESC').all(merchant).map(view)
-  async function create(merchant,rid,units,orderRef=null,recipient,guard=()=>{}){
+  async function create(merchant,rid,units,orderRef=null,recipient,guard=()=>{},issued,sender=null,paymentTag=null){
+    check(paymentTag===null||(!sender&&/^44504701[a-f0-9]{32}$/.test(paymentTag)),400,'Invalid payment tag')
+    const senderKey=paymentTag?'tag:'+paymentTag:sender?fingerprint(sender):null
     check(typeof units==='string'&&/^[1-9][0-9]{0,77}$/.test(units)&&BigInt(units)<2n**256n,400,'Invalid USDT units')
     check(validBscAddress(recipient),400,'Invalid BNB Smart Chain recipient')
     recipient=recipient.toLowerCase()
     function existing(){
       const saved=db.prepare('SELECT * FROM bsc_invoices WHERE merchant=? AND requestId=?').get(merchant,rid)
-      if(saved)check(saved.units===units&&saved.recipient===recipient&&saved.orderRef===orderRef,409,'Idempotency key already used')
+      if(saved)check(saved.units===units&&saved.recipient===recipient&&saved.orderRef===orderRef&&saved.senderKey===senderKey,409,'Idempotency key already used')
       return view(saved)
     }
     const previous=existing()
@@ -91,11 +114,13 @@ export function bscStore(db){
       const prev=existing()
       if(prev)return prev
       guard()
-      check(!db.prepare('SELECT 1 FROM bsc_invoices WHERE recipient=? AND units=? AND paidAt IS NULL').get(recipient,units),409,'An invoice for this amount is still open')
+      check(paymentTag||!db.prepare('SELECT 1 FROM bsc_invoices WHERE recipient=? AND units=? AND paidAt IS NULL AND (senderKey IS NULL OR ? IS NULL OR senderKey=?)').get(recipient,units,senderKey,senderKey),409,'An invoice for this amount is still open')
       const id='0x'+randomBytes(32).toString('hex')
-      db.prepare('INSERT INTO bsc_invoices(id,merchant,requestId,recipient,units,orderRef,created,startBlock) VALUES(?,?,?,?,?,?,?,?)')
-        .run(id,merchant,rid,recipient,units,orderRef,Date.now(),floor)
-      return get(id)
+      db.prepare('INSERT INTO bsc_invoices(id,merchant,requestId,recipient,units,orderRef,created,startBlock,senderKey) VALUES(?,?,?,?,?,?,?,?,?)')
+        .run(id,merchant,rid,recipient,units,orderRef,Date.now(),floor,senderKey)
+      const created=get(id)
+      issued?.(created)
+      return created
     })
   }
   async function verify(invoice,hash){
@@ -107,8 +132,8 @@ export function bscStore(db){
       return view(current)
     }
     if(row.tx)return settled(row)
-    const [a,b]=await Promise.all(nodes.map(node=>proof(node,row,tx)))
-    check(a.blockHash===b.blockHash&&a.from===b.from,503,'BNB Smart Chain nodes disagree')
+    const a=await confirmed(row,tx)
+    check(!row.senderKey||row.senderKey.startsWith("tag:")||fingerprint(a.from)===row.senderKey,409,'Wrong sending wallet')
     return atomic(db,()=>{
       const current=raw(row.id)
       if(current.tx)return settled(current)
@@ -117,5 +142,23 @@ export function bscStore(db){
       return get(row.id)
     })
   }
-  return {create,get,list,verify}
+  async function detect(id,cursor){
+    const row=raw(id)
+    if(!row||row.tx||(row.senderKey&&!row.senderKey.startsWith("tag:")))return {row:view(row)}
+    const safe=(await head(nodes[0]))-required+1
+    const from=Math.max(row.startBlock+1,(cursor||0)-16)
+    if(safe<from)return {row:view(row),cursor}
+    const to=Math.min(safe,from+499)
+    const logs=await rpc(nodes[0],'eth_getLogs',{address:BSC_USDT,fromBlock:'0x'+from.toString(16),
+      toBlock:'0x'+to.toString(16),topics:[transfer,null,topic(row.recipient)]})
+    check(Array.isArray(logs),503,'Invalid log data')
+    for(const log of logs){
+      if(log.removed||!hashPattern.test(log.data)||BigInt(log.data)!==BigInt(row.units)||
+        !hashPattern.test(log.transactionHash)||db.prepare('SELECT 1 FROM bsc_invoices WHERE tx=?').get(log.transactionHash))continue
+      try{return {row:await verify(row,log.transactionHash)}}
+      catch(error){if(error.status!==409)throw error}
+    }
+    return {row:get(id),cursor:to}
+  }
+  return {detect,create,get,list,verify}
 }

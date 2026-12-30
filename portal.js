@@ -13,7 +13,7 @@ function draw(){
   message.textContent=t('Tautan berlaku hingga ','Link expires ')+date(summary.expires)+' · '+new Date(summary.expires).toLocaleTimeString()
   orders.replaceChildren(...summary.items.map(r=>{
     const a=document.createElement('a'),left=document.createElement('span'),info=document.createElement('small'),right=document.createElement('strong')
-    a.href='/checkout#'+r.id
+    a.href=(r.paymentTag?'/checkout/v2#':'/checkout#')+r.id
     const digits=r.token==='KAS'?8:18,units=r.units.padStart(digits+1,'0')
     left.textContent=r.orderRef
     info.textContent=date(r.created)+' · '+({paid:t('Lunas','Paid'),underpaid:t('Kurang bayar','Underpaid'),pending:t('Belum dibayar','Pending'),confirming:t('Menunggu konfirmasi','Confirming')})[r.status]

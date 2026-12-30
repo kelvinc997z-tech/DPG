@@ -13,13 +13,21 @@
 <section class="card">
   <a href="/dashboard">Kembali ke dasbor</a>
   <h1>QRIS Sandbox</h1>
-  <p>Buat tagihan rupiah untuk diuji di simulator Midtrans. Gunakan data uji. Tagihan ini tidak menerima dana sungguhan.</p>
+  <p>Gunakan data contoh di simulator Midtrans. Tagihan ini tidak menerima uang asli.</p>
   <form id="create-qris">
     <label>Nominal (Rp) <input name="amount" type="number" min="1500" max="10000000" step="1" required></label>
-    <button type="submit">Buat QRIS uji</button>
+    <button class="primary" type="submit">Buat QRIS</button>
   </form>
   <p id="result" role="status"></p>
-  <p><a id="checkout-link" hidden>Buka checkout uji</a></p>
+  <p><a id="checkout-link" hidden target="_blank" rel="noopener noreferrer">Buka checkout ↗</a></p>
+</section>
+<section class="card">
+  <div class="history-heading">
+    <h2>Riwayat QRIS</h2>
+    <button id="reload-orders" type="button">Muat ulang</button>
+  </div>
+  <p id="history-state" role="status">Memuat tagihan…</p>
+  <ol id="orders" aria-label="Tagihan terbaru"></ol>
 </section>
 </main>
 </body>
