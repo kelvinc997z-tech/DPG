@@ -102,7 +102,7 @@ export function kaspaStore(db,addresses,owner=()=>null){
   // A round of checks reads the orders that are open, not every order ever made.
   db.exec('CREATE INDEX IF NOT EXISTS kas_claimed ON kas_orders(checkedAt) WHERE paidAt IS NULL AND tx IS NOT NULL')
   db.exec('CREATE INDEX IF NOT EXISTS kas_recipient ON kas_orders(recipient)')
-  const {revoke,accept,outranked}=revocation(db,'kas_orders',row=>view(row&&{...row,shared:1}))
+  const {revoke,accept,outranked,contested}=revocation(db,'kas_orders',row=>view(row&&{...row,shared:1}))
   const fields='id,requestId,recipient,units,created,startScore,tx,blockHash,paidAt,checkedAt,orderRef'
   const invoices=`(SELECT ${fields},NULL AS senderKey,NULL AS revokedAt,0 AS shared FROM kas_invoices UNION ALL SELECT ${fields},senderKey,revokedAt,1 AS shared FROM kas_orders)`
   const counted=id=>db.prepare(`SELECT * FROM kas_payments WHERE invoice=?
@@ -275,18 +275,38 @@ export function kaspaStore(db,addresses,owner=()=>null){
       catch{retry.set(row.id,now+60000)}
     }
   }
-  async function detect(id){
-    const row=get(id)
-    if(!row?.shared||(row.senderKey&&!row.senderKey.startsWith('tag:'))||row.paidAt||row.tx||outranked(row))return view(row)
-    const tip=await score()
-    const {txs}=await history(row.recipient,row.created)
-    const candidates=incoming(txs,row.recipient).filter(({tx,amount})=>
-      matchesPayload(row,tx)&&tx.is_accepted===true&&tx.accepting_block_blue_score>row.startScore&&amount===BigInt(row.units)&&
-      !db.prepare('SELECT 1 FROM kas_payments WHERE tx=?').get(tx.transaction_id))
-    // A listing is a hint only. Verify the precise transaction through the normal claim path.
-    if(candidates.length===1&&tip>=candidates[0].tx.accepting_block_blue_score)
-      return verify(row,candidates[0].tx.transaction_id)
-    return view(get(id))
+  // Looks for the payments of many orders with one history read per shop address,
+  // for at most two addresses a round. A listing is a hint only: verify() claims the transaction.
+  async function find(jobs){
+    const found=new Map(),shops=new Map()
+    for(const job of jobs){
+      const row=get(job.id)
+      if(!row?.shared||(row.senderKey&&!row.senderKey.startsWith('tag:'))||row.paidAt||row.tx||outranked(row))found.set(job.id,{row:view(row)})
+      else if(shops.has(row.recipient))shops.get(row.recipient).push({row,since:Math.max(row.created,job.cursor||0)})
+      else if(shops.size<2)shops.set(row.recipient,[{row,since:Math.max(row.created,job.cursor||0)}])
+    }
+    if(!shops.size)return {found}
+    let checks=4
+    try{
+      const tip=await score()
+      for(const [recipient,orders] of shops){
+        const started=Date.now()
+        const {txs,complete}=await history(recipient,Math.min(...orders.map(o=>o.since)))
+        const paid=incoming(txs,recipient)
+        for(const {row} of orders){
+          const matches=paid.filter(({tx,amount})=>
+            matchesPayload(row,tx)&&tx.is_accepted===true&&tx.accepting_block_blue_score>row.startScore&&amount===BigInt(row.units)&&
+            !db.prepare('SELECT 1 FROM kas_payments WHERE tx=?').get(tx.transaction_id))
+          // Two equal transfers are not told apart here. The TX ID decides which one was meant.
+          if(matches.length===1&&tip>=matches[0].tx.accepting_block_blue_score){
+            if(!checks--)return {found}
+            try{found.set(row.id,{row:await verify(row,matches[0].tx.transaction_id)})}
+            catch{found.set(row.id,{row:view(get(row.id)),soon:true})}
+          }else found.set(row.id,{row:view(get(row.id)),cursor:complete&&!matches.length?started:null})
+        }
+      }
+      return {found}
+    }catch{return {found,failed:true}}
   }
   async function payoutProof({recipient,units,created},hash){
     requireValue(typeof hash==='string'&&hex.test(hash)&&validKaspa(recipient),400,'Invalid TX ID')
@@ -304,7 +324,7 @@ export function kaspaStore(db,addresses,owner=()=>null){
     requireValue(await score()-accepted>=CONFIRMATIONS,425,'Waiting for Kaspa confirmations')
     return {from,blockHash:tx.accepting_block_hash}
   }
-  return {payoutProof,revoke,accept,detect,create,createOrder,verify,view,get,byRequest,watch,sweep,waiting,
+  return {payoutProof,revoke,accept,contested,find,create,createOrder,verify,view,get,byRequest,watch,sweep,waiting,
     list:(limit=100,pool=addresses)=>db.prepare(`SELECT * FROM ${invoices}
       WHERE recipient IN (SELECT value FROM json_each(?)) ORDER BY created DESC LIMIT ?`)
       .all(JSON.stringify(pool),limit).map(view)}
