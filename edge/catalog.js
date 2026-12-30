@@ -39,10 +39,12 @@ export function catalog(db,check,frozen=()=>false){
     // Never route money to a client-supplied address. Newest registered wallet first.
     const pool=accounts.addresses(m).filter(eligible).reverse()
     check(pool.length,409,'Wallet unavailable')
+    // Payments here are matched by amount alone, so an address rests for a day after a link for the
+    // same amount was revoked. Its transfer may still be on the way.
     const available=address=>kas
       ?!get('SELECT 1 FROM kas_invoices WHERE recipient=? AND paidAt IS NULL',address)&&
-       !get('SELECT 1 FROM kas_orders WHERE recipient=? AND units=? AND paidAt IS NULL',address,units)
-      :!get('SELECT 1 FROM bsc_invoices WHERE recipient=? AND units=? AND paidAt IS NULL',address,units)
+       !get('SELECT 1 FROM kas_orders WHERE recipient=? AND units=? AND paidAt IS NULL AND (revokedAt IS NULL OR revokedAt>?)',address,units,Date.now()-day)
+      :!get('SELECT 1 FROM bsc_invoices WHERE recipient=? AND units=? AND paidAt IS NULL AND (revokedAt IS NULL OR revokedAt>?)',address,units,Date.now()-day)
     const ref=prior?.ref||'DPG-'+proof.slice(0,24)
     const order={ref,name,units,token,shop:accounts.name(m),created:prior?.created||now}
     const guard=(expected,tag)=>()=>{

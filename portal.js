@@ -16,7 +16,7 @@ function draw(){
     a.href=(r.paymentTag?'/checkout/v2#':'/checkout#')+r.id
     const digits=r.token==='KAS'?8:18,units=r.units.padStart(digits+1,'0')
     left.textContent=r.orderRef
-    info.textContent=date(r.created)+' · '+({paid:t('Lunas','Paid'),underpaid:t('Kurang bayar','Underpaid'),pending:t('Belum dibayar','Pending'),confirming:t('Menunggu konfirmasi','Confirming')})[r.status]
+    info.textContent=date(r.created)+' · '+({paid:t('Lunas','Paid'),revoked:t('Dicabut','Revoked'),underpaid:t('Kurang bayar','Underpaid'),pending:t('Belum dibayar','Pending'),confirming:t('Menunggu konfirmasi','Confirming')})[r.status]
     right.textContent=units.slice(0,-digits)+t(',','.')+units.slice(-digits).replace(/0+$/,'').padEnd(2,'0')+' '+r.token+' ↗'
     left.append(info)
     a.append(left,right)
