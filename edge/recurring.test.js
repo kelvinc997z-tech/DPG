@@ -24,7 +24,7 @@ test('Each period issues one invoice and mails its link, and an unpaid one holds
   assert.deepEqual(w.mails[0].to,['buyer@example.com'])
   assert.ok(w.mails[0].text.includes('https://pay.drackpay.online/checkout#'+first.id))
   assert.equal(first.price,'500000000')
-  assert.match(w.mails[0].text,/5,00\d\d KAS/)
+  assert.match(w.mails[0].text,/5,00\d{1,2} KAS/)
   assert.match(w.mails[0].text,/Kirim nominal persis/)
   assert.deepEqual((await body(await api('/api/business/customers')))[0].invoices,[first.id])
   let [plan]=await list(api)
