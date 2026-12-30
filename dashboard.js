@@ -87,6 +87,9 @@ const state=row=>el('span',{class:'states'},
 // ---- requests
 
 const translations={
+  'Try again in one minute':'Terlalu banyak permintaan. Coba lagi dalam satu menit.',
+  'Email unavailable':'Kode tidak bisa dikirim ke email. Coba lagi nanti.',
+  'Address unavailable':'Alamat ini sudah pernah didaftarkan. Gunakan alamat lain.',
   'Webhook domain not verified':'Catatan TXT belum ditemukan. Periksa nama host dan tunggu pembaruan DNS.',
   'Invalid webhook URL':'Gunakan URL HTTPS publik tanpa parameter.',
   'Order changed':'Pesanan sudah diproses atau kedaluwarsa. Muat ulang daftar.',
@@ -466,7 +469,8 @@ async function load(){
       const nodes=await workspace(name,report)
       if(mine!==turn)return
       $('workspace').replaceChildren(...nodes.filter(Boolean))
-      if(name==='settings')$('workspace').prepend($('receiving'))
+      // Email accounts change each address on its own row instead.
+      if(name==='settings'&&!methods.emailAccount)$('workspace').prepend($('receiving'))
     }
     if(list){
       shown=list.items;next=list.next;renderInvoices(list.total)
@@ -1089,9 +1093,18 @@ function payoutWorkspace(data,submit,list,focus){
     list(t('Dibatalkan','Cancelled'),data.filter(r=>r.state==='cancelled').map(row))]
 }
 
+function editAddress({token,chain}){
+  const {form,update}=addressForm(methods.bsc)
+  update(token)
+  popup(token+' · '+network(chain),
+    recipient(token)&&note(t('Tagihan yang sudah dibuat tetap memakai alamat lama.','Existing invoices keep the old address.')),form)
+}
+
 async function workspace(kind,report){
   if(kind==='analytics')return analytics(report)
-  if(kind==='settings')return [box(methods.shop||'DRACK Pay',...report.assets.map(a=>entry(a.token,network(a.chain),recipient(a.token)||'—')),el('a',{href:'#team'},t('Kelola tim','Manage team')))]
+  if(kind==='settings')return [box(methods.shop||'DRACK Pay',...report.assets.map(a=>entry(a.token,network(a.chain),
+    el('span',{class:'address'},recipient(a.token)||t('Belum ada alamat','No address yet')),
+    methods.emailAccount&&action(recipient(a.token)?t('Ganti alamat','Change address'):t('Tambah alamat','Add address'),()=>editAddress(a)))),el('a',{href:'#team'},t('Kelola tim','Manage team')))]
   if(!methods.emailAccount)return [box(t('Akun email diperlukan','Email account required'),note(t('Masuk dengan email merchant untuk mengakses menu ini.','Sign in with a merchant email to access this page.')))]
   if(kind==='verification'){
     const [ui,items]=await Promise.all([import('./verification.js'),business(kind)])
