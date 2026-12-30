@@ -6,16 +6,20 @@
 <title>Admin · DRACK Pay</title>
 <link rel="icon" href="/assets/logo.png">
 <link rel="stylesheet" href="/admin.css">
+<link rel="stylesheet" href="/verification.css">
 <script src="/admin.js" defer></script>
 </head>
 <body>
 <header>
   <strong><img src="/assets/logo.png" alt="" width="34" height="34">DRACK Pay <small>Admin</small></strong>
   <nav hidden id="nav">
+    <a href="/login#merchant">Masuk ke toko</a>
     <button data-tab="merchants">Merchant</button>
     <button data-tab="transactions">Transaksi</button>
     <button data-tab="settings" hidden>Pengaturan</button>
+    <button data-tab="verification" hidden>KYC / KYB</button>
     <button data-tab="applications" hidden>Pengajuan</button>
+    <button data-tab="kas-buy" hidden>Beli KAS · Sandbox</button>
     <button data-tab="swaps" hidden>Swap</button>
   </nav>
   <button hidden id="logout">Keluar</button>
@@ -35,11 +39,41 @@
   </section>
   <div id="app" hidden>
     <div class="heading"><div><p id="role"></p><h1 id="heading"></h1></div><button id="refresh">Muat ulang</button></div>
+    <section id="kas-buy" hidden>
+      <h2>Pembelian KAS lewat QRIS · Sandbox</h2>
+      <p id="kas-info" role="status"></p>
+      <ul id="kas-checks" aria-label="Kesiapan QRIS"></ul>
+      <form id="kas-rate">
+        <label>Kurs rupiah per KAS<input name="rate" type="number" min="1" max="100000000" step="1" required></label>
+        <button>Simpan kurs</button>
+      </form>
+      <p id="kas-code-status"></p>
+      <button type="button" id="kas-issue-code">Buat kode akses Wallet</button>
+      <p id="kas-code" role="status"></p>
+      <form id="kas-quote" hidden>
+        <h3>Tautan dengan verifikasi manual</h3>
+        <label>Total rupiah<input name="idr" type="number" min="1500" max="10000000" required></label>
+        <label>KAS bersih yang diterima<input name="kas" inputmode="decimal" placeholder="10,25" required></label>
+        <label>Alamat Kaspa pembeli<input name="wallet" placeholder="kaspa:…" required></label>
+        <button>Buat tautan</button>
+      </form>
+      <div id="kas-orders"></div>
+    </section>
     <section id="swaps" hidden></section>
+    <section id="verification" hidden></section>
     <section id="applications" hidden></section>
     <section id="merchants" hidden>
-      <div class="toolbar"><input id="search" type="search" placeholder="Cari nama, email, atau ID merchant" aria-label="Cari merchant"><span id="count"></span></div>
-      <div class="panel"><table><thead><tr><th>Merchant</th><th>Email</th><th>Transaksi terakhir</th><th>Transaksi</th><th></th></tr></thead><tbody id="stores"></tbody></table><p hidden class="empty" id="noStores">Tidak ada merchant.</p></div>
+      <div class="toolbar"><input id="search" type="search" placeholder="Cari nama, email, atau ID merchant" aria-label="Cari merchant"><select id="storeStatus" aria-label="Status merchant"><option value="">Semua status</option><option value="active">Aktif</option><option value="frozen">Dibekukan</option></select><span id="count"></span></div>
+      <div class="panel"><table><thead><tr><th>Merchant</th><th>Email</th><th>Status</th><th>Transaksi terakhir</th><th>Transaksi</th><th>Tindakan</th></tr></thead><tbody id="stores"></tbody></table><p hidden class="empty" id="noStores">Tidak ada merchant.</p></div>
+      <details id="statusHistory" hidden><summary>Riwayat pembekuan</summary><div id="statusEvents"></div></details>
+      <dialog id="statusDialog" aria-labelledby="statusTitle">
+        <form id="changeStatus">
+          <h2 id="statusTitle"></h2><p id="targetStore"></p><p id="statusImpact"></p>
+          <label>Alasan internal<input name="reason" minlength="3" maxlength="200" required autocomplete="off"></label>
+          <p id="statusError" role="alert"></p>
+          <div class="toolbar"><button type="button" id="cancelStatus">Batal</button><button id="submitStatus"></button></div>
+        </form>
+      </dialog>
     </section>
     <section id="transactions" hidden>
       <form class="toolbar" id="filters">
@@ -70,6 +104,15 @@
       <p id="explain"></p>
       <h2>Akun yang memiliki akses</h2>
       <div class="panel"><table><thead><tr><th>Email</th><th>Hak akses</th><th>Merchant</th><th></th></tr></thead><tbody id="accounts"></tbody></table></div>
+      <h2>Log akses</h2>
+      <form class="toolbar" id="audit-filter">
+        <label>Email akun<input name="email" type="email" maxlength="254" autocomplete="off"></label>
+        <label>Merchant<select name="merchant" id="audit-store"></select></label>
+        <button>Terapkan filter</button>
+      </form>
+      <div class="panel"><table><thead><tr><th>Waktu (WIB)</th><th>Pelaku</th><th>Tindakan</th><th>Email akun</th><th>Merchant</th></tr></thead><tbody id="audit-results"></tbody></table>
+      <p id="audit-empty" class="empty" hidden>Tidak ada log yang cocok.</p></div>
+      <div class="toolbar"><button type="button" id="audit-prev" disabled>Sebelumnya</button><button type="button" id="audit-next" disabled>Berikutnya</button></div>
     </section>
     <p role="status" id="message"></p>
   </div>

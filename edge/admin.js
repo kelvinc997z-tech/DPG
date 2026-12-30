@@ -1,3 +1,5 @@
+import {verification} from './verification.js'
+import {applications} from './services.js'
 import {createHash,randomBytes} from 'node:crypto'
 
 const hash=value=>createHash('sha256').update(value).digest('hex')
@@ -19,7 +21,7 @@ const history=`WITH invoices AS (
   UNION ALL
   SELECT merchant,id,orderRef,recipient,'USDT',tx,units,paidAt,'confirmed' FROM bsc_invoices WHERE paidAt IS NOT NULL
 )`
-export function administration(db,env,mail,check,json){
+export function administration(db,env,mail,check,json,qris){
   const get=(sql,...args)=>db.prepare(sql).get(...args)
   const all=(sql,...args)=>db.prepare(sql).all(...args)
   const run=(sql,...args)=>db.prepare(sql).run(...args)
@@ -27,10 +29,13 @@ export function administration(db,env,mail,check,json){
   db.exec('CREATE TABLE IF NOT EXISTS admin_sessions(id TEXT PRIMARY KEY,email TEXT NOT NULL,expires INTEGER NOT NULL)')
   db.exec('CREATE TABLE IF NOT EXISTS admin_events(actor TEXT,target TEXT,action TEXT,merchant TEXT,at INTEGER)')
   db.exec('CREATE TABLE IF NOT EXISTS swap_invites(id TEXT PRIMARY KEY,digest TEXT UNIQUE,country TEXT,expires INTEGER)')
-  const owner=env.ADMIN_OWNER_EMAIL?hash(normalize(env.ADMIN_OWNER_EMAIL)):defaultOwner
+  db.exec('CREATE TABLE IF NOT EXISTS merchant_freezes(merchant TEXT PRIMARY KEY REFERENCES merchants(id),at INTEGER NOT NULL,reason TEXT NOT NULL)')
+  const frozen=id=>!!get('SELECT 1 FROM merchant_freezes WHERE merchant=?',id)
+  const owner=env.ADMIN_OWNER_SHA256??(env.ADMIN_OWNER_EMAIL?hash(normalize(env.ADMIN_OWNER_EMAIL)):defaultOwner)
   function access(email){
     if(hash(email)===owner)return {role:'owner',email,merchant:null}
     const entry=get('SELECT merchant FROM admin_access WHERE email=?',email)
+    if(entry?.merchant&&frozen(entry.merchant))return
     if(entry)return {role:entry.merchant?'staff':'viewer',email,merchant:entry.merchant}
   }
   function clear(email){
@@ -67,6 +72,31 @@ export function administration(db,env,mail,check,json){
     const session=get('SELECT email FROM admin_sessions WHERE id=? AND expires>?',sid,Date.now())
     const user=session&&access(session.email)
     check(user,401,'Unauthorized')
+    if(path==='merchant-status'){
+      check(user.role==='owner',403,'Access denied')
+      if(!post)return json(all(`SELECT actor,merchant,at,target reason,action FROM admin_events
+        WHERE action IN ('freeze','unfreeze') ORDER BY rowid DESC LIMIT 100`))
+      const {merchant,action}=data
+      const reason=typeof data.reason==='string'?data.reason.trim():''
+      check(typeof merchant==='string'&&get('SELECT id FROM merchants WHERE id=?',merchant),404,'Unknown merchant')
+      check(['freeze','unfreeze'].includes(action)&&reason.length>=3&&reason.length<=200,400,'Invalid status change')
+      const freeze=action==='freeze',now=Date.now()
+      db.transactionSync(()=>{
+        check(frozen(merchant)!==freeze,409,'Merchant status changed')
+        if(freeze)run('INSERT INTO merchant_freezes VALUES(?,?,?)',merchant,now,reason)
+        else run('DELETE FROM merchant_freezes WHERE merchant=?',merchant)
+        run('DELETE FROM sessions WHERE merchant=?',merchant)
+        run("DELETE FROM challenges WHERE scope!='admin' AND email IN (SELECT email FROM identities WHERE merchant=?)",merchant)
+        for(const staff of all('SELECT email FROM admin_access WHERE merchant=?',merchant))clear(staff.email)
+        run('INSERT INTO admin_events VALUES(?,?,?,?,?)',user.email,reason,action,merchant,now)
+      })
+      return json({merchant,frozen:freeze})
+    }
+    if(path==='kas-buy'){
+      check(user.role==='owner',403,'Access denied')
+      if(post)limit('kas-buy:'+peer,12)
+      return qris.purchases(user.email,post?data:null)
+    }
     if(path==='swaps'){
       check(!post&&user.role==='owner',403,'Access denied')
       return json(all('SELECT provider,data,result,updated FROM swap_pilot_quotes WHERE claimed=1 ORDER BY rowid DESC LIMIT 100').map(r=>{
@@ -74,15 +104,15 @@ export function administration(db,env,mail,check,json){
         return {provider:r.provider,amount:q.amount,network:q.route.id,status:JSON.parse(r.result||'null')?.status||'unknown',updated:r.updated}
       }))
     }
+    if(path==='verification'){
+      check(user.role==='owner',403,'Access denied')
+      if(post)limit('verification:'+peer,30)
+      return json(handler.verification(null,post?data:null,user.email,post?null:params.get('id')))
+    }
     if(path==='applications'){
       check(user.role==='owner',403,'Access denied')
-      if(!post)return json(all("SELECT b.id,b.created,b.data,m.name FROM business b JOIN merchants m ON b.merchant=m.id WHERE kind='services' ORDER BY b.created DESC").map(r=>({...r,data:JSON.parse(r.data)})))
-      check(['review','rejected','waiting'].includes(data.status),400,'Invalid status')
-      const entry=get("SELECT * FROM business WHERE id=? AND kind='services'",data.id)
-      check(entry&&JSON.parse(entry.data).status!=='rejected',409,'Request closed')
-      run('UPDATE business SET data=? WHERE id=?',JSON.stringify({...JSON.parse(entry.data),status:data.status}),data.id)
-      run('INSERT INTO admin_events VALUES(?,?,?,?,?)',user.email,data.id,data.status,entry.merchant,Date.now())
-      return json({ok:true})
+      if(post)limit('applications:'+peer,30)
+      return json(handler.applications(null,post?data:null,user.email))
     }
     if(path==='pilot'){
       check(user.role==='owner',403,'Access denied')
@@ -125,9 +155,20 @@ export function administration(db,env,mail,check,json){
     }
     check(!post,405,'Method not allowed')
     if(path==='me')return json(user)
+    if(path==='access-audit'){
+      check(user.role==='owner',403,'Access denied')
+      const email=normalize(params.get('email')),merchant=params.get('merchant')||''
+      const offset=Number(params.get('offset')||0)
+      check((!email||(email.length<=254&&emailPattern.test(email)))&&merchant.length<=128&&Number.isSafeInteger(offset)&&offset>=0,400,'Invalid filter')
+      const rows=all(`SELECT e.actor,e.target,e.action,e.merchant,e.at,m.name
+        FROM admin_events e LEFT JOIN merchants m ON m.id=e.merchant
+        WHERE e.action IN ('add','remove') AND (?='' OR e.target=?) AND (?='' OR e.merchant=?)
+        ORDER BY e.at DESC,e.rowid DESC LIMIT 26 OFFSET ?`,email,email,merchant,merchant,offset)
+      return json({items:rows.slice(0,25),more:rows.length>25})
+    }
     if(path==='merchants'){
-      return json(all(history+` SELECT m.id,m.name,i.email,count(t.tx) total,max(t.at) latest
-        FROM merchants m LEFT JOIN identities i ON i.merchant=m.id LEFT JOIN transfers t ON t.merchant=m.id
+      return json(all(history+` SELECT m.id,m.name,i.email,count(t.tx) total,max(t.at) latest,f.at frozenAt
+        FROM merchants m LEFT JOIN merchant_freezes f ON m.id=f.merchant LEFT JOIN identities i ON i.merchant=m.id LEFT JOIN transfers t ON t.merchant=m.id
         WHERE (? IS NULL OR m.id=?) GROUP BY m.id ORDER BY latest DESC,m.name,m.id`,user.merchant,user.merchant))
     }
     check(path==='transactions',404,'Not found')
@@ -142,6 +183,10 @@ export function administration(db,env,mail,check,json){
     return json({items:rows.slice(0,25),more:rows.length>25})
   }
 
+  handler.isOwner=email=>hash(normalize(email))===owner
+  handler.frozen=frozen
+  handler.verification=verification(db,check,env,frozen)
+  handler.applications=applications(db,check,env,frozen)
   handler.team=(merchant,data,actor)=>{
     if(!data)return all('SELECT email,created FROM admin_access WHERE merchant=?',merchant)
     const email=normalize(data.email),remove=data.action==='remove'

@@ -24,15 +24,15 @@ function draw(){
     plan.active?t('Tagihan langganan Anda dari toko ini.','Your subscription invoices from this shop.'):
     t('Toko ini tidak lagi menerbitkan tagihan otomatis.','This shop no longer issues automatic invoices.')
   if(!plan)return
-  const {bill}=plan,open=bill&&bill.status!=='paid',running=plan.active&&!plan.stopped
-  const status=bill&&({paid:t('Lunas','Paid'),underpaid:t('Kurang bayar','Underpaid'),confirming:t('Menunggu konfirmasi','Confirming')}[bill.status]||t('Belum dibayar','Awaiting payment'))
+  const {bill}=plan,revoked=bill?.status==='revoked',open=bill&&bill.status!=='paid',running=plan.active&&!plan.stopped
+  const status=bill&&({paid:t('Lunas','Paid'),revoked:t('Dicabut','Revoked'),underpaid:t('Kurang bayar','Underpaid'),confirming:t('Menunggu konfirmasi','Confirming')}[bill.status]||t('Belum dibayar','Awaiting payment'))
   list.replaceChildren(...[
     row(t('Nominal','Amount'),money(plan.units,plan.token)),
     row(t('Ditagih tiap','Billed every'),plan.days+t(' hari',' days')),
     bill&&row(t('Tagihan ','Invoice ')+date(bill.period),status),
     running&&row(t('Tagihan berikutnya','Next invoice'),date(plan.next))
   ].filter(Boolean).flat())
-  pay.hidden=!bill
+  pay.hidden=!bill||revoked
   if(bill)pay.href='/checkout#'+bill.id
   pay.textContent=open?t('Buka tagihan','Open invoice'):t('Lihat bukti pembayaran','View receipt')
   $('control').hidden=!plan.active&&!plan.stopped

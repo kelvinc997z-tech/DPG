@@ -20,10 +20,11 @@ test('Each code goes to one paid invoice, and never before the payment',async t=
   assert.equal((await w.buy(id)).status,409,'nothing in stock')
   assert.deepEqual(await body(await w.products({action:'codes',id,codes:['AAA','BBB','AAA',' CCC ']})),{added:3,skipped:1})
   const made=[]
-  // Same price on one wallet: each is paid before the next is made.
   for(let i=0;i<2;i++){
     const invoice=await body(await w.buy(id))
     assert.equal(invoice.product,'Voucher')
+    assert.equal(invoice.price,'500')
+    assert.notEqual(invoice.units,'500')
     assert.deepEqual(await body(await w.open(invoice.id)),{name:'Voucher',state:'locked',content:null})
     w.paid(invoice.id)
     made.push(invoice.id)
@@ -61,9 +62,11 @@ test('An open order holds one code for a day, and a late payer gets the next one
   w.paid(slow.id)
   assert.equal((await body(await w.open(slow.id))).state,'short')
   assert.equal((await body(await w.products()))[0].short,1)
+  assert.equal((await body(await w.api('/api/business/attention'))).goods,1)
   assert.equal((await w.products({action:'remove',id})).status,409)
   await body(await w.products({action:'codes',id,codes:['LATE']}))
   assert.equal((await body(await w.products()))[0].short,0)
+  assert.equal((await body(await w.api('/api/business/attention'))).goods,0)
   assert.equal((await body(await w.open(slow.id))).content,'LATE')
 })
 
@@ -80,6 +83,7 @@ test('The price is fixed, other shops see nothing, and bad input is refused',asy
   const codes=await w.create('codes')
   for(const list of [[],['a\nb'],[''],['x'.repeat(201)],'abc',[1]])assert.equal((await w.products({action:'codes',id:codes,codes:list})).status,400)
   const invoice=await body(await w.buy(id))
+  assert.equal((await w.buy(codes,invoice.orderRef)).status,409,'a retry cannot attach a different product')
   await body(await w.products({action:'text',id,content:'https://example.com/new'}))
   w.paid(invoice.id)
   assert.equal((await body(await w.open(invoice.id))).content,'https://example.com/new')

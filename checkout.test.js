@@ -179,4 +179,9 @@ test('QR contains only a pending mainnet invoice link on the canonical checkout 
   renderer(row,host)
   renderer({...row,token:'USDT',chain:'0x38'},host)
   assert.deepEqual(values,[host+'/checkout#'+row.id,host+'/checkout#'+row.id])
+  const marked={...row,paymentTag:'44504701'+'ab'.repeat(16)}
+  renderer(marked,host)
+  assert.equal(values.at(-1),host+'/checkout/v2#'+row.id)
+  const native=runInNewContext(readFileSync('invoice-qr.js','utf8')+';walletQR',{qrcode:()=>{throw Error('unsafe fallback')}})
+  assert.equal(native({...marked,units:'5',recipient:'kaspa:'+'a'.repeat(61)},false),null)
 })

@@ -6,6 +6,7 @@
 <title>DRACK Pay · Dasbor merchant</title>
 <link rel="icon" href="/assets/logo.png">
 <link rel="stylesheet" href="/dashboard.css">
+<link rel="stylesheet" href="/verification.css">
 <script src="/wallet.js" defer></script>
 <script src="/qr-lib.js" defer></script>
 <script src="/invoice-qr.js" defer></script>
@@ -29,12 +30,14 @@
       <a href="#subscriptions" data-view="subscriptions"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11a9 9 0 0 1 15-6l3 3M21 3v5h-5M21 13a9 9 0 0 1-15 6l-3-3M3 21v-5h5"/></svg><span data-en="Subscriptions">Langganan</span></a>
       <a href="#customers" data-view="customers"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 21v-2a6 6 0 0 1 12 0v2M14 7a4 4 0 1 1-8 0 4 4 0 1 1 8 0M17 4q6 4 0 7M18 14q4 2 3 7"/></svg><span data-en="Customers">Pelanggan</span></a>
       <small data-en="Business">Bisnis</small>
+      <a href="#payouts" data-view="payouts"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20 20 4M5 4h15v15"/></svg><span data-en="Wallet transfers">Transfer dompet</span></a>
       <a href="#swap" data-view="swap"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 20V4l-4 4M5 4l4 4M19 4v16l-4-4M19 20l4-4"/></svg><span data-en="Swap">Tukar aset</span></a>
+      <a href="#verification" data-view="verification"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h18v14H3zM6 16q3-5 6 0M9 8a2 2 0 1 1 0 4 2 2 0 0 1 0-4M14 12l1.5 1.5 3-3"/></svg><span data-en="Verification">Verifikasi</span></a>
       <a href="#services" data-view="services"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9l9-6 9 6H3zM6 12v6m6-6v6m6-6v6M3 21h18"/></svg><span data-en="Services">Layanan</span></a>
       <a href="#developers" data-view="developers"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 6l-5 6 5 6M17 6l5 6-5 6M14 3l-4 18"/></svg><span data-en="Developers">Pengembang</span></a>
       <a href="#team" data-view="team"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2l9 4v6q0 6-9 10-9-4-9-10V6zM8 12l3 3 5-6"/></svg><span data-en="Team">Tim</span></a>
       <a href="#settings" data-view="settings"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h4m4 0h10M3 17h10m4 0h4M11 7a2 2 0 1 1-4 0 2 2 0 1 1 4 0M17 17a2 2 0 1 1-4 0 2 2 0 1 1 4 0"/></svg><span data-en="Settings">Pengaturan</span></a>
-      <a id="qris-sandbox" href="/qris" hidden>QRIS Sandbox</a>
+      <a id="qris-sandbox" href="/qris" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3h6v6H3zM15 3h6v6h-6zM3 15h6v6H3zM15 15h3v3h3M15 21h3M21 15v1"/></svg><span>QRIS Sandbox</span></a>
     </nav>
     <div class="controls">
       <button type="button" id="language" lang="en" aria-label="Switch to English">EN</button>
@@ -62,6 +65,10 @@
     <button type="button" class="primary" id="new" data-en="Create payment link">Buat tautan pembayaran</button>
   </div>
 
+  <section id="attention" hidden aria-labelledby="attention-title">
+    <h2 id="attention-title" data-en="Needs attention">Perlu ditindaklanjuti</h2>
+    <div id="attention-list"></div>
+  </section>
   <div id="overview" aria-busy="true">
     <div class="filters">
       <label hidden><span data-en="Asset">Aset</span><select id="assetView"></select></label>
@@ -93,6 +100,11 @@
       <div class="head minor"><h2 data-en="Store wallet">Dompet toko</h2><span id="addresses"></span></div>
       <p id="receiver" hidden></p><details id="wallet" hidden></details>
     </section>
+    <section aria-labelledby="h-near" id="near" hidden>
+      <h2 id="h-near" data-en="Transfers to settle">Transfer yang perlu dicocokkan</h2>
+      <p class="lede" data-en="These reached your store wallet without an order's last digits. You decide which order each one was for.">Dana ini sudah masuk ke dompet toko, tetapi tanpa angka penanda pesanan. Anda yang menentukan pesanannya.</p>
+      <div class="box" id="nearList"></div>
+    </section>
     <section aria-labelledby="h-review" id="review" hidden>
       <h2 id="h-review" data-en="Payment discrepancies">Selisih pembayaran</h2>
       <div class="panel" id="reviewList"></div>
@@ -117,7 +129,10 @@
         <option value="7" data-en="Last 7 days">7 hari terakhir</option>
         <option value="30" data-en="Last 30 days">30 hari terakhir</option>
         <option value="90" data-en="Last 90 days">90 hari terakhir</option>
+        <option value="custom" data-en="Custom dates">Pilih tanggal</option>
       </select></label>
+      <label hidden id="fromLabel"><span data-en="From">Dari</span><input type="date" name="from" required disabled></label>
+      <label hidden id="toLabel"><span data-en="Through">Sampai</span><input type="date" name="to" required disabled></label>
       <label id="statusFilter"><span>Status</span><select name="status">
         <option value="" data-en="All statuses">Semua status</option>
         <option value="pending" data-en="Awaiting payment">Belum dibayar</option>
@@ -125,11 +140,14 @@
         <option value="paid" data-en="Paid">Lunas</option>
         <option value="underpaid" data-en="Underpaid">Kurang bayar</option>
         <option value="overpaid" data-en="Overpaid">Lebih bayar</option>
+        <option value="revoked" data-en="Revoked">Dicabut</option>
       </select></label>
       <label><span data-en="Asset">Aset</span><select name="token"><option value="" data-en="All assets">Semua aset</option></select></label>
       <label class="grow"><span data-en="Search">Cari</span><input type="search" name="q" maxlength="120" autocomplete="off" spellcheck="false" placeholder="Pesanan, tagihan, transaksi, alamat" data-en-placeholder="Order, invoice, transaction, address"></label>
       <button type="button" id="export" data-en="Export CSV">Ekspor CSV</button>
     </form>
+    <p id="rangeError" role="alert" hidden></p>
+    <div id="paymentTotals" hidden></div>
     <p id="count" class="lede" role="status"></p>
     <div class="panel" id="results" aria-busy="true"></div>
     <button type="button" id="more" hidden data-en="Show more">Tampilkan lagi</button>
@@ -142,7 +160,7 @@
 <dialog id="create" aria-labelledby="h-create">
   <form id="createForm">
     <div class="head minor"><h2 id="h-create" data-en="Create payment link">Buat tautan pembayaran</h2><button type="button" class="quiet close" data-en="Close">Tutup</button></div>
-    <label><span data-en="Order number">Nomor pesanan</span><input name="orderRef" required placeholder="ORD-2481" maxlength="48" autocomplete="off" aria-describedby="refHelp"></label>
+    <label><span data-en="Invoice number">Nomor invoice</span><input name="orderRef" required placeholder="INV-000001" maxlength="48" autocomplete="off" aria-describedby="refHelp"></label>
     <p class="help" id="refHelp" data-en="Customers can see this reference at checkout. Leave out personal information.">Pelanggan dapat melihat nomor ini. Jangan sertakan data pribadi.</p>
     <label><span data-en="Asset">Aset</span><select name="token" required></select></label>
     <label><span data-en="Amount">Nominal</span><input name="amount" inputmode="decimal" autocomplete="off" required maxlength="25" aria-describedby="amountHelp" placeholder="12,50" data-en-placeholder="12.50"></label>

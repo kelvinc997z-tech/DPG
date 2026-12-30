@@ -126,3 +126,24 @@ test('Confirmed payment history preserves partial transfers and shared transacti
   assert.deepEqual(found,find('').items)
   assert.throws(()=>find('status=paid'),{status:400})
 })
+
+test('Custom dates include both local boundaries and reject ambiguous ranges',()=>{
+  const rows=[-1,0,86399999,86400000].map((offset,i)=>({id:String(i),created:Date.parse('2026-01-31T17:00:00Z')+offset}))
+  const select=q=>search(rows,new URLSearchParams(q))
+  assert.deepEqual(select('zone=Asia/Jakarta&from=2026-02-01&to=2026-02-01').items,rows.slice(1,3))
+  for(const query of ['from=2026-02-01','to=','from=2026-02-29&to=2026-03-01','from=2026-03-01&to=2026-02-01','from=2026-02-01&to=2026-02-02&days=7'])
+    assert.throws(()=>select(query),{status:400})
+})
+
+test('Filtered receipt totals include all pages, separate chains and preserve precision',()=>{
+  const at=Date.parse('2026-02-01T01:00Z')
+  const rows=['1000000000000000001','2','7','9','4'].map((units,i)=>({
+    id:String(i),token:i===2?'KAS':'USDT',chain:['0x38','0x38','kaspa-mainnet','test','0x38'][i],
+    created:at-86400000,paidAt:at,units,status:'paid',tx:'tx'+i,orderRef:i===4?'excluded':'shop'
+  }))
+  rows.push({...rows[0],id:'other',paidAt:at-86400000},{...rows[0],id:'open',status:'pending'})
+  const page=payments(rows,new URLSearchParams('from=2026-02-01&to=2026-02-01&totals=1&limit=1&q=shop'))
+  assert.equal(page.total,4)
+  assert.equal(page.items.length,1)
+  assert.deepEqual(page.totals.map(x=>x.units),['1000000000000000003','7','9'])
+})

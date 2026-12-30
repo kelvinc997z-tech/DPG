@@ -28,11 +28,11 @@ function row(table,...cells){
   }))
 }
 let user,stores=[],challenge,tab,offset=0,sequence=0
-const errors={'Invalid or expired code':'Kode salah atau kedaluwarsa.','Invalid email':'Periksa alamat email.','Account conflict':'Daftar akun berubah atau email sudah terdaftar. Muat ulang daftar.','Access denied':'Akses ditolak.','Invalid scope':'Pilih toko untuk akun staf.','Email unavailable':'OTP belum dapat dikirim.'}
+const errors={'Review reason required':'Pilih alasan untuk merchant.','Review required':'Konfirmasikan pemeriksaan data terlebih dahulu.','Application changed':'Status berubah. Muat ulang pengajuan.','Partner unavailable':'Mitra belum tersedia untuk layanan dan negara ini.','Invalid application details':'Isi catatan 3–240 karakter.','Merchant frozen':'Akun merchant dibekukan.','Invalid or expired code':'Kode salah atau kedaluwarsa.','Invalid email':'Periksa alamat email.','Account conflict':'Daftar akun berubah atau email sudah terdaftar. Muat ulang daftar.','Access denied':'Akses ditolak.','Invalid scope':'Pilih toko untuk akun staf.','Email unavailable':'OTP belum dapat dikirim.'}
 async function api(path,body){
   const response=await fetch('/api/admin/'+path,body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{})
   if(response.status===401){
-    if(user)location.replace('/admin')
+    if(user)location.reload()
     else $('login').hidden=false
     throw Error('')
   }
@@ -65,19 +65,65 @@ $('auth').onsubmit=run(async()=>{
     fields.code.focus()
   }else{
     await api('verify',{challenge,code:fields.code.value})
-    location.replace('/admin')
+    location.reload()
   }
 })
-$('logout').onclick=run(async()=>{await api('logout',{});location.replace('/admin')})
+$('logout').onclick=run(async()=>{await api('logout',{});location.reload()})
+let statusTarget
+function statusDialog(store){
+  statusTarget=store
+  $('changeStatus').reset()
+  $('statusError').textContent=''
+  $('submitStatus').textContent=store.frozenAt?'Aktifkan kembali':'Bekukan akun'
+  $('statusTitle').textContent=store.frozenAt?'Aktifkan kembali merchant?':'Bekukan akun merchant?'
+  $('targetStore').textContent=store.name+' · '+store.id
+  $('statusImpact').textContent=store.frozenAt?'Login, kunci API dan tautan pembayaran akan aktif kembali. Merchant perlu masuk ulang.':
+    'Sesi merchant dan staf toko akan berakhir. Akses API dan pembayaran baru dihentikan. Dana di dompet tetap dikuasai merchant.'
+  $('statusDialog').showModal()
+}
+$('cancelStatus').onclick=()=>$('statusDialog').close()
+$('changeStatus').onsubmit=async event=>{
+  event.preventDefault()
+  const store=statusTarget,reason=event.currentTarget.elements.reason.value.trim()
+  if(reason.length<3){$('statusError').textContent='Isi alasan minimal 3 karakter.';return}
+  $('submitStatus').disabled=true
+  try{
+    await api('merchant-status',{merchant:store.id,action:store.frozenAt?'unfreeze':'freeze',reason})
+    $('statusDialog').close()
+    $('message').textContent=store.name+(store.frozenAt?' aktif kembali.':' dibekukan.')
+    await loadStores()
+    if($('statusHistory').open)await loadEvents()
+  }catch(e){
+    const message='Periksa status merchant sebelum mencoba lagi.'
+    if($('statusDialog').open)$('statusError').textContent=message
+    else $('error').textContent=message
+  }finally{$('submitStatus').disabled=false}
+}
+async function loadEvents(){
+  const list=await api('merchant-status')
+  $('statusEvents').replaceChildren(...list.map(e=>el('article',
+    el('strong',(stores.find(s=>s.id===e.merchant)?.name||e.merchant)+(e.action==='freeze'?' · Dibekukan':' · Diaktifkan')),
+    el('small',date(e.at)+' · '+e.actor+' · '+e.merchant),el('p',e.reason))))
+  if(!list.length)$('statusEvents').textContent='Belum ada perubahan status.'
+}
+$('statusHistory').ontoggle=run(async()=>{if($('statusHistory').open)await loadEvents()})
+$('storeStatus').onchange=renderStores
 function renderStores(){
-  const q=$('search').value.trim().toLowerCase()
-  const selected=stores.filter(s=>[s.name,s.email,s.id].some(x=>x?.toLowerCase().includes(q)))
+  const q=$('search').value.trim().toLowerCase(),state=$('storeStatus').value
+  const selected=stores.filter(s=>(!state||state===(s.frozenAt?'frozen':'active'))&&[s.name,s.email,s.id].some(x=>x?.toLowerCase().includes(q)))
   $('count').textContent=selected.length+' merchant'
-  $('stores').replaceChildren(...selected.map(s=>row('stores',el('div',s.name,el('small',s.id)),s.email||'—',date(s.latest),String(s.total),button('Lihat transaksi →',run(async()=>{
-    $('filters').reset()
-    $('store').value=s.id
-    await openTab('transactions')
-  })))))
+  $('statusHistory').hidden=user.role!=='owner'
+  $('stores').replaceChildren(...selected.map(s=>{
+    const status=el('span',s.frozenAt?'Dibekukan':'Aktif')
+    status.className=s.frozenAt?'badge wait':'badge'
+    const actions=el('div',button('Lihat transaksi',run(async()=>{
+      $('filters').reset()
+      $('store').value=s.id
+      await openTab('transactions')
+    })))
+    if(user.role==='owner')actions.append(button(s.frozenAt?'Aktifkan kembali':'Bekukan',()=>statusDialog(s)))
+    return row('stores',el('div',s.name,el('small',s.id)),s.email||'—',status,date(s.latest),String(s.total),actions)
+  }))
   $('noStores').hidden=!!selected.length
 }
 $('search').oninput=renderStores
@@ -113,12 +159,32 @@ function scope(){
   $('explain').textContent=staff?'Staf hanya dapat membaca data toko yang dipilih.':'Tim admin dapat membaca data semua merchant. Hanya pemilik yang dapat mengelola akses.'
 }
 $('scope').onchange=scope
+let auditOffset=0,auditFilters=new URLSearchParams(),auditRequest=0
+const auditDate=new Intl.DateTimeFormat('id-ID',{dateStyle:'medium',timeStyle:'medium',timeZone:'Asia/Jakarta'})
+async function audit(start=0,filters=auditFilters){
+  const request=++auditRequest
+  const params=new URLSearchParams(filters)
+  params.set('offset',String(start))
+  const result=await api('access-audit?'+params)
+  if(request!==auditRequest)return
+  auditFilters=filters
+  auditOffset=start
+  $('audit-results').replaceChildren(...result.items.map(item=>row('audit-results',
+    auditDate.format(item.at),item.actor,item.action==='add'?'Akses diberikan':'Akses dicabut',item.target,item.name||item.merchant||'Semua')))
+  $('audit-empty').hidden=!!result.items.length
+  $('audit-prev').disabled=start===0
+  $('audit-next').disabled=!result.more
+}
+$('audit-filter').onsubmit=run(()=>audit(0,new URLSearchParams(new FormData($('audit-filter')))))
+$('audit-prev').onclick=()=>run(()=>audit(Math.max(0,auditOffset-25)))()
+$('audit-next').onclick=()=>run(()=>audit(auditOffset+25))()
 async function accounts(){
   const list=await api('accounts')
   $('accounts').replaceChildren(row('accounts',user.email,'Pemilik','Semua','—'),...list.map(a=>row('accounts',a.email,a.merchant?'Staf toko':'Tim admin',a.name||'Semua',button('Cabut akses',run(async()=>{
     if(!confirm('Cabut akses '+a.email+' dan akhiri sesinya?'))return
     await api('accounts',{action:'remove',email:a.email})
     await accounts()
+    await audit()
     $('message').textContent='Akses dicabut.'
   })))))
 }
@@ -130,6 +196,7 @@ $('add').onsubmit=run(async()=>{
   $('add').reset()
   scope()
   await accounts()
+  await audit()
   $('message').textContent='Akun ditambahkan. Masuk dengan OTP di '+location.origin+'/admin'
 })
 async function loadStores(){
@@ -140,10 +207,14 @@ async function loadStores(){
   if(stores.some(s=>s.id===prior))$('store').value=prior
   $('store').disabled=!!user.merchant
   $('assigned').replaceChildren(new Option('Pilih toko',''),...options())
+  const auditStore=$('audit-store').value
+  $('audit-store').replaceChildren(new Option('Semua merchant',''),...options())
+  if(stores.some(s=>s.id===auditStore))$('audit-store').value=auditStore
   renderStores()
 }
 async function openTab(name){
   $('issued').textContent=''
+  if(name!=='verification')$('verification').replaceChildren()
   tab=name
   for(const item of tabs){
     const active=item.dataset.tab===tab
@@ -151,27 +222,119 @@ async function openTab(name){
     if(active){item.setAttribute('aria-current','page');$('heading').textContent=item.textContent}
     else item.removeAttribute('aria-current')
   }
+  if(tab!=='kas-buy')$('kas-code').textContent=''
+  if(tab==='kas-buy'){
+    const {enabled,configured,walletReady,walletRate,codeExpires,orders}=await api('kas-buy')
+    $('kas-info').textContent=walletReady
+      ?'Simulasi selesai setelah Midtrans mengonfirmasi pembayaran. Tidak ada KAS yang dikirim.'
+      :'Lengkapi pengaturan untuk mengaktifkan simulasi.'
+    const checks=[
+      ['Kunci Midtrans Sandbox',configured.midtrans,'Pasang MIDTRANS_SANDBOX_SERVER_KEY di Cloudflare'],
+      ['Email merchant',configured.merchant,'Pasang QRIS_SANDBOX_MERCHANT_EMAIL di Cloudflare'],
+      ['Kurs',!!walletRate,'Simpan kurs di bawah'],
+      ['Kode akses',codeExpires>Date.now(),'Buat kode baru']
+    ]
+    $('kas-checks').replaceChildren(...checks.map(([name,ready,hint])=>{
+      const item=el('li',el('strong',name),el('span',ready?'Tersedia':hint))
+      item.classList.toggle('ready',ready)
+      return item
+    }))
+    $('kas-quote').hidden=!enabled
+    $('kas-rate').elements.rate.value=walletRate ?? ''
+    $('kas-issue-code').disabled=!enabled || !walletRate
+    $('kas-code-status').textContent=codeExpires>Date.now()
+      ?'Kode Wallet aktif sampai '+date(codeExpires)
+      :'Belum ada kode Wallet aktif.'
+    $('kas-orders').replaceChildren(...orders.map(order=>{
+      const {id,status,providerId,reviewed,completed}=order
+      const label={paid:'Lunas di sandbox',pending:'Menunggu pembayaran',creating:'Menyiapkan QR',failed:'Gagal',expired:'Kedaluwarsa',cancelled:'Dibatalkan',refunded:'Dikembalikan',partially_refunded:'Dikembalikan sebagian'}
+      const card=el('article',el('h2','Rp'+order.amount.toLocaleString('id-ID')+' → '+amount({...order,token:'KAS'})),
+        el('p',order.address),el('p',date(order.created)+' · '+(label[status]||status)+' · '+(providerId||'Menunggu QRIS')))
+      const wallet=order.source==='wallet'
+      card.prepend(el('small',wallet?'DRACK Wallet · Otomatis · Rp'+order.rate.toLocaleString('id-ID')+' / KAS':'Verifikasi manual'))
+      if(!providerId)return card
+      const act=(label,action)=>button(label,run(async()=>{
+        if(action!=='refresh'&&!confirm(label+' untuk '+id+'?'))return
+        await api('kas-buy',{action,id})
+        await openTab('kas-buy')
+      }))
+      const link=el('a','Buka tautan')
+      link.href='https://pay.drackpay.online/qris#'+id
+      link.target='_blank'
+      link.rel='noopener noreferrer'
+      card.append(link,act('Cek Midtrans','refresh'))
+      if(status==='paid'){
+        if(completed)card.append(el('p','Simulasi selesai · '+date(completed)))
+        else if(!wallet)card.append(reviewed?act('Simulasikan pengiriman KAS','simulate'):act('Verifikasi pembayaran','review'))
+      }
+      return card
+    }))
+  }
   if(tab==='swaps'){
     const orders=await api('swaps')
     $('swaps').replaceChildren(el('h2','100 permintaan terakhir · status terakhir tercatat'),
       ...orders.map(r=>el('p',[date(r.updated),r.provider,r.network,r.amount+' USDT',r.status].join(' · '))))
     if(!orders.length)$('swaps').textContent='Belum ada permintaan swap.'
   }
+  if(tab==='verification'){
+    const [ui,items]=await Promise.all([import('./verification.js'),api('verification')])
+    if(tab==='verification')$('verification').replaceChildren(ui.reviewQueue(items,id=>api('verification?id='+encodeURIComponent(id)),async body=>{
+      await api('verification',body)
+      if(tab==='verification')await openTab('verification')
+    }))
+  }
   if(tab==='applications'){
     const list=await api('applications')
-    const labels={review:'Dalam tinjauan',waiting:'Menunggu mitra',rejected:'Ditolak',pending:'Diajukan'}
-    $('applications').replaceChildren(...list.map(({name,id,created,data})=>el('article',
-      el('h2',name+' · '+data.service),el('p',data.name+' · '+data.country+' · '+date(created)+' · '+labels[data.status]),
-      ...['review','waiting','rejected'].filter(k=>data.status!==k&&data.status!=='rejected').map(status=>button(labels[status],run(async()=>{
+    const labels={pending:'Diajukan',review:'Dalam tinjauan',waiting:'Menunggu mitra',needs_info:'Perlu perbaikan',cancelled:'Dibatalkan',rejected:'Ditolak',referral:'Dirujuk ke mitra'}
+    const names={KYB:'Verifikasi bisnis',Card:'Pembelian dengan kartu',Bank:'Pencairan bank',Advance:'Dana talangan',CrossBorder:'Transfer lintas negara',Automatic:'Transfer otomatis',Batch:'Pencairan massal',FiatSell:'Penjualan ke fiat'}
+    const render=({name,id,created,data,frozen,provider})=>{
+      const {status,revision}=data
+      const history=el('details',el('summary','Riwayat pengajuan'),...[...data.history].reverse().map(h=>
+        el('p',[date(h.at),labels[h.status],h.name,h.country,h.note].filter(Boolean).join(' · '))))
+      const panel=el('article',el('h2',name+' · '+names[data.service]),el('p',data.name+' · '+data.country+' · '+date(created)),
+        el('strong',labels[status]),history)
+      if(frozen){panel.append(el('p','Akun merchant dibekukan.'));return panel}
+      const steps={pending:['review','needs_info','waiting','rejected'],review:['needs_info','waiting','rejected'],waiting:['review','needs_info','rejected'],referral:['review']}[status]
+      if(!steps)return panel
+      if(provider&&['review','waiting'].includes(status))steps.unshift('referral')
+      const options={review:'Tinjau',waiting:'Tunggu mitra',needs_info:'Minta perbaikan',rejected:'Tolak',referral:'Rujuk ke '+provider}
+      const select=el('select')
+      select.setAttribute('aria-label','Tindakan untuk '+data.name)
+      for(const key of steps)select.add(new Option(options[key],key))
+      const note=el('input')
+      note.minLength=3
+      note.maxLength=240
+      note.setAttribute('aria-label','Catatan untuk merchant')
+      select.onchange=()=>{
+        note.required=['needs_info','rejected'].includes(select.value)
+        note.placeholder=note.required?'Alasan untuk merchant':'Catatan untuk merchant (opsional)'
+      }
+      select.onchange()
+      const form=el('form',select,note,el('button','Simpan'))
+      form.onsubmit=run(async()=>{
+        const status=select.value
         if(status==='rejected'&&!confirm('Tolak pengajuan ini?'))return
-        await api('applications',{id,status})
+        await api('applications',{id,revision,status,note:note.value.trim(),provider})
         await openTab('applications')
-      })))
-    )))
+      })
+      panel.append(form)
+      return panel
+    }
+    const filter=el('select')
+    filter.setAttribute('aria-label','Status pengajuan')
+    filter.add(new Option('Semua status',''))
+    for(const [key,label] of Object.entries(labels))filter.add(new Option(label,key))
+    const results=el('div')
+    filter.onchange=()=>{
+      const items=list.filter(r=>!filter.value||r.data.status===filter.value)
+      results.replaceChildren(...(items.length?items.map(render):[el('p','Tidak ada pengajuan dengan status ini.')]))
+    }
+    filter.onchange()
+    $('applications').replaceChildren(filter,results)
     if(!list.length)$('applications').textContent='Belum ada pengajuan.'
   }
   if(tab==='transactions')await transactions()
-  if(tab==='settings'){scope();await accounts();await invitations()}
+  if(tab==='settings'){scope();await accounts();await audit();await invitations()}
 }
 for(const item of tabs)item.onclick=run(()=>openTab(item.dataset.tab))
 $('refresh').onclick=run(async()=>{await loadStores();await openTab(tab||'merchants')})
@@ -180,9 +343,9 @@ run(async()=>{
   user=await api('me')
   $('role').textContent=roles[user.role]+' · '+user.email
   $('nav').hidden=$('app').hidden=$('logout').hidden=false
-  tabs[4].hidden=tabs[3].hidden=tabs[2].hidden=user.role!=='owner'
+  for(const item of tabs)item.hidden=user.role!=='owner'&&!['merchants','transactions'].includes(item.dataset.tab)
   await loadStores()
-  await openTab('merchants')
+  await openTab(location.hash==='#verification'&&user.role==='owner'?'verification':'merchants')
   setInterval(()=>api('me').catch(()=>{}),60000)
 })()
 
@@ -217,4 +380,28 @@ $('invite').onsubmit=run(async()=>{
   copy.type='button'
   $('issued').replaceChildren(note,value,copy)
   await invitations()
+})
+
+$('kas-rate').onsubmit=run(async()=>{
+  await api('kas-buy',{action:'set-rate',rate:$('kas-rate').elements.rate.valueAsNumber})
+  await openTab('kas-buy')
+})
+$('kas-issue-code').onclick=run(async()=>{
+  if(!confirm('Buat kode Wallet baru? Kode sebelumnya akan berhenti berlaku.'))return
+  const {code}=await api('kas-buy',{action:'issue-code'})
+  $('kas-code').textContent='Kode akses Wallet · '+code
+  await openTab('kas-buy')
+})
+let quoteAttempt
+$('kas-quote').onsubmit=run(async()=>{
+  const f=$('kas-quote').elements
+  const [whole,frac='']=f.kas.value.trim().replace(',','.').split('.')
+  if(!/^\d{1,4}([.,]\d{1,8})?$/.test(f.kas.value.trim()))throw Error('Masukkan KAS dengan maksimal 8 angka desimal.')
+  const quote={action:'quote',amount:f.idr.valueAsNumber,address:f.wallet.value.trim(),units:String(BigInt(whole+frac.padEnd(8,'0')))}
+  const key=JSON.stringify(quote)
+  if(quoteAttempt?.key!==key)quoteAttempt={key,id:crypto.randomUUID()}
+  await api('kas-buy',{...quote,id:quoteAttempt.id})
+  quoteAttempt=null
+  $('kas-quote').reset()
+  await openTab('kas-buy')
 })

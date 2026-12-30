@@ -3,7 +3,7 @@
 // together. Cloudflare uses BSC for USDT. Local test tokens stay separate.
 
 const DAY=86400000
-const states=['pending','underpaid','confirming','paid','overpaid']
+const states=['pending','underpaid','confirming','paid','overpaid','revoked']
 const PERIODS=[7,30,90]
 
 function reject(message){
@@ -15,7 +15,7 @@ const sum=values=>values.reduce((total,value)=>total+BigInt(value),0n)
 // A partial payment counts here even though its invoice is not paid yet.
 export function receipts(row){
   if(row.payments)return row.payments.filter(p=>p.status==='confirmed').map(p=>({at:p.seen,units:p.amount,tx:p.tx}))
-  return row.status==='paid'?[{at:row.paidAt,units:row.units,tx:row.tx}]:[]
+  return row.status==='paid'||row.status==='revoked'&&row.paidAt?[{at:row.paidAt,units:row.units,tx:row.tx}]:[]
 }
 const missing=row=>row.missing??(row.status==='pending'?row.units:'0')
 const excess=row=>row.excess??'0'
@@ -58,7 +58,7 @@ export function summarize(rows,assets,{days,zone,now=Date.now()}){
         open:{count:open.length,units:String(sum(open.map(missing)))},
         confirming:{count:waiting.length,units:String(sum(waiting.map(unconfirmed)))}}
     }),
-    review:rows.filter(r=>r.status==='underpaid'||excess(r)!=='0')
+    review:rows.filter(r=>r.status==='underpaid'||excess(r)!=='0'||r.status==='revoked'&&receipts(r).length)
   }
 }
 
@@ -69,7 +69,20 @@ export function search(rows,params,now=Date.now(),cursor=r=>r.id){
   if(!Number.isInteger(limit)||limit<1||limit>1000)reject('Invalid limit')
   if(q.length>120)reject('Search is too long')
   let since
-  if(params.get('days')){
+  const from=params.get('from'),to=params.get('to')
+  if(from!==null||to!==null){
+    const valid=value=>{
+      if(!/^\d{4}-\d{2}-\d{2}$/.test(value))return false
+      const date=new Date(value+'T00:00:00Z')
+      return Number.isFinite(+date)&&date.toISOString().slice(0,10)===value
+    }
+    if(!valid(from)||!valid(to)||from>to||params.get('days'))reject('Invalid date range')
+    const dayOf=calendar(params.get('zone')||'UTC')
+    since=at=>{
+      const day=dayOf(at)
+      return day>=from&&day<=to
+    }
+  }else if(params.get('days')){
     const dayOf=calendar(params.get('zone')||'UTC'),first=lastDays(period(params.get('days')),dayOf,now)[0]
     since=at=>dayOf(at)>=first
   }
@@ -81,7 +94,17 @@ export function search(rows,params,now=Date.now(),cursor=r=>r.id){
   const start=before?found.findIndex(r=>cursor(r)===before)+1:0
   if(before&&!start)reject('Invalid cursor')
   const items=found.slice(start,start+limit)
-  return {total:found.length,items,next:start+limit<found.length?cursor(items.at(-1)):null}
+  const page={total:found.length,items,next:start+limit<found.length?cursor(items.at(-1)):null}
+  if(params.get('totals')==='1'){
+    const groups=new Map()
+    for(const row of found){
+      const key=JSON.stringify([row.chain,row.token])
+      if(!groups.has(key))groups.set(key,{token:row.token,chain:row.chain,units:0n})
+      groups.get(key).units+=BigInt(row.units)
+    }
+    page.totals=Array.from(groups.values(),g=>({...g,units:String(g.units)}))
+  }
+  return page
 }
 
 // A KAS transaction can pay multiple invoices, and one invoice can receive several transfers.

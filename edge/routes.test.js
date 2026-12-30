@@ -7,7 +7,7 @@ import {DatabaseSync} from 'node:sqlite'
 // Run the Worker routes in Node with a private SQLite DB and no network.
 const hook=registerHooks({resolve(specifier,context,next){
   const code=specifier==='cloudflare:workers'?'export class DurableObject {}':
-    specifier==='./files.js'?'export default {"login.html":"bG9naW4="}':null
+    specifier==='./files.js'?'export default {"login.html":"bG9naW4=","admin.html":"YWRtaW4="}':null
   return code?{shortCircuit:true,url:'data:text/javascript,'+encodeURIComponent(code)}:next(specifier,context)
 }})
 const {default:worker,Gateway}=await import('./worker.js')
@@ -17,6 +17,8 @@ test('Worker protects per-merchant BSC invoices, reports and sessions',async t=>
   const sql=new DatabaseSync(':memory:')
   t.after(()=>sql.close())
   const api=Object.create(Gateway.prototype)
+  const frozen=new Set()
+  api.admin={frozen:id=>frozen.has(id)}
   api.db={prepare:s=>sql.prepare(s),exec:(s,...args)=>sql.prepare(s).run(...args)}
   // Use real stores with SQLite, bypassing only Cloudflare storage bindings.
   const {merchants}=await import('../merchants.js')
@@ -25,13 +27,15 @@ test('Worker protects per-merchant BSC invoices, reports and sessions',async t=>
   api.accounts=merchants(sql,[],assert.ok)
   api.kas=kaspaStore(sql,[],api.accounts.owner)
   api.bsc=bscStore(sql)
+  const {nearStore}=await import('../match.js')
+  api.near=nearStore(sql)
   const {commerce}=await import('./commerce.js')
   api.ctx={storage:{getAlarm:()=>null,setAlarm:()=>{}}}
   api.biz=commerce(api.db,(ok,status,msg)=>{if(!ok)throw Object.assign(Error(msg),{status})},{},(m,id)=>{
     const row=api.bsc.get(id)
     return row?.merchant===m?row:null
   })
-  api.goods={about:()=>({})}
+  api.goods={about:()=>({}),verifyProduct:()=>{}}
   api.mail={emailFor:id=>id+'@example.org'}
   sql.exec('CREATE TABLE sessions(id TEXT PRIMARY KEY, merchant TEXT, expires INTEGER); CREATE TABLE limits(id TEXT PRIMARY KEY,hits INTEGER,expires INTEGER)')
   const addr='0x'+'a'.repeat(40),other='0x'+'b'.repeat(40)
@@ -48,10 +52,14 @@ test('Worker protects per-merchant BSC invoices, reports and sessions',async t=>
   const request=(path,data,headers={},origin=shop)=>worker.fetch(new Request(origin+path,{
     headers:{cookie,origin,'Content-Type':'application/json',...headers},
     method:data?'POST':'GET',body:data?JSON.stringify(data):undefined}),env)
+  const swapPath='/api/swap/estimate'
+  api.swap=async(req,path,match,data,ip,merchant)=>Response.json({merchant,country:req.headers.get('CF-IPCountry')})
+  assert.equal((await request(swapPath,{amount:'10'})).status,401)
   const login=await request('/api/login',{key})
   assert.match(login.headers.get('Set-Cookie'),/Max-Age=43200/)
   cookie=login.headers.get('Set-Cookie').split(';')[0]
   assert.equal((await request('/login')).headers.get('Location'),'/dashboard')
+  assert.deepEqual(await (await request(swapPath,{amount:'10'},{'CF-IPCountry':'ID'})).json(),{merchant:'first',country:'XX'})
   const methods=await (await request('/api/methods')).json()
   assert.equal(methods.bscAddress,addr)
   assert.equal(methods.nextAddress,null)
@@ -100,8 +108,27 @@ test('Worker protects per-merchant BSC invoices, reports and sessions',async t=>
     {'Idempotency-Key':'order002','X-Expected-Recipient':addr})).status,409)
   assert.equal((await request('/api/invoices',{token:'USDT',units:'3',orderRef:'order-2'},
     {'Idempotency-Key':'order002','X-Expected-Recipient':addr})).status,200)
+  const {paymentMonitor}=await import('./monitor.js')
+  api.monitor=paymentMonitor(api.db,api.kas,api.bsc)
+  const samePrice=()=>request('/api/invoices',{token:'USDT',units:'3',orderRef:'order-3'},
+    {'Idempotency-Key':'order003','X-Expected-Recipient':addr})
+  const tagged=await (await samePrice()).json()
+  assert.equal(tagged.price,'3')
+  assert.notEqual(tagged.units,'3')
+  assert.equal((await (await samePrice()).json()).id,tagged.id)
+  assert.equal(api.monitor.active(tagged.id),true)
+  assert.equal((await request(path+'/verify',{hash:'0x'+'c'.repeat(64),orderRef:'wrong'},{'Content-Type':'application/json; charset=utf-8'},pay)).status,409)
+  frozen.add('first')
+  assert.equal((await request(swapPath,{amount:'10'})).status,423)
+  assert.equal((await request('/api/login',{key})).status,423)
+  for(const headers of [{},auth(testKey),auth(writer),auth(key)])
+    assert.equal((await request('/api/invoices',null,headers)).status,423)
+  const suspended=await (await request(path,null,{},pay)).json()
+  assert.deepEqual(suspended,{id:invoice.id,token:'USDT',orderRef:'order-1',status:'suspended'})
+  assert.equal((await request(path+'/verify',{hash:'0x'+'c'.repeat(64),orderRef:'wrong'}, {},pay)).status,409)
+  frozen.clear()
   const checkout=await (await request(path,null,{},pay)).json()
-  assert.deepEqual(checkout,{...invoice,shop:'Alpha'})
+  assert.deepEqual(checkout,{...invoice,automatic:true,shop:'Alpha'},'an order from before the monitor is watched once opened')
   assert.equal((await biz('customers',{action:'link',id:customer.id,invoice:invoice.id})).status,200)
   const client=(await (await biz('customers')).json())[0]
   const issued=await (await biz('customers',{id:client.id,action:'portal',snapshot:client.snapshot})).json()
@@ -123,7 +150,7 @@ test('Worker protects per-merchant BSC invoices, reports and sessions',async t=>
   const requests=[]
   t.mock.method(globalThis,'fetch',async(url,opts)=>{requests.push(opts);return new Response(null,{status:503})})
   await api.biz.flush()
-  assert.equal(requests.length,2)
+  assert.equal(requests.length,3)
   for(const {headers,body,redirect} of requests){
     assert.equal(redirect,'manual')
     assert.equal(headers['Drack-Signature'],createHmac('sha256',secret).update(headers['Drack-Timestamp']+'.'+body).digest('hex'))
@@ -139,4 +166,108 @@ test('Worker protects per-merchant BSC invoices, reports and sessions',async t=>
   assert.equal((await request('/api/logout',{})).status,200)
   assert.equal((await request('/login')).status,200)
   assert.equal((await request('/api/methods')).status,401)
+})
+
+test('Direct checkout isolates concurrent buyers. Schedule updates commit with their invoice',async t=>{
+  const {commerce}=await import('./commerce.js')
+  const {bscStore}=await import('../bsc.js')
+  const sql=new DatabaseSync(':memory:')
+  t.after(()=>sql.close())
+  const db={prepare:s=>sql.prepare(s),exec:(s,...p)=>sql.prepare(s).run(...p)}
+  const check=(ok,status)=>{if(!ok)throw Object.assign(Error('Rejected'),{status})}
+  const bsc=bscStore(sql)
+  let frozen=false
+  const biz=commerce(db,check,{frozen:()=>frozen},(m,id)=>{
+    const r=bsc.get(id)
+    if(r?.merchant===m)return r
+  })
+  const route=(kind,d)=>biz.route('merchant',kind,d)
+  const product=route('products',{name:'Bag',token:'USDT',units:'230'}).id
+  sql.exec('CREATE TABLE kas_orders(recipient TEXT,orderRef TEXT); CREATE TABLE wallets(recipient TEXT,owner TEXT)')
+  const account={name:()=> 'Store',addresses:()=>['0x'+'e'.repeat(40),'0x'+'a'.repeat(40)]}
+  const request=(action,user='b')=>biz.checkout({action,product,key:user.repeat(64),units:'1'},account,()=>{},
+    (m,o,address,guard,attach)=>bsc.create(m,o.ref,o.units,o.ref,address,guard,attach,null,null,true))
+  await assert.rejects(request('preview'),{status:404})
+  assert.throws(()=>biz.route('other','orders',{id:product,published:true}),{status:400})
+  route('orders',{id:product,published:true})
+  frozen=true
+  await assert.rejects(request('preview'),{status:423})
+  await assert.rejects(request('checkout'),{status:423})
+  frozen=false
+  assert.equal((await request('preview')).units,'230')
+  await assert.rejects(request('status'),{status:404})
+  t.mock.method(globalThis,'fetch',async(url,opts)=>Response.json({jsonrpc:'2.0',id:1,result:JSON.parse(opts.body).method==='eth_chainId'?'0x38':'0x99'}))
+  const [a,b,retry]=await Promise.all([request('checkout'),request('checkout','c'),request('checkout')])
+  assert.equal(a.invoice,retry.invoice)
+  assert.notEqual(a.invoice,b.invoice)
+  const [d,e,replay]=await Promise.all(['d','f','d'].map(k=>request('checkout',k)))
+  assert.equal(d.invoice,replay.invoice)
+  const rows=[a,b,d,e].map(o=>bsc.get(o.invoice))
+  assert.deepEqual(rows.map(r=>r.price),Array(4).fill('230'))
+  assert.deepEqual(new Set(rows.map(r=>r.recipient)),new Set([account.addresses()[1]]),'one address serves every buyer')
+  assert.equal(new Set(rows.map(r=>r.units)).size,4,'and the amount tells them apart')
+  assert.ok(rows.every(r=>!r.paymentTag&&BigInt(r.units)-230n<10n**16n))
+  assert.equal(route('orders').length,4)
+  assert.deepEqual(biz.route('other','orders'),[])
+  route('orders',{id:product,published:false})
+  await assert.rejects(request('preview'),{status:404})
+  await assert.rejects(request('checkout','e'),{status:404})
+  assert.equal((await request('status')).invoice,a.invoice)
+  const issue=(ref,units,source)=>bsc.create('merchant',ref,units,ref,'0x'+'a'.repeat(40),()=>{},r=>biz.issued('merchant',r,source))
+  const c=route('customers',{name:'Client',email:'client@example.com'})
+  const now=Date.now()
+  const sub=route('subscriptions',{customer:c.id,days:30,next:now,token:'USDT',units:'250'})
+  const orderRef='SUB-'+sub.id.slice(0,16)+'-'+now
+  route('subscriptions',{id:sub.id,action:'pause',paused:true})
+  await assert.rejects(issue(orderRef,'250',sub.id),{status:409})
+  route('subscriptions',{id:sub.id,action:'pause',paused:false})
+  const bill=await issue(orderRef,'250',sub.id)
+  assert.equal((await issue(orderRef,'250',sub.id)).id,bill.id)
+  assert.deepEqual(route('customers')[0].invoices,[bill.id])
+  assert.equal(route('subscriptions')[0].next,now+30*86400000)
+  assert.equal(route('subscriptions')[0].lastStatus,'pending')
+})
+
+test('Normal login sends the owner an admin OTP and skips merchant enrollment',async t=>{
+  const {administration}=await import('./admin.js')
+  const {emailAuth}=await import('./email.js')
+  const sql=new DatabaseSync(':memory:')
+  t.after(()=>sql.close())
+  sql.exec('CREATE TABLE limits(id TEXT PRIMARY KEY,hits INTEGER,expires INTEGER);CREATE TABLE merchants(id TEXT PRIMARY KEY)')
+  const api=Object.create(Gateway.prototype)
+  const db=api.db={prepare:s=>sql.prepare(s),exec:(s,...args)=>sql.prepare(s).run(...args)}
+  const settings={ADMIN_OWNER_EMAIL:'owner@example.org',RESEND_API_KEY:'test'}
+  let code
+  api.mail=emailAuth(db,'secret',settings,async(_,opts)=>{
+    code=JSON.parse(opts.body).text.match(/Kode Anda (\d{6})/)[1]
+    return Response.json({id:'mock'})
+  })
+  api.admin=administration(db,settings,api.mail,assert.ok,(body,status=200,headers)=>Response.json(body,{status,headers}))
+  const origin='https://merchant.drackpay.online'
+  const post=(step,data)=>api.route(new Request(origin+'/api/email/'+step,{
+    method:'POST',headers:{origin,'Content-Type':'application/json'},body:JSON.stringify(data)}))
+  const {challenge}=await (await post('request',{email:' Owner@Example.org '})).json()
+  const result=await post('verify',{challenge,code})
+  assert.equal((await result.json()).role,'owner')
+  assert.match(result.headers.get('set-cookie'),/^__Host-drack-admin=/)
+  assert.equal(sql.prepare('SELECT COUNT(*) n FROM enrollments').get().n,0)
+  await assert.rejects(post('verify',{challenge,code}),{status:400})
+  const other=await (await post('request',{email:'customer@example.org'})).json()
+  const regular=await post('verify',{...other,code})
+  assert.ok((await regular.json()).grant)
+  assert.equal(regular.headers.get('set-cookie'),null)
+})
+
+test('Sign-in and admin pages enforce browser security headers',async()=>{
+  for(const path of ['/login','/admin']){
+    const response=await worker.fetch(new Request('https://merchant.drackpay.online'+path),{})
+    assert.equal(response.status,200)
+    const headers=response.headers
+    assert.equal(headers.get('cache-control'),'no-store')
+    assert.equal(headers.get('x-frame-options'),'DENY')
+    assert.equal(headers.get('x-content-type-options'),'nosniff')
+    assert.equal(headers.get('strict-transport-security'),'max-age=31536000')
+    assert.match(headers.get('content-security-policy'),/frame-ancestors 'none'/)
+    assert.match(headers.get('permissions-policy'),/camera=\(\)/)
+  }
 })

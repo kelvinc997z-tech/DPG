@@ -9,25 +9,28 @@ const units='1234567890123456789'
 const topic=address=>'0x'+address.slice(2).padStart(64,'0')
 const encode=n=>'0x'+BigInt(n).toString(16).padStart(64,'0')
 const event='0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef'
-async function fixture(t){
+// One round of the search, for one order.
+const detect=async(store,id)=>(await store.find([{id}])).found.get(id)
+async function fixture(t,sender=null){
   const db=new DatabaseSync(':memory:')
   t.after(()=>db.close())
   const store=bscStore(db)
   const chain={height:100,change:()=>{}}
   t.mock.method(globalThis,'fetch',async (url,options)=>{
     const {method,params}=JSON.parse(options.body)
-    const hash= method==='eth_getTransactionReceipt'?params[0]:tx
+    const hash= ['eth_getTransactionByHash','eth_getTransactionReceipt'].includes(method)?params[0]:tx
     const base={transactionHash:hash,blockHash,blockNumber:'0x65',transactionIndex:'0x0'}
     const log={...base,topics:[event,topic(from),topic(address)],address:BSC_USDT,data:encode(units),removed:false}
     const result={
-      eth_chainId:'0x38',eth_blockNumber:'0x'+chain.height.toString(16),
+      eth_getTransactionByHash:{hash,blockHash,from,to:BSC_USDT,input:'0xa9059cbb'+topic(address).slice(2)+encode(units).slice(2)+(chain.tag||'')},
+      eth_getLogs:[log],eth_chainId:'0x38',eth_blockNumber:'0x'+chain.height.toString(16),
       eth_getTransactionReceipt:{...base,status:'0x1',from,to:BSC_USDT,logs:[log]},
       eth_getBlockByNumber:{hash:blockHash,number:'0x65',transactions:[tx],timestamp:'0x'+Math.floor(Date.now()/1000).toString(16)}
     }
     if(url.includes('bnbchain.org'))chain.change(result,log)
     return Response.json({id:1,jsonrpc:'2.0',result:result[method]})
   })
-  const row=await store.create('merchant','order-123',units,null,address)
+  const row=await store.create('merchant','order-123',units,null,address,undefined,undefined,sender)
   chain.height=115
   return {row,chain,store}
 }
@@ -89,4 +92,119 @@ test('one RPC disagreement or malformed transfer keeps BSC invoice unpaid',async
     await assert.rejects(store.verify(row,tx),e=>[409,425,503].includes(e.status))
     assert.equal(store.get(row.id).status,'pending')
   }
+})
+
+test('BEP-20 product invoice requires the sender recorded at checkout',async t=>{
+  const {store,row}=await fixture(t,'0x'+'e'.repeat(40))
+  await assert.rejects(store.verify(row,tx),/Wrong sending wallet/)
+  assert.equal(store.get(row.id).status,'pending')
+})
+
+test('Automatic USDT discovery checks both RPC receipts before settlement',async t=>{
+  const {store,row,chain}=await fixture(t)
+  chain.change=r=>{r.eth_getTransactionReceipt.status='0x0'}
+  assert.equal((await detect(store,row.id)).row.status,'pending')
+  chain.change=()=>{}
+  const match=await detect(store,row.id)
+  assert.equal(match.row.status,'paid')
+  assert.equal(match.row.tx,tx)
+})
+
+test('BSC requires matching signed calldata even with identical Transfer logs',async t=>{
+  const {row,chain,store}=await fixture(t)
+  chain.height=100
+  const tag='44504701'+'aa'.repeat(16)
+  const marked=await store.create('merchant','other-order',units,'ref',address,undefined,undefined,null,tag)
+  chain.height=115
+  await assert.rejects(store.verify(marked,tx),{status:409})
+  chain.tag=tag
+  await assert.rejects(store.verify(row,tx),{status:409})
+  assert.equal((await detect(store,marked.id)).row.status,'paid')
+})
+
+test('USDT payout proof checks both RPCs, the schedule, transfer logs and confirmations',async t=>{
+  const {bscPayoutProof}=await import('./bsc.js')
+  const {chain}=await fixture(t)
+  const data={created:Date.now(),recipient:address,units}
+  assert.deepEqual(await bscPayoutProof(data,tx),{from,blockHash})
+  await assert.rejects(bscPayoutProof({...data,created:Date.now()+5000},tx),{status:409})
+  await assert.rejects(bscPayoutProof({...data,units:'1'},tx),{status:409})
+  chain.height=114
+  await assert.rejects(bscPayoutProof(data,tx),{status:425})
+  chain.height=115
+  chain.change=(_,log)=>{log.removed=true}
+  await assert.rejects(bscPayoutProof(data,tx),{status:409})
+})
+
+test('One USDT search serves many orders, at any age, and tells equal amounts apart by their tag',async t=>{
+  const db=new DatabaseSync(':memory:')
+  t.after(()=>db.close())
+  const store=bscStore(db),shop='0x'+'f'.repeat(40)
+  const chain={height:100,transfers:[],calls:[],refuse:0,second:0}
+  t.mock.method(globalThis,'fetch',async(url,options)=>{
+    const {method,params}=JSON.parse(options.body),main=url.includes('publicnode')
+    chain.calls.push(method)
+    if(main&&chain.refuse&&chain.refuse--)return new Response('',{status:429})
+    const hex=n=>'0x'+n.toString(16),hashOf=n=>'0x'+String(n).padStart(64,'9')
+    const inBlock=x=>chain.transfers.filter(y=>y.block===x.block).map(y=>y.tx)
+    const log=x=>({transactionHash:x.tx,blockHash:hashOf(x.block),blockNumber:hex(x.block),transactionIndex:hex(inBlock(x).indexOf(x.tx)),address:BSC_USDT,
+      topics:[event,topic(from),topic(x.to)],data:encode(x.units),removed:false})
+    const x=chain.transfers.find(x=>x.tx===params[0]||hex(x.block)===params[0])
+    const answer={
+      eth_chainId:()=>'0x38',eth_blockNumber:()=>hex(chain.height-(main?0:chain.second)),
+      eth_getLogs:()=>{
+        const [low,high]=[params[0].fromBlock,params[0].toBlock].map(Number)
+        chain.range=[low,high]
+        return chain.transfers.filter(x=>x.block>=low&&x.block<=high&&params[0].topics[2].includes(topic(x.to))).map(log)
+      },
+      eth_getTransactionByHash:()=>({hash:x.tx,blockHash:hashOf(x.block),from,to:BSC_USDT,
+        input:'0xa9059cbb'+topic(x.to).slice(2)+encode(x.units).slice(2)+(x.tag||'')}),
+      eth_getTransactionReceipt:()=>({...log(x),status:'0x1',from,to:BSC_USDT,logs:[log(x)]}),
+      eth_getBlockByNumber:()=>({hash:hashOf(x.block),number:hex(x.block),transactions:inBlock(x),timestamp:hex(Math.floor(Date.now()/1000)+5)})
+    }
+    return Response.json({id:1,jsonrpc:'2.0',result:answer[method]()})
+  })
+  let n=0
+  const send=(amount,extra={})=>{
+    const x={tx:'0x'+(++n).toString(16).padStart(64,'0'),block:chain.height,to:address,units:amount,...extra}
+    chain.transfers.push(x)
+    return x.tx
+  }
+  const create=(ref,tag=null,to=address)=>store.create('merchant',ref,'500',ref,to,undefined,undefined,null,tag)
+  send('500') // Before any order.
+  const tag='44504701'+'cd'.repeat(16)
+  const plain=await create('plain-order'),tagged=await create('tagged-order',tag),elsewhere=await create('second-shop',null,shop)
+  const jobs=[plain,tagged,elsewhere].map(({id})=>({id}))
+  // Long after the order: the search starts where the node still answers.
+  chain.height=60000
+  for(const amount of ['499','501','50000'])send(amount) // Short, over and another order's price.
+  send('500',{to:'0x'+'9'.repeat(40)}) // Someone else's shop.
+  chain.height+=20
+  chain.calls=[]
+  let round=await store.find(jobs)
+  assert.deepEqual(chain.calls,['eth_blockNumber','eth_getLogs'],'one search for three orders')
+  assert.deepEqual(chain.range,[60020-14-9000,60020-14])
+  for(const {id} of jobs)assert.deepEqual([round.found.get(id).row.status,round.found.get(id).cursor],['pending',60006])
+  const marked=send('500',{tag}),bare=send('500'),other=send('500',{to:shop})
+  chain.height+=14
+  chain.second=3 // The second node is three blocks behind, so nothing is paid yet.
+  round=await store.find(jobs)
+  assert.deepEqual(round.found.get(plain.id),{row:store.get(plain.id),soon:true})
+  assert.equal(store.get(tagged.id).status,'pending')
+  chain.second=0
+  chain.refuse=1
+  // Two verifications a round. The order that was not reached keeps its place.
+  round=await store.find(jobs)
+  assert.equal(round.failed,undefined,'one refusal is tried again')
+  assert.equal(round.found.has(elsewhere.id),false)
+  await store.find(jobs)
+  assert.deepEqual([plain,tagged,elsewhere].map(r=>store.get(r.id).tx),[bare,marked,other])
+  // Nothing is asked for settled orders. A refusal that lasts is reported, not guessed around.
+  chain.calls=[]
+  await store.find(jobs)
+  assert.deepEqual(chain.calls,[])
+  const later=await create('later-order')
+  chain.refuse=2
+  assert.deepEqual(await store.find([{id:later.id}]),{found:new Map(),failed:true})
+  assert.equal(store.get(later.id).status,'pending')
 })

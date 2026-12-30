@@ -27,7 +27,7 @@
     <ol>
       <li data-en="Sign in with your merchant email and register your store wallet address.">Masuk dengan email merchant dan daftarkan alamat dompet toko.</li>
       <li data-en="Create a link using KAS on Kaspa or USDT on BNB Smart Chain. Use a unique order reference.">Buat tautan tagihan KAS di Kaspa atau USDT di BNB Smart Chain. Gunakan nomor pesanan unik.</li>
-      <li data-en="Share the link. The buyer checks the recipient, network and amount, then submits the transfer ID.">Bagikan tautannya. Pembeli memeriksa penerima, jaringan dan jumlah, lalu memasukkan ID transfer.</li>
+      <li data-en="Share the link. The buyer checks the recipient and network, then sends the exact amount. The payment is recorded automatically.">Bagikan tautannya. Pembeli memeriksa penerima dan jaringan, lalu mengirim nominal persis. Pembayaran tercatat otomatis.</li>
       <li data-en="Check the payment in dashboard Transactions before fulfilling the order. Use the CSV export to reconcile payments.">Cek pembayaran di menu Transaksi sebelum memenuhi pesanan. Pakai ekspor CSV untuk mencocokkan pembayaran.</li>
     </ol>
     <p><a href="https://merchant.drackpay.online/login" data-en="Open merchant dashboard">Buka dasbor merchant</a></p>
@@ -36,6 +36,13 @@
     <h2>QRIS Sandbox</h2>
     <p data-en="Authorized merchants can create a test invoice in rupiah and use the Midtrans simulator to check its status. Sandbox payments do not move funds or appear in crypto reports.">Merchant yang mendapat akses uji dapat membuat tagihan rupiah dan memeriksa statusnya lewat simulator Midtrans. Pengujian ini tidak memindahkan dana atau masuk ke laporan transaksi kripto.</p>
     <a href="https://docs.midtrans.com/reference/qris" data-en="Midtrans QRIS documentation">Dokumentasi QRIS Midtrans</a>
+  </section>
+  <section id="product-orders">
+    <h2 data-en="Reusable product links">Tautan produk</h2>
+    <p data-en="Publish a product and share its link. Buyers scan the QR and confirm the exact amount in their wallet. The checkout checks the blockchain automatically. If payment does not appear, use Check TX ID.">Terbitkan produk dan bagikan tautannya. Pembeli langsung memindai QR dan mengonfirmasi nominal di dompet. Checkout memeriksa blockchain otomatis. Jika pembayaran belum muncul, pilih Periksa TX ID.</p>
+    <p data-en="Every order gets an amount of its own: the price plus less than 0.01 KAS or USDT. One store address therefore serves many buyers at once, and any wallet can pay.">Setiap pesanan mendapat nominal sendiri: harga ditambah kurang dari 0,01 KAS atau USDT. Satu alamat toko bisa melayani banyak pembeli sekaligus, dan semua dompet bisa membayar.</p>
+    <p data-en="If a customer rounds the amount, the order is not credited automatically. The transfer appears in the dashboard Overview, where you choose the order it was for.">Jika pelanggan membulatkan nominal, pesanan tidak lunas otomatis. Transfernya muncul di Ringkasan dasbor, lalu Anda memilih pesanannya.</p>
+    <p data-en="When other wallet options are shown, use a Kaspa wallet for KAS or a compatible BNB Smart Chain wallet for USDT. Check the asset, amount and address before confirming.">Jika tersedia pilihan dompet lain, gunakan dompet Kaspa untuk KAS atau dompet BNB Smart Chain untuk USDT. Periksa aset, nominal, dan alamat sebelum mengonfirmasi.</p>
   </section>
   <section id="api">
     <h2 data-en="API documentation">Dokumentasi API</h2>
@@ -50,7 +57,9 @@
       <dt><code>GET /api/invoices/{id}</code></dt>
       <dd data-en="Read details and payment status from pay.drackpay.online using the invoice link.">Baca rincian dan status pembayaran dari pay.drackpay.online menggunakan tautan tagihan.</dd>
       <dt><code>POST /api/invoices/{id}/verify</code></dt>
-      <dd data-en="Submit the transaction ID and order reference to the checkout host. Read the invoice until it shows paid.">Kirim ID transaksi dan nomor pesanan ke host checkout, lalu periksa tagihan sampai statusnya lunas.</dd>
+      <dd data-en="Optional. Payments are recorded automatically. If one does not appear, submit its transaction ID and the order reference to the checkout host.">Opsional. Pembayaran tercatat otomatis. Jika belum muncul, kirim ID transaksi dan nomor pesanan ke host checkout.</dd>
+      <dt><code>POST /api/invoices/{id}/revoke</code></dt>
+      <dd data-en="Revoke an unpaid payment link on the merchant host with an empty JSON object. Write keys may call it. The status becomes revoked, the webhook is told, and the checkout no longer returns an address or amount. A transfer that still arrives is not returned. The merchant accepts or refunds it in the dashboard.">Cabut tautan pembayaran yang belum dibayar pada host merchant dengan objek JSON kosong. Kunci tulis dapat memakainya. Status menjadi revoked, webhook diberi tahu, dan checkout tidak lagi memberikan alamat atau nominal. Transfer yang tetap masuk tidak dikembalikan otomatis. Merchant menerima atau mengembalikannya lewat dasbor.</dd>
       <dt><code>GET /api/report/payments</code></dt>
       <dd data-en="Read confirmed payments by merchant. Authentication is required.">Baca pembayaran terkonfirmasi per merchant. Autentikasi diperlukan.</dd>
     </dl>
@@ -62,13 +71,13 @@ Idempotency-Key: shop-order-8753
 X-Expected-Recipient: &lt;store-wallet-address&gt;
 
 {"token":"KAS","units":"150000000","orderRef":"ORD-8753"}</code></pre>
-    <p data-en="This invoice requests 1.5 KAS. Use 8 decimal places for KAS and 18 for USDT on BNB Smart Chain. Retry the same request with the same key. Assign each new order a unique reference.">Contoh ini menagih 1,5 KAS. KAS memakai 8 angka desimal dan USDT di BNB Smart Chain memakai 18. Saat mengulang permintaan yang sama, gunakan kunci yang sama. Beri nomor unik untuk tiap pesanan baru.</p>
+    <p data-en="The price is 1.5 KAS. In the response, units is the exact amount to pay: the price plus less than 0.01, which marks the order. price holds your original amount. Always show customers the units from the response. Use 8 decimal places for KAS and 18 for USDT on BNB Smart Chain. Retry the same request with the same key. Assign each new order a unique reference.">Harga pada contoh ini 1,5 KAS. Pada jawaban, units adalah nominal persis yang harus dibayar: harga ditambah kurang dari 0,01 sebagai penanda pesanan. price memuat harga semula. Selalu tampilkan units dari jawaban kepada pelanggan. KAS memakai 8 angka desimal dan USDT di BNB Smart Chain memakai 18. Saat mengulang permintaan yang sama, gunakan kunci yang sama. Beri nomor unik untuk tiap pesanan baru.</p>
     <h3 data-en="Checkout verification">Verifikasi di checkout</h3>
     <pre><code>POST /api/invoices/{id}/verify
 Content-Type: application/json
 
 {"orderRef":"ORD-8753","hash":"&lt;TX ID&gt;"}</code></pre>
-    <p data-en="Checkout on pay.drackpay.online sends the order reference and transaction ID. Only paid means the invoice is settled. For a pending or confirming status, check again without sending funds twice.">Checkout di pay.drackpay.online mengirim nomor pesanan dan TX ID. Tagihan lunas saat statusnya paid. Jika masih pending atau confirming, periksa kembali tanpa mengirim dana dua kali.</p>
+    <p data-en="An open invoice is checked for three days after its checkout was last opened. Use this request when a payment does not appear by itself. Only paid means the invoice is settled. For a pending or confirming status, check again without sending funds twice.">Tagihan terbuka diperiksa selama tiga hari sejak checkout terakhir dibuka. Gunakan permintaan ini jika pembayaran tidak muncul sendiri. Tagihan lunas saat statusnya paid. Jika masih pending atau confirming, periksa kembali tanpa mengirim dana dua kali.</p>
     <h3 id="laporan" data-en="Reconcile payments">Rekonsiliasi pembayaran</h3>
     <p data-en="In Transactions, select the period and asset, export CSV and match the order reference, recipient, amount and TX ID against your records. Reconcile KAS and USDT separately.">Buka Transaksi, pilih periode dan aset, lalu ekspor CSV. Cocokkan nomor pesanan, penerima, nominal, dan TX ID dengan catatan penjualan. Pisahkan perhitungan KAS dan USDT.</p>
     <a href="https://merchant.drackpay.online/dashboard#payments" data-en="Open transactions">Buka transaksi</a>

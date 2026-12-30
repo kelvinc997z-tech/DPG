@@ -16,11 +16,14 @@ export function digital(db,check,{business,lookup,limit},clock=Date.now){
   db.exec(`CREATE TABLE IF NOT EXISTS goods_orders(invoice TEXT PRIMARY KEY,product TEXT NOT NULL,name TEXT NOT NULL,
     merchant TEXT NOT NULL,created INTEGER NOT NULL,content TEXT,delivered INTEGER,short INTEGER NOT NULL DEFAULT 0)`)
   db.exec('CREATE INDEX IF NOT EXISTS goods_open ON goods_orders(product,created) WHERE content IS NULL')
+  db.exec('CREATE INDEX IF NOT EXISTS goods_waiting ON goods_orders(merchant) WHERE short=1 AND content IS NULL')
   db.exec('CREATE INDEX IF NOT EXISTS goods_sold ON goods_orders(product,delivered) WHERE content IS NOT NULL')
 
   const item=(merchant,id)=>get('SELECT * FROM goods WHERE product=? AND merchant=?',id,merchant)
   const free=id=>get('SELECT count(*) n FROM goods_codes WHERE product=? AND invoice IS NULL',id).n
-  const held=id=>get('SELECT count(*) n FROM goods_orders WHERE product=? AND content IS NULL AND created>?',id,clock()-hold).n
+  const held=id=>get(`SELECT count(*) n FROM goods_orders WHERE product=? AND content IS NULL AND created>?
+    AND NOT EXISTS(SELECT 1 FROM kas_orders WHERE id=invoice AND revokedAt IS NOT NULL)
+    AND NOT EXISTS(SELECT 1 FROM bsc_invoices WHERE id=invoice AND revokedAt IS NOT NULL)`,id,clock()-hold).n
   const about=invoice=>{
     const order=get('SELECT name FROM goods_orders WHERE invoice=?',invoice)
     return order?{product:order.name}:{}
@@ -41,6 +44,10 @@ export function digital(db,check,{business,lookup,limit},clock=Date.now){
     const data=JSON.parse(get('SELECT data FROM business WHERE id=? AND merchant=?',id,merchant)?.data||'null')
     check(data&&item(merchant,id),404,'Product not found')
     run('INSERT INTO goods_orders(invoice,product,name,merchant,created) VALUES(?,?,?,?,?)',invoice,id,data.name,merchant,clock())
+  }
+  function verifyProduct(invoice,product){
+    const saved=get('SELECT product FROM goods_orders WHERE invoice=?',invoice)
+    check(saved?.product===product,409,'Idempotency conflict')
   }
 
   // Hands the item over if the invoice is paid, and only then. Safe to call again.
@@ -130,5 +137,5 @@ export function digital(db,check,{business,lookup,limit},clock=Date.now){
     }
     return base()
   }
-  return {route,reserve,attach,deliver,open,about}
+  return {route,reserve,attach,deliver,open,about,verifyProduct,isDigital:(merchant,id)=>!!item(merchant,id)}
 }
