@@ -120,6 +120,29 @@ test('BSC requires matching signed calldata even with identical Transfer logs',a
   assert.equal((await store.detect(marked.id)).row.status,'paid')
 })
 
+// The same bytes are pinned in DrackPayTest.kt of Drack-Wallet-Manager. Change both together.
+test('calldata signed by DRACK Wallet settles its own invoice and no other',async t=>{
+  const recipient='0x'+'a1'.repeat(20),amount='25001300000000000001',tag='44504701'+'0123456789abcdef'.repeat(2)
+  const input='0xa9059cbb000000000000000000000000a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a10000000000000000000000000000000000000000000000015af675e32ef94001'
+  for(const [sent,own] of [[input,'plain'],[input+tag,'tagged']])await t.test(own,async t=>{
+    const {store,chain}=await fixture(t)
+    const gateway=globalThis.fetch
+    t.mock.method(globalThis,'fetch',async(url,options)=>{
+      const body=await (await gateway(url,options)).json(),{method}=JSON.parse(options.body)
+      if(method==='eth_getTransactionByHash')body.result.input=sent
+      if(method==='eth_getTransactionReceipt')Object.assign(body.result.logs[0],{topics:[event,topic(from),topic(recipient)],data:encode(amount)})
+      return Response.json(body)
+    })
+    chain.height=100
+    const invoices={}
+    for(const [name,mark] of [['plain',null],['tagged',tag],['other',tag.slice(0,-1)+'0']])
+      invoices[name]=await store.create('wallet',name,amount,null,recipient,undefined,undefined,null,mark)
+    chain.height=115
+    for(const name in invoices)if(name!==own)await assert.rejects(store.verify(invoices[name],tx),{status:409},name)
+    assert.equal((await store.verify(invoices[own],tx)).status,'paid')
+  })
+})
+
 test('USDT payout proof checks both RPCs, the schedule, transfer logs and confirmations',async t=>{
   const {bscPayoutProof}=await import('./bsc.js')
   const {chain}=await fixture(t)
