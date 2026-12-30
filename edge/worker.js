@@ -40,6 +40,9 @@ const decision=/^\/api\/invoices\/(0x[a-f0-9]{64})\/(revoke|accept)$/
 export default {
   async fetch(req,env){
     const {hostname,pathname:path,protocol}=new URL(req.url)
+    // A zone route runs before Custom Domains. Pass the original request through
+    // to Beatrice's webpayment Worker, preserving its redirects and cookies.
+    if(hostname==='beatrice.drackpay.online'||hostname==='www.drackpay.online')return fetch(req)
     if((hostname===pay&&path.startsWith('/toko/'))||
       (hostname!==shop&&hostname!==pay&&hostname.endsWith('.drackpay.online'))){
       if(protocol!=='https:')return Response.redirect(req.url.replace(/^http:/,'https:'),308)

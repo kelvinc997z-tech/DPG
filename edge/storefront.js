@@ -1,4 +1,4 @@
-const reserved=new Set('www admin administrator api app assets auth beatrice billing blog cdn checkout dashboard dev docs email explorer faq ftp gateway help home id invoice invoices kaspa login mail merchant merchants mx news ns1 ns2 otp pay payment payments portal privacy register security shop smtp staging static status support swap team terminal test wallet webhook webhooks'.split(' '))
+const reserved=new Set('www send rsend resend admin administrator api app assets auth beatrice billing blog cdn checkout dashboard dev docs email explorer faq ftp gateway help home id invoice invoices kaspa login mail merchant merchants mx news ns1 ns2 otp pay payment payments portal privacy register security shop smtp staging static status support swap team terminal test wallet webhook webhooks'.split(' '))
 export function usable(name){
   return typeof name==='string'&&/^[a-z][a-z0-9-]{1,30}[a-z0-9]$/.test(name)&&
     !name.includes('--')&&!reserved.has(name)&&!name.includes('drack')

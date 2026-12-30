@@ -9,7 +9,7 @@ test('Store names are unique, reserved, tenant scoped and protected against cros
   const a=shop('a','A','kaspa:a'),b=shop('b','B','kaspa:b')
   assert.equal((await call('merchant',{},api,claim('foo'))).status,401)
   assert.equal((await a(api,claim('foo'),{Origin:'https://other.example'})).status,403)
-  for(const name of ['admin','merchant','PAY','beatrice','www','drackpay','foo.bar','foo-','xn--foo','<script>','a'.repeat(33)]){
+  for(const name of ['admin','merchant','PAY','beatrice','www','send','rsend','drackpay','foo.bar','foo-','xn--foo','<script>','a'.repeat(33)]){
     assert.equal((await a(api,claim(name))).status,400,name)
   }
   assert.deepEqual(await body(await a(api,claim(' Kopi-Senja '))),{name:'kopi-senja',enabled:1})
@@ -49,4 +49,13 @@ test('Only published products appear on both store URLs, hiding and freezing clo
   await body(await a(api,{action:'visibility',enabled:true}))
   sql.exec("INSERT INTO merchant_freezes VALUES('a',123,'hold')")
   for(const r of await pages())assert.equal(r.status,404)
+})
+
+test('The storefront route preserves the original Beatrice and www requests',async t=>{
+  const {call}=await world(t)
+  t.mock.method(globalThis,'fetch',async req=>new Response(req.url,{status:200}))
+  for(const host of ['beatrice','www']){
+    const response=await call(host,{},'/')
+    assert.equal(await response.text(),'https://'+host+'.drackpay.online/')
+  }
 })
