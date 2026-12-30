@@ -27,15 +27,19 @@ export async function world(t,env={RESEND_API_KEY:'test'}){
     }},
     transactionSync:work=>work(),getAlarm:async()=>alarm,setAlarm:async at=>{alarm=at}
   }
-  const gateway=new Gateway({storage},env),mails=[],net={mail:200,chain:true}
+  const gateway=new Gateway({storage},env),mails=[],net={mail:200,chain:true,tip:100,txs:[]}
   t.mock.method(globalThis,'fetch',async(url,options)=>{
     if(url==='https://api.resend.com/emails'){
       if(net.mail!==200)return new Response('{}',{status:net.mail})
       mails.push({...JSON.parse(options.body),key:options.headers['Idempotency-Key']})
       return Response.json({id:'m'+mails.length})
     }
-    assert.match(url,/^https:\/\/api\.kaspa\.org\/info/)
-    return net.chain?Response.json({blueScore:100}):new Response(null,{status:500})
+    assert.match(url,/^https:\/\/api\.kaspa\.org\//)
+    if(!net.chain)return new Response(null,{status:500})
+    const [,kind,key]=new URL(url).pathname.split('/')
+    if(kind==='info')return Response.json({blueScore:net.tip})
+    if(kind==='addresses')return Response.json(net.txs.filter(tx=>tx.outputs.some(o=>o.script_public_key_address===key)))
+    return Response.json(net.txs.find(tx=>tx.transaction_id===key))
   })
   function shop(id,name,address){
     const key='dp_'+createHash('sha256').update(id).digest('hex')

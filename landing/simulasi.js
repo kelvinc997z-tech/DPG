@@ -128,19 +128,17 @@ function start() {
     sent.setAttribute('aria-invalid',String(!!order.invalid))
     next.hidden = ['confirming','paid'].includes(state)
     next.textContent = state === 'open' ? t('Kirim dari dompet simulasi','Send from the simulated wallet')
-      : state === 'sent' ? t('Verifikasi transaksi','Verify transaction')
       : t('Ulangi dengan jumlah tepat','Start over with the exact amount')
     el('hint').dataset.state = state
     el('hint').textContent = state === 'open'
       ? order.invalid ? t(...words[token]) : t('Ubah jumlahnya untuk melihat apa yang terjadi jika pelanggan salah kirim.','Change the amount to see what happens when a customer sends the wrong sum.')
       : state === 'wrong'
-        ? t('Transaksi tidak cocok. Tagihan ','Transaction mismatch. The invoice is ') + money(order.units,token) + t(', yang dikirim ',' and the customer sent ') + money(order.sent,token) + '.'
+        ? t('Nominal berbeda. Tagihan ','The amount differs. The invoice is ') + money(order.units,token) + t(', yang dikirim ',' and the customer sent ') + money(order.sent,token) + '.'
         : 'TX ID: ' + order.tx + (state === 'paid' ? t('. Tagihan lunas, jangan kirim ulang.','. Invoice paid, do not send again.') : '')
-    if (state === 'sent') el('result').textContent = t('Transfer sudah dikirim. Dasbor menunggu TX ID diverifikasi di checkout.','The transfer is on its way. The dashboard waits for the transaction ID to be verified at checkout.')
     if (state === 'wrong') el('result').textContent = t('Pesanan tetap belum dibayar. Pada transfer sungguhan, dana tidak bisa ditarik kembali dan pelanggan perlu menghubungi toko.','The order stays unpaid. A real transfer cannot be reversed, so the customer would need to contact the store.')
     if (state === 'confirming') el('result').textContent = token === 'KAS'
-      ? t('Dipercepat untuk simulasi. Di jaringan Kaspa, ini perlu sekitar dua menit.','Sped up for the simulation. On the Kaspa network this takes about two minutes.')
-      : t('Dipercepat untuk simulasi. Status berubah setelah 15 konfirmasi.','Sped up for the simulation. The status changes after 15 confirmations.')
+      ? t('Terdeteksi otomatis. Simulasi ini dipercepat. Di jaringan Kaspa, konfirmasinya perlu sekitar dua menit.','Detected automatically. This simulation is sped up. On the Kaspa network, confirmation takes about two minutes.')
+      : t('Terdeteksi otomatis. Simulasi ini dipercepat. Status berubah setelah 15 konfirmasi.','Detected automatically. This simulation is sped up. The status changes after 15 confirmations.')
     if (state === 'paid') el('result').textContent = t('Nominal dan alamat cocok. Pesanan ','Amount and address match. Order ') + order.ref + t(' lunas.',' is paid.')
     if (!el('progress').hidden) progress()
   }
@@ -202,14 +200,13 @@ function start() {
     if (order.state === 'open') {
       order.sent = readUnits(pay.elements.sent.value,order.token)
       order.invalid = order.sent === null
-      if (!order.invalid) {
-        order.state = 'sent'
-        order.tx = 'simulasi-' + Math.random().toString(16).slice(2,10)
+      if (order.invalid) {
+        render()
+        pay.elements.sent.focus()
+        return
       }
-      render()
-      if (order.invalid) pay.elements.sent.focus()
-    } else if (order.state === 'sent') {
       const match = order.sent === order.units
+      order.tx = 'simulasi-' + Math.random().toString(16).slice(2,10)
       order.state = match ? 'confirming' : 'wrong'
       render()
       if (match) { reach(el('board')); confirm() }

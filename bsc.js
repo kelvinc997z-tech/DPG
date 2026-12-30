@@ -6,6 +6,9 @@ import {revocation} from './revoke.js'
 // Binance-Peg BSC-USD, 18 decimals. Never accept token metadata from a client.
 export const BSC_USDT='0x55d398326f99059fF775485246999027B3197955'
 const chain='0x38',required=15
+// PublicNode refuses log searches that start much more than 9,800 blocks back, about 75 minutes.
+// Each search repeats the last 400 blocks, in case a node answered before it had read them.
+const REACH=9000,OVERLAP=400
 const transfer='0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef'
 const nodes=['https://bsc-rpc.publicnode.com','https://bsc-dataseed.bnbchain.org']
 const hashPattern=/^0x[0-9a-f]{64}$/i
@@ -21,9 +24,15 @@ export function validBscAddress(address){
 }
 
 async function rpc(node,method,...params){
+  const send=()=>fetch(node,{method:'POST',redirect:'manual',signal:AbortSignal.timeout(8000),
+    headers:{'Content-Type':'application/json'},body:JSON.stringify({jsonrpc:'2.0',id:1,method,params})})
   try{
-    const response=await fetch(node,{method:'POST',redirect:'manual',signal:AbortSignal.timeout(8000),
-      headers:{'Content-Type':'application/json'},body:JSON.stringify({jsonrpc:'2.0',id:1,method,params})})
+    let response=await send()
+    // The public nodes count requests per address, which Workers share. One more try after a pause.
+    if(response.status===429){
+      await new Promise(resolve=>setTimeout(resolve,Math.min(Math.max(Number(response.headers.get('retry-after'))||1,1),3)*1000))
+      response=await send()
+    }
     if(response.ok){
       const payload=await response.json()
       if(payload?.jsonrpc==='2.0'&&payload.id===1&&!payload.error&&'result' in payload)return payload.result
@@ -95,7 +104,7 @@ export function bscStore(db){
     const {requestId,startBlock,senderKey,...invoice}=row
     return {...invoice,...(senderKey?.startsWith("tag:")?{paymentTag:senderKey.slice(4)}:senderKey?{senderBound:true}:{}),token:'USDT',chain,contract:BSC_USDT,required,status:row.revokedAt?'revoked':row.tx?'paid':'pending'}
   }
-  const {revoke,accept,outranked}=revocation(db,'bsc_invoices',view)
+  const {revoke,accept,outranked,contested}=revocation(db,'bsc_invoices',view)
   const get=id=>view(raw(id))
   const list=merchant=>db.prepare('SELECT * FROM bsc_invoices WHERE merchant=? ORDER BY created DESC,rowid DESC').all(merchant).map(view)
   async function create(merchant,rid,units,orderRef=null,recipient,guard=()=>{},issued,sender=null,paymentTag=null){
@@ -145,23 +154,55 @@ export function bscStore(db){
       return get(row.id)
     })
   }
-  async function detect(id,cursor){
-    const row=raw(id)
-    if(!row||row.tx||outranked(row)||(row.senderKey&&!row.senderKey.startsWith("tag:")))return {row:view(row)}
-    const safe=(await head(nodes[0]))-required+1
-    const from=Math.max(row.startBlock+1,(cursor||0)-16)
-    if(safe<from)return {row:view(row),cursor}
-    const to=Math.min(safe,from+499)
-    const logs=await rpc(nodes[0],'eth_getLogs',{address:BSC_USDT,fromBlock:'0x'+from.toString(16),
-      toBlock:'0x'+to.toString(16),topics:[transfer,null,topic(row.recipient)]})
-    check(Array.isArray(logs),503,'Invalid log data')
-    for(const log of logs){
-      if(log.removed||!hashPattern.test(log.data)||BigInt(log.data)!==BigInt(row.units)||
-        !hashPattern.test(log.transactionHash)||db.prepare('SELECT 1 FROM bsc_invoices WHERE tx=?').get(log.transactionHash))continue
-      try{return {row:await verify(row,log.transactionHash)}}
-      catch(error){if(error.status!==409)throw error}
+  // Looks for the payments of many orders with one log search. What it finds is a hint:
+  // verify() still asks both nodes for the receipt, block and signed transaction.
+  const tags=new Map() // The order tag in each transfer already looked at, kept between rounds.
+  async function find(jobs){
+    const found=new Map(),open=[]
+    for(const job of jobs){
+      const row=raw(job.id),tag=row?.senderKey?.startsWith('tag:')?row.senderKey.slice(4):''
+      if(!row||row.tx||outranked(row)||(row.senderKey&&!tag))found.set(job.id,{row:view(row)})
+      else open.push({row,tag,cursor:job.cursor||0})
     }
-    return {row:get(id),cursor:to}
+    if(!open.length)return {found}
+    try{
+      const safe=number(await rpc(nodes[0],'eth_blockNumber'))-required+1
+      const from=Math.min(...open.map(o=>Math.max(o.row.startBlock+1,o.cursor-OVERLAP,safe-REACH)))
+      const logs=safe<from?[]:await rpc(nodes[0],'eth_getLogs',{address:BSC_USDT,fromBlock:'0x'+from.toString(16),
+        toBlock:'0x'+safe.toString(16),topics:[transfer,null,[...new Set(open.map(o=>topic(o.row.recipient)))]]})
+      check(Array.isArray(logs),503,'Invalid log data')
+      // A free Worker may make 50 outside calls a round. A verification takes ten.
+      let checks=2,lookups=8
+      if(tags.size>=2000)tags.clear()
+      for(const {row,tag} of open){
+        let paid=null,waiting=false
+        for(const log of logs){
+          if(log.removed||log.topics?.[2]!==topic(row.recipient)||!hashPattern.test(log.data)||BigInt(log.data)!==BigInt(row.units)||
+            !hashPattern.test(log.transactionHash)||number(log.blockNumber)<=row.startBlock)continue
+          const tx=log.transactionHash.toLowerCase()
+          if(db.prepare('SELECT 1 FROM bsc_invoices WHERE tx=?').get(tx))continue
+          // The order tag follows the transfer's own data. It tells orders of the same amount apart.
+          if(!tags.has(tx)){
+            if(!lookups--)return {found}
+            const input=(await rpc(nodes[0],'eth_getTransactionByHash',tx))?.input
+            if(typeof input!=='string'){waiting=true;continue}
+            tags.set(tx,input.toLowerCase().slice(138))
+          }
+          if(tags.get(tx)!==tag)continue
+          if(!checks--)return {found}
+          try{paid=await verify(row,tx);break}
+          catch(error){
+            // Not deep enough yet, or one node is behind. The search does not move past it.
+            if(error.status!==409)waiting=true
+          }
+        }
+        found.set(row.id,paid?{row:paid}:waiting?{row:get(row.id),soon:true}:{row:get(row.id),cursor:safe})
+      }
+      return {found}
+    }catch{
+      // Orders not reached stay due and are looked at again from the same block.
+      return {found,failed:true}
+    }
   }
-  return {detect,create,get,list,verify,revoke,accept}
+  return {find,create,get,list,verify,revoke,accept,contested}
 }

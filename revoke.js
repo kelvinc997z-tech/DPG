@@ -27,5 +27,9 @@ export function revocation(db,table,view){
   // for the same amount at the same address, a transfer is that link's, not the revoked one's.
   const outranked=row=>!!row.revokedAt&&!row.senderKey?.startsWith('tag:')&&!!db.prepare('SELECT 1 FROM '+table+
     " WHERE recipient=? AND units=? AND paidAt IS NULL AND tx IS NULL AND revokedAt IS NULL AND coalesce(senderKey,'') NOT LIKE 'tag:%'").get(row.recipient,row.units)
-  return {revoke,accept,outranked}
+  // The other way round: the transfer for a link revoked up to a day before this one was made may
+  // still be on its way, and it looks the same. Then only a TX ID says which link was paid.
+  const contested=row=>!row.senderKey&&!row.paymentTag&&!!db.prepare('SELECT 1 FROM '+table+
+    " WHERE recipient=? AND units=? AND paidAt IS NULL AND tx IS NULL AND revokedAt>? AND coalesce(senderKey,'') NOT LIKE 'tag:%' AND id<>?").get(row.recipient,row.units,row.created-86400000,row.id)
+  return {revoke,accept,outranked,contested}
 }

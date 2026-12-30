@@ -125,7 +125,7 @@ test('Worker protects per-merchant BSC invoices, reports and sessions',async t=>
   assert.equal((await request(path+'/verify',{hash:'0x'+'c'.repeat(64),orderRef:'wrong'}, {},pay)).status,409)
   frozen.clear()
   const checkout=await (await request(path,null,{},pay)).json()
-  assert.deepEqual(checkout,{...invoice,automatic:false,shop:'Alpha'})
+  assert.deepEqual(checkout,{...invoice,automatic:true,shop:'Alpha'},'an order from before the monitor is watched once opened')
   assert.equal((await biz('customers',{action:'link',id:customer.id,invoice:invoice.id})).status,200)
   const client=(await (await biz('customers')).json())[0]
   const issued=await (await biz('customers',{id:client.id,action:'portal',snapshot:client.snapshot})).json()
