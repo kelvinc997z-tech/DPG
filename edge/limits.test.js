@@ -88,15 +88,14 @@ test('Checks run while a payment or delivery is open and rest otherwise',async t
   order('1',null,null)
   order('2','t2',5)
   await gateway.plan()
-  assert.equal(alarm(),null,'no address is being watched')
-  sql.exec("INSERT INTO kas_watch VALUES('kaspa:a',1,1,"+Date.now()+")")
+  assert.equal(alarm(),null,'an order without a transaction, and a paid one, need no check')
+  order('3','t3',null)
   await gateway.plan()
   assert.ok(alarm()>Date.now()+15000&&alarm()<=Date.now()+20000)
   const first=alarm()
   await gateway.plan()
   assert.equal(alarm(),first,'an alarm already set is not moved')
-  // A shop without orders for a month, on either network, costs nothing.
-  sql.exec("UPDATE kas_watch SET active=1; INSERT INTO bsc_watch VALUES('0xa',1,1)")
+  sql.exec("UPDATE kas_orders SET paidAt=6 WHERE id='3'")
   alarm(null)
   const later=Date.now()+3600000
   sql.prepare("INSERT INTO deliveries VALUES('d','m','i','paid','{}',1,?,503)").run(later)

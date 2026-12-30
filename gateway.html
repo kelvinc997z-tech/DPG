@@ -26,16 +26,20 @@ header>.flex{height:70px}
 code{font-size:14px;line-height:1.45;color:#101b17}
 .real{font-size:14px;border:0;background:#fff0d8;color:#683b09;border-radius:10px;font-weight:550}
 #verifyButton{background:#14342f;color:white;min-height:48px}
-#exact{margin:14px 0 0;padding:14px 16px;border-radius:12px;background:#eef4f3;color:#1c3d36;font-size:14px}
-#scan{display:flex;justify-content:center;gap:8px;margin-top:18px}
-#scan button{font-size:13px;padding:8px 14px}
-#scan button[aria-pressed=true]{background:#14342f;color:white;border-color:#14342f}
-#fallback{margin-top:18px;border-top:1px solid #dee6e4;padding-top:14px}
-#fallback summary{cursor:pointer;font-size:14px;color:#3c4c47}
 button:disabled{opacity:.6}
 .legal-links{justify-content:center}
 @media(max-width:520px){header strong{font-size:17px;gap:6px!important}header img{width:28px}header button{padding:8px 12px}header>.flex{gap:6px}#mode{text-align:center}h1{font-size:28px;margin-top:20px}footer{padding:16px 0}}
-@media print{button,.actions,#fallback,footer,#instructions,#notice{display:none!important}}
+@media print{button,.actions,footer,#instructions,#notice{display:none!important}}
+#invoice-qr{text-align:center}
+#invoice-qr button,#manual{color:#175c4d;font-size:14px;background:#e7f5f1;border:0;border-radius:30px;padding:9px 16px}
+#invoice-qr figure{margin:10px auto!important}
+@media(max-width:600px){h1{margin:14px 0 0;font-size:22px}#detail{margin:10px 0}header>.flex{height:56px}}
+.actions a{display:inline-flex;align-items:center;font-size:14px}
+#goods{margin:16px 0;padding:16px;border-radius:14px;background:#f1f5f4}
+#goods.ready{background:#ddf8ec}
+#goods p{margin:6px 0 0;font-size:14px;color:#3d4d49}
+#goods code{white-space:pre-wrap;background:#fff;border:1px solid #bfe3d4;border-radius:10px;padding:14px;margin:12px 0 0;font-size:16px;user-select:all}
+#goods .actions{margin:12px 0 0}
 </style>
 <header><div class="wrap flex"><strong class="flex"><img width="38" style="border-radius:12px" alt="" src="/assets/logo.png">DRACK Pay</strong><span id="mode"></span><button id="language">EN</button></div></header>
 <main class="wrap">
@@ -47,14 +51,15 @@ button:disabled{opacity:.6}
 <div class="flex tools"><h2 id="history"></h2><button id="refresh">↻</button></div><div id="items"></div></article>
 <article hidden id="detail">
 <div class="flex"><h2 id="amount"></h2><b id="status" role="status"></b></div>
-<p id="network"></p><p id="exact" hidden></p><div id="scan" hidden><button type="button" aria-pressed="true"></button><button type="button" aria-pressed="false"></button></div><div id="invoice-qr"></div><p id="difference" role="status" hidden class="real"></p><div id="proof"></div>
+<p id="network"></p><div id="invoice-qr"></div><p id="difference" role="status" hidden class="real"></p><div id="proof"></div>
 <div class="actions"><a id="link" target="_blank" rel="noopener">Checkout ↗</a><button id="copy"></button><button id="copyRecipient" hidden></button><button id="copyAmount" hidden></button></div>
 <p id="linkNote" hidden></p>
 <p id="instructions"></p>
 <div class="actions"><button id="register" class="primary" hidden></button><button id="pay" class="primary" hidden></button></div>
 <p id="progress" role="status"></p>
-<button hidden type="button" id="printReceipt"></button>
-<details id="fallback"><summary></summary><form id="verify"><label><span id="hashLabel"></span><input aria-label="Tx hash" placeholder="0x… Tx hash" required pattern="0x[a-fA-F0-9]{64}"></label><button id="verifyButton"></button></form></details>
+<a id="again" hidden></a> <button hidden type="button" id="printReceipt"></button>
+<button id="manual" type="button" hidden></button>
+<form id="verify"><label><span id="hashLabel"></span><input aria-label="Tx hash" placeholder="0x… Tx hash" required pattern="0x[a-fA-F0-9]{64}"></label><button id="verifyButton"></button></form>
 </article>
 <p role="status" id="msg"></p><footer><a id="demo" href="/demo"></a><div class="legal-links" style="display:flex;gap:8px 16px;flex-wrap:wrap;font-size:13px"><a href="https://drackpay.online/terms" data-en="Terms">Syarat dan Ketentuan</a><a href="https://drackpay.online/privacy" data-en="Privacy">Privasi</a><a href="https://drackpay.online/refunds" data-en="Risks and refunds">Risiko dan Pengembalian Dana</a></div></footer>
-</main><script src="/qr-lib.js"></script><script src="/invoice-qr.js"></script><script src="/gateway.js"></script></html>
+</main><script src="/qr-lib.js"></script><script src="/invoice-qr.js"></script><script src="/goods-ui.js"></script><script src="/gateway.js"></script></html>

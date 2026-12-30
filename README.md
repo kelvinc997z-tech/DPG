@@ -129,7 +129,7 @@ Sebelum menerima pembayaran pelanggan sungguhan, selesaikan tinjauan regulasi di
 
 ## Cloudflare Workers
 
-Worker `drackpay` memisahkan landing page di domain utama, portal di `merchant.drackpay.online` dan checkout di `pay.drackpay.online`. Akun email menerima KAS di Kaspa Mainnet dan USDT (Binance-Peg BSC-USD) di BNB Smart Chain. Data disimpan dalam SQLite Durable Object GATEWAY. Database ini terpisah dari gateway.sqlite lokal. Tidak ada kunci operator bawaan. Merchant baru memverifikasi email lewat OTP, lalu mengisi nama bisnis dan alamat dompet toko. Alamat diperiksa formatnya, kepemilikan dinyatakan oleh merchant. Akun lama tetap memakai kunci merchant. Alarm mencari pembayaran KAS dan USDT secara otomatis, juga saat halaman checkout ditutup (lihat **Deteksi pembayaran otomatis**). Jangan menghapus binding atau namespace saat memperbarui Worker.
+Worker `drackpay` memisahkan landing page di domain utama, portal di `merchant.drackpay.online` dan checkout di `pay.drackpay.online`. Akun email menerima KAS di Kaspa Mainnet dan USDT (Binance-Peg BSC-USD) di BNB Smart Chain. Data disimpan dalam SQLite Durable Object GATEWAY. Database ini terpisah dari gateway.sqlite lokal. Tidak ada kunci operator bawaan. Merchant baru memverifikasi email lewat OTP, lalu mengisi nama bisnis dan alamat dompet toko. Alamat diperiksa formatnya, kepemilikan dinyatakan oleh merchant. Akun lama tetap memakai kunci merchant. Alarm melanjutkan pemeriksaan KAS yang sudah terdeteksi. Untuk USDT, checkout mengulang verifikasi hingga 15 konfirmasi. Jika ditutup lebih awal, masukkan kembali TX ID bila status belum berubah. Jangan menghapus binding atau namespace saat memperbarui Worker.
 
 Di Workers & Pages, buka Worker `drackpay`, lalu Settings > Build. Hubungkan GitHub `kelvinc997z-tech/DPG` dan batasi izinnya ke repo ini. Isi pengaturannya:
 
@@ -152,37 +152,60 @@ Kode berlaku lima menit untuk maksimal lima percobaan. Pendaftaran harus selesai
 
 Sesi berlaku 12 jam sejak login. Gunakan nomor pesanan unik per merchant. Setiap metode memakai alamat toko yang terakhir didaftarkan untuk jaringan tersebut. Alamat sebelumnya tetap berlaku pada tautan yang sudah dibuat. Tagihan lama yang masih terbuka pada alamat Kaspa harus diselesaikan sebelum alamat dipakai ulang.
 
-Pelanggan mengirim satu transfer langsung sesuai nominal di checkout. TX ID tidak perlu dimasukkan, tetapi tetap bisa dipakai jika pembayaran belum muncul. Pencocokan memerlukan jaringan, penerima, aset, nominal, waktu, dan TX ID yang belum digunakan. Ambang KAS adalah 1.200 blue score. USDT menggunakan 18 desimal dan kontrak 0x55d398326f99059fF775485246999027B3197955 pada chain ID 56. Biaya jaringan dibayar dalam BNB.
+Kirim satu transfer langsung sesuai nominal, lalu masukkan TX ID melalui tautan tagihan. Nomor pesanan berasal dari aplikasi dan tidak tersimpan dalam transfer biasa di blockchain. Verifikasi memerlukan kecocokan nomor pesanan dengan tagihan, jaringan, penerima, aset, nominal, waktu, dan TX ID yang belum digunakan. Jangan gunakan nominal yang sama untuk dua tagihan terbuka pada alamat dan aset yang sama. Ambang KAS adalah 1.200 blue score. USDT menggunakan 18 desimal dan kontrak 0x55d398326f99059fF775485246999027B3197955 pada chain ID 56. Biaya jaringan dibayar dalam BNB.
 
-SQLite menyimpan tagihan KAS lama dalam kas_invoices, pesanan KAS baru dalam kas_orders, pembayaran KAS dalam kas_payments, serta tagihan dan pembayaran USDT dalam bsc_invoices. Transfer yang masuk selama ada tagihan dan tidak cocok dengan pesanan mana pun disimpan di transfers. Transfer sebelum tagihan pertama tidak diimpor.
+SQLite menyimpan tagihan KAS lama dalam kas_invoices, pesanan KAS baru dalam kas_orders, pembayaran KAS dalam kas_payments, serta tagihan dan pembayaran USDT dalam bsc_invoices. Riwayat ini hanya mencakup pembayaran yang dikaitkan ke tagihan. Transfer lain di dompet tidak diimpor.
 
-### Deteksi pembayaran otomatis
+### Tindak lanjut merchant
 
-Semua pesanan satu toko memakai alamat dompet yang sama, jadi nominal yang membedakannya. Setiap tagihan meminta harga ditambah penanda di bawah 0,01 KAS atau USDT, misalnya 25,0042 untuk harga 25. Nominal itu tidak pernah dipakai lagi di alamat yang sama. Kodenya ada di match.js, kaspa.js dan bsc.js.
+Di Ringkasan, **Perlu ditindaklanjuti** menghitung pesanan lunas yang menunggu kode, tagihan manual yang sudah jatuh tempo, tagihan otomatis tertunda, pengembalian dana yang masih terbuka, transfer jatuh tempo atau belum diverifikasi, serta pengajuan yang perlu diperbaiki. Angka ini berlaku untuk seluruh toko yang sedang dibuka, terlepas dari periode grafik. Pilih kartu untuk melihat daftar tersaring. **Tampilkan semua** kembali ke menu lengkap.
 
-- **API:** `units` pada POST /api/invoices adalah harga. Pada jawaban, `units` adalah nominal yang harus dikirim dan `price` adalah harga. Tampilkan atau kirim selalu `units` dari jawaban. Webhook memuat `units`, `price` dan `received`.
-- **Pencocokan:** pesanan hanya lunas otomatis jika nominalnya sama persis dengan satu pesanan terbuka. Sisa pembayaran dari pesanan yang sudah dibayar sebagian juga dikenali.
-- **Tidak cocok:** transfer yang kurang, lebih, ganda, atau dikirim lewat kontrak lain muncul di Ringkasan. Merchant mencocokkannya ke pesanan, menerimanya sebagai lunas, atau mengabaikannya. Tidak ada yang ditebak. Kiriman di bawah 0,01 diabaikan.
-- **Rute merchant:** GET /api/transfers memuat transfer dan pesanan terbuka. POST /api/transfers menerima `action` `assign` (dengan `recipient`, `tx`, `invoice`, dan `accept` untuk menerima kekurangan), `accept` (dengan `invoice`), `ignore` atau `restore`. Hanya untuk sesi email, tidak untuk kunci API.
-- **Tagihan lama:** tagihan yang dibuat sebelum fitur ini tidak punya penanda dan tetap memakai TX ID.
+Hanya sesi merchant email aktif yang dapat membuka `GET /api/business/attention`. Respons berisi jumlah per kategori tanpa informasi pelanggan atau isi produk. Membuka ringkasan tidak mengirim pembayaran, menandai tagihan lunas, atau mengirim email.
 
-KAS: `POST /addresses/active` di api.kaspa.org menunjukkan alamat mana yang baru bergerak dengan biaya satu unit per alamat. Riwayat alamat (21 unit) hanya dibaca sesudahnya. USDT: satu permintaan `eth_getLogs` ke PublicNode mencakup semua toko. Node BNB Chain mematikan panggilan itu, jadi hasilnya hanya petunjuk. Kedua node harus menyetujui transaksi, blok, dan 15 konfirmasi sebelum pesanan lunas. PublicNode menolak blok yang lebih lama dari sekitar 10.000 blok (75 menit), jadi jeda pemeriksaan USDT paling lama 30 menit. Jika PublicNode mati lebih dari sekitar satu jam, pembayaran pada jeda itu perlu TX ID.
+Di Langganan, **Riwayat** menampilkan tagihan otomatis per jadwal, 20 periode per halaman, termasuk status pembayaran dan waktu pengiriman email terakhir. Pilih **Buka tagihan** untuk melihat rincian. Riwayat tetap tersedia saat jadwal diubah ke manual. Menghapus jadwal menghapus riwayat periode terkait.
 
-Pemeriksaan berjalan tiap 20 detik saat tagihan baru dibuat atau checkout terbuka, lalu makin jarang, dan berhenti 30 hari setelah tagihan terakhir dibuat atau dibuka. Toko tanpa tagihan aktif tidak memakai apa pun. Satu putaran memakai satu permintaan Durable Object dan paling banyak beberapa baris tulis. Putaran tiap 20 detik sepanjang hari berarti 4.320 dari 100.000 permintaan harian paket gratis. Batas 50 panggilan keluar per putaran dijaga di kode.
+### Tagihan berulang otomatis
 
-QR checkout KAS memuat alamat dan nominal. QR USDT hanya memuat alamat, karena tautan pembayaran token diawali alamat kontrak dan dompet yang tidak mengenal formatnya bisa mengirim dana ke sana. QR kedua membuka halaman checkout untuk DRACK Wallet atau kamera.
+Di menu Langganan, jadwal dengan pengiriman otomatis menerbitkan tagihannya sendiri tiap periode (7, 30, 90, atau 365 hari) lalu mengirim tautan checkout ke email pelanggan. Pelanggan tetap menyetujui setiap transfer dari dompetnya. Jadwal lama tetap manual sampai merchant menekan **Jadikan otomatis**. Kodenya ada di edge/recurring.js.
+
+- Periode dimulai pukul 00.00 UTC (07.00 WIB). Alarm Durable Object hanya berbunyi saat ada jadwal yang jatuh tempo.
+- Satu tagihan terbuka per jadwal. Periode berikutnya menunggu tagihan sebelumnya lunas, dan dicek sekali sehari. Setelah tunggakan dibayar, hanya periode yang sedang berjalan yang ditagih.
+- Email tagihan paling banyak 30 per hari UTC untuk semua toko, 10 per toko, supaya kuota Resend tetap cukup untuk kode masuk. Sisanya dikirim hari berikutnya. Setelah paket Resend dinaikkan, atur variabel `BILL_MAILS_PER_DAY` di Worker.
+- Pelanggan bisa menghentikan tagihan otomatis lewat tautan di email (`https://pay.drackpay.online/langganan#<id>.<tanda tangan>`). Merchant tidak bisa menyalakannya lagi untuk pelanggan itu, hanya pelanggannya sendiri.
+- Isi email tetap. Dari merchant hanya nama toko yang ikut terkirim.
+
+### Produk digital
+
+Di menu Produk, merchant memilih apa yang diterima pembeli: kode sekali pakai dari daftar, atau tautan/teks yang sama untuk semua pembeli. Kodenya ada di edge/goods.js dan goods-ui.js.
+
+- Isi muncul di halaman checkout hanya setelah status tagihan `paid`. Setiap kode dikirim ke satu tagihan.
+- Tautan produk hanya bisa dibuat kalau stoknya cukup. Tagihan yang belum dibayar menahan satu kode selama 24 jam. Pembayar yang terlambat saat stok kosong menerima kode berikutnya yang ditambahkan merchant.
+- Siapa pun yang memegang tautan checkout yang sudah lunas dapat melihat isinya, seperti kartu hadiah lewat email.
+- Buat tautan checkout produk digital dari dasbor. Pembeli membayar dengan DRACK Wallet yang mendukung QR pesanan. Penanda dalam transfer mengikat pembayaran ke tagihan sebelum isi dibuka. Respons tagihan dan webhook tidak membawa isi produk.
+- Batas: 2.000 kode belum terjual per produk dan 60 kali penambahan (maksimal 100 kode) per toko per hari.
 
 ### Panel admin Cloudflare
 
 Buka `https://merchant.drackpay.online/admin` dan masuk dengan OTP admin. Sesi admin berdurasi 12 jam, terpisah dari sesi merchant. Pemilik mengelola akun melalui Pengaturan. Bagikan URL panel secara terpisah. Penambahan akun tidak mengirim email otomatis. Tim admin mempunyai akses baca lintas merchant, staf toko hanya ke satu merchant. Pencabutan mengakhiri semua sesi admin dan membatalkan OTP admin akun tersebut. Perubahan disimpan di admin_events.
 
-Untuk mengganti pemilik, atur `ADMIN_OWNER_EMAIL` sebagai secret di Worker. Nilai ini menggantikan sidik email pemilik bawaan di edge/admin.js. Pada deployment independen, tetapkan pemilik sendiri sebelum membuka akses. OTP selalu diperlukan. Riwayat menampilkan pembayaran KAS yang terdeteksi serta USDT yang sudah terkonfirmasi, dalam satuan aset masing-masing.
+Deployment DRACK Pay menetapkan satu pemilik melalui `ADMIN_OWNER_SHA256` di wrangler.jsonc. Untuk mengganti pemilik, ganti sidik SHA-256 email yang sudah dipangkas dan diubah ke huruf kecil atau hapus konfigurasi itu dan atur `ADMIN_OWNER_EMAIL` sebagai secret di Worker. Nilai ini menggantikan sidik email pemilik bawaan di edge/admin.js. Pada deployment independen, tetapkan pemilik sendiri sebelum membuka akses. OTP selalu diperlukan. Riwayat menampilkan pembayaran KAS yang terdeteksi serta USDT yang sudah terkonfirmasi, dalam satuan aset masing-masing.
+
+### Checkout produk bersamaan
+
+Jika semua alamat toko untuk harga dan aset yang sama sedang dipakai, QR memakai `/checkout/v2#<invoice>`. DRACK Wallet menyertakan penanda publik 20 byte (awalan `44504701` dan 16 byte acak) dalam payload KAS atau setelah argumen transfer USDT BEP-20. Nominal tetap. Verifikasi mencocokkan transaksi dengan penanda, alamat, aset, nominal, dan batas awal tagihan. TX ID saja tidak membuktikan kepemilikan. Jangan memindahkan pembayaran bertanda ke dompet yang hanya mendukung alamat.
 
 ### QRIS Sandbox Midtrans
 
+Pilot Android **DeFi → Beli → Kaspa → QRIS uji** memerlukan kurs uji yang disimpan pemilik di panel **Beli KAS · Uji**. Pemilik juga membuat kode akses di panel itu dan membagikannya kepada penguji terpilih. Kode berdurasi tujuh hari dan pembuatan kode baru mengganti kode sebelumnya. Aplikasi tidak menyimpan kode di APK. Rute publik `GET /api/qris/kas` melaporkan status sandbox dan kurs uji. `POST /api/qris/kas` memerlukan kode sebagai bearer dan menghitung KAS dari kurs server. Panel pemilik menampilkan kesiapan tiap binding, kurs, dan kode akses tanpa menampilkan nilai secret. Pengaturan Midtrans Sandbox di bawah tetap diperlukan.
+
+Pesanan Wallet baru muncul di **Beli KAS · Uji** beserta kurs saat konfirmasi. Worker memeriksa status meski pembeli menutup aplikasi. Pemeriksaan otomatis berjalan setiap 30 detik selama 10 menit, lalu semakin jarang sampai 24 jam. Pemeriksaan manual tetap tersedia. Setelah konfirmasi Midtrans, server mencatat satu simulasi untuk jumlah KAS dan alamat pesanan tersebut. Refund mengubah status yang ditampilkan. Tidak ada kredit ke saldo asli. Demo lokal Wallet memakai kurs contoh dan QR teks tanpa membuat pesanan di server.
+
+Pemilik admin dapat membuat tautan pembelian KAS uji di **Beli KAS · Uji**. Isi harga dalam rupiah, KAS bersih dan alamat publik uji pembeli. Periksa pembayaran melalui Midtrans sebelum menyimulasikan pengiriman. Server memeriksa ulang status saat verifikasi dan simulasi. Alur ini tidak mengirim KAS atau menampung rupiah sungguhan. Gunakan data uji saja.
+
+
 Uji QRIS pada Cloudflare Worker memakai akun Midtrans Sandbox dengan Core API QRIS aktif. Pasang `MIDTRANS_SANDBOX_SERVER_KEY` dan `QRIS_SANDBOX_MERCHANT_EMAIL` sebagai secrets Worker. Email harus sama dengan merchant DrackPay yang diizinkan menguji. Tanpa kedua binding, pembuatan tagihan dan API checkout uji tidak tersedia.
 
-Masuk ke dasbor merchant yang diizinkan dan buka **QRIS Sandbox**. Masukkan nominal rupiah, buka tautan uji, gunakan simulator Midtrans, lalu lihat status. API merchant `POST /api/qris` memerlukan autentikasi dan header `Idempotency-Key` berisi UUID. Body `{"amount":27500}` menggunakan rupiah bulat. Gunakan kunci yang sama saat mencoba ulang permintaan yang sama.
+Masuk ke dasbor merchant yang diizinkan dan buka **QRIS Sandbox**. Masukkan nominal rupiah, buka tautan uji, gunakan simulator Midtrans, lalu lihat status. Riwayat menampilkan hingga 50 tagihan merchant melalui `GET /api/qris`. Riwayat ini tidak memuat pesanan Wallet. API merchant `POST /api/qris` memerlukan autentikasi dan header `Idempotency-Key` berisi UUID. Body `{"amount":27500}` menggunakan rupiah bulat. Gunakan kunci yang sama saat mencoba ulang permintaan yang sama.
 
 Checkout `https://pay.drackpay.online/qris#<id>` menampilkan QR dan membaca status melalui server. Server membaca status dari Midtrans melalui Core API Sandbox dan mencocokkan nomor pesanan, nominal, mata uang, metode serta ID transaksi. Tagihan uji terpisah dari laporan pembayaran KAS dan USDT. Endpoint penyedia dikunci ke sandbox dan tidak menerima dana nyata. Akun produksi, persetujuan merchant, dan alur rekonsiliasi produksi diperlukan sebelum menyediakan pembayaran QRIS sungguhan.
 
@@ -190,6 +213,8 @@ Checkout `https://pay.drackpay.online/qris#<id>` menampilkan QR dan membaca stat
 - [Get Transaction Status Midtrans](https://docs.midtrans.com/reference/get-transaction-status)
 
 ## Estimasi publik dan pilot swap USDT → KAS
+
+Merchant yang sudah masuk dapat membuka Dasbor → Swap tanpa kode pilot. Sesi aktif dan wilayah dalam `DRACKPAY_SWAP_COUNTRIES` diperlukan untuk membuat pesanan USDT BEP-20 → KAS melalui StealthEX. Riwayat dipisahkan per merchant.
 
 Untuk penguji Android, pemilik masuk ke /admin → Pengaturan → Pilot swap, verifikasi kelayakan pengguna dan wilayah dengan penyedia, lalu terbitkan kode khusus untuk satu negara (ISO 3166-1 alpha-2). Kode berlaku tujuh hari dan hanya ditampilkan sekali. Pembatasan DRACKPAY_SWAP_COUNTRIES jika terpasang tetap berlaku. Negara dibaca dari Cloudflare. Kode hanya memberi akses ke order kode tersebut. Pencabutan kode menghentikan akses, termasuk status, tanpa membatalkan transaksi. Simpan ID sebelum mencabut akses.
 
@@ -223,3 +248,52 @@ Setelah konfigurasi dipasang, buka checkout pilot dan ambil kuotasi asli pada no
 - [StealthEX API](https://api.stealthex.io/docs/)
 - [SwapSpace API v2](https://api.swapspace.co/api/doc/api-v2#description/introduction)
 - [Referensi alur MoonPay](https://dev.moonpay.com/widget/overview)
+
+### Pembekuan merchant
+
+Di **Admin → Merchant**, pemilik dapat memilih **Bekukan** atau **Aktifkan kembali** dan memasukkan alasan internal. Riwayat pembekuan menampilkan 100 perubahan terakhir. Pembekuan mengakhiri sesi merchant dan staf toko. Login, penggunaan kunci API, pembuatan tagihan, dan penerimaan pembayaran baru melalui DRACK Pay dihentikan. Setelah aktivasi kembali, login ulang diperlukan dan kunci API yang belum dicabut dapat dipakai lagi.
+
+Checkout yang sudah dibuka menyembunyikan QR saat menerima pembaruan status. Verifikasi TX ID, pemantauan blockchain, bukti transaksi lunas, dan riwayat admin tetap tersedia. DRACK Pay tidak memegang kunci dompet merchant. Pembekuan tidak memblokir transfer langsung di blockchain atau membatalkan transaksi.
+
+## Pemeriksaan Cloudflare untuk drackpay.online
+
+Jalankan `node tools/cloudflare.js --public-only` untuk memeriksa respons enam URL tanpa login, OTP, atau transaksi. API admin harus mengembalikan 401. Pemeriksaan ini tidak menguji pembayaran atau efektivitas mitigasi serangan.
+
+Untuk laporan zona, sediakan `CLOUDFLARE_API_TOKEN` melalui pengelola rahasia dengan izin baca Zone, Zone WAF dan HTTP DDoS Managed Ruleset khusus drackpay.online. Jalankan `node tools/cloudflare.js`. Semua permintaan hanya membaca data. Token hanya dikirim ke api.cloudflare.com.
+
+- `null` berarti pemeriksaan gagal. HTTP 404 berarti endpoint tidak ditemukan. Keduanya belum membuktikan status proteksi.
+- Di fase managed, periksa aturan execute dengan enabled aktif. Akhiran ID 376e9aee dan dfb893ba masing-masing menandai Cloudflare Managed Ruleset dan Free Managed Ruleset. Periksa cakupan, pengecualian dan aturan skip di dasbor sebelum mengubah konfigurasi.
+- Proteksi HTTP DDoS berlaku otomatis. Fase ddos_l7 menunjukkan penyesuaian di zona. Laporan tidak mencakup pengaturan tingkat akun.
+- Kode keluar nol menunjukkan pembacaan berhasil. Evaluasi isi aturan secara terpisah.
+
+Rujukan [WAF](https://developers.cloudflare.com/waf/managed-rules/) dan [HTTP DDoS](https://developers.cloudflare.com/ddos-protection/managed-rulesets/http/http-overrides/configure-api/).
+
+### KYC individu dan KYB badan usaha
+
+Di `/dashboard#verification`, merchant memilih KYC atau KYB. Merchant mengisi profil, meninjau isian dan mengonfirmasi pernyataan serta persetujuan. Satu pengajuan aktif per jenis per toko. Pengajuan KYB dari formulir lama perlu dilengkapi dan dikonfirmasi ulang. Menu Ringkasan menampilkan permintaan perbaikan dan perubahan status terbaru yang belum dibaca. Merchant dapat menandai pembaruan status sebagai sudah dibaca. Permintaan perbaikan tetap tampil sampai pengajuan dikirim ulang atau dibatalkan. Pembeli tetap bisa langsung checkout tanpa pengajuan.
+
+Hanya pemilik platform dapat membuka `/admin#verification`. Antrean menampilkan toko dan status. Saat rincian dibuka, sistem mencatat akses pemilik. Alur yang tersedia meliputi tahapan berikut.
+
+- `pending` → `review` saat pemilik mulai meninjau.
+- `review` → `needs_info` saat pemilik memilih satu atau beberapa kolom yang perlu dikoreksi. Merchant meninjau isian dan menyetujui kembali sebelum mengirim ulang. Riwayat menyebutkan kolom yang berubah tanpa menyimpan isi sebelumnya.
+- `review` → `ready` setelah pemilik memeriksa kelengkapan. Status ini tidak membuktikan identitas, memberi izin transaksi, menaikkan limit, atau menyetujui pembiayaan.
+- `ready` → `referral` hanya jika `SERVICE_PARTNERS` memuat halaman HTTPS mitra resmi untuk negara domisili KYC atau negara pendirian KYB. Tidak ada penerusan profil. Hasil resmi memerlukan integrasi khusus dengan mitra yang disetujui.
+- Pemilik dapat menolak saat meninjau dengan memilih alasan. Merchant dapat menarik pengajuan yang terbuka. Penutupan menghapus profil dari catatan aktif dan mempertahankan metadata audit.
+
+API merchant menggunakan `/api/business/verification` dengan sesi merchant email. Pemilik menggunakan `/api/admin/verification` dan membuka detail melalui `?id=...`. Setiap perubahan memerlukan revisi terkini. Jangan kirim nomor dokumen, foto, atau data biometrik. API hanya menerima spesifikasi bidang di `verification-spec.js`. Tidak ada mekanisme unggah berkas dalam tahap ini.
+
+### Tinjauan layanan dan rujukan mitra
+
+Merchant masuk ke `/dashboard#services` untuk mengajukan layanan, melihat riwayat, memperbaiki data atas permintaan pemilik, atau membatalkan pengajuan. Hanya pemilik di `/admin` yang dapat memproses pengajuan. Catatan bisa dibaca kedua pihak. Jangan masukkan nomor identitas, data kartu, kredensial, atau dokumen rahasia. Pengajuan tidak mengaktifkan transaksi keuangan atau menetapkan hasil KYB.
+
+Jika sudah ada mitra resmi, isi variabel Worker `SERVICE_PARTNERS` dengan JSON berupa layanan, kode negara badan usaha, dan URL HTTPS publik untuk pendaftaran di situs mitra. Contoh struktur dengan domain contoh yang tidak aktif:
+
+```json
+{"Bank":{"ID":"https://partner.example/onboarding"}}
+```
+
+Nama layanan yang dikenali adalah `KYC`, `KYB`, `Card`, `Bank`, `Advance`, `CrossBorder`, `Automatic`, `Batch`, dan `FiatSell`. Hanya masukkan situs yang disetujui untuk layanan dan negara tersebut. Hindari parameter, fragmen, kredensial dan tautan yang berisi data pribadi. Setelah peninjauan, pemilik bisa merujuk pengajuan yang sesuai. DRACK Pay tidak meneruskan data ke mitra. Mengubah atau menghapus URL menonaktifkan tautan pada rujukan yang sudah ada. Pembatalan di DRACK Pay tidak membatalkan kegiatan di sistem mitra.
+
+### Transfer keluar
+
+Di `/dashboard#payouts`, catat TX ID setelah menyetujui transfer di dompet. Di Rincian, pilih Verifikasi di blockchain. Verifikasi memeriksa pengirim terdaftar, penerima, nominal, waktu, dan konfirmasi. KAS memerlukan semua input dari satu alamat toko dan kedalaman 1.200 blue score. USDT memerlukan transfer langsung Binance-Peg BSC-USD dengan 15 konfirmasi dan dua RPC yang sepakat. Status hanya berlaku untuk transfer keluar ini. Pencatatan TX ID membuat jadwal berikutnya bila berulang. Koreksi TX ID baru berlaku saat lolos verifikasi. DRACK Pay tidak menandatangani atau mengirim dana.

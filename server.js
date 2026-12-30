@@ -197,7 +197,7 @@ export function gateway({url,key,address,chain=SEPOLIA,file='gateway.sqlite',loc
       return await verify(row,hash)
     }finally{busy.delete(row.id)}
   }
-  const checkoutFiles=[['/qr-lib.js','node_modules/qrcode-generator/dist/qrcode.js'],['/invoice-qr.js','invoice-qr.js'],['/checkout','gateway.html'],['/gateway.js','gateway.js'],['/style.css','style.css'],['/assets/logo.png','assets/logo.png'],['/assets/Onest-var.woff2','assets/Onest-var.woff2']]
+  const checkoutFiles=[['/qr-lib.js','node_modules/qrcode-generator/dist/qrcode.js'],['/invoice-qr.js','invoice-qr.js'],['/checkout','gateway.html'],['/goods-ui.js','goods-ui.js'],['/gateway.js','gateway.js'],['/style.css','style.css'],['/assets/logo.png','assets/logo.png'],['/assets/Onest-var.woff2','assets/Onest-var.woff2']]
   const files=new Map([['/wallet.js','wallet.js'],['/login','login.html'],['/login.js','login.js'],['/dashboard','dashboard.html'],['/dashboard.js','dashboard.js'],['/dashboard.css','dashboard.css'],['/demo','demo.html'],...checkoutFiles])
   function secureHeaders(res){
     res.setHeader('Cache-Control','no-store')

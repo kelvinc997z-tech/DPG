@@ -9,26 +9,26 @@ const units='1234567890123456789'
 const topic=address=>'0x'+address.slice(2).padStart(64,'0')
 const encode=n=>'0x'+BigInt(n).toString(16).padStart(64,'0')
 const event='0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef'
-async function fixture(t){
+async function fixture(t,sender=null){
   const db=new DatabaseSync(':memory:')
   t.after(()=>db.close())
   const store=bscStore(db)
-  const chain={height:100,units,change:()=>{}}
+  const chain={height:100,change:()=>{}}
   t.mock.method(globalThis,'fetch',async (url,options)=>{
     const {method,params}=JSON.parse(options.body)
-    const hash= method==='eth_getTransactionReceipt'?params[0]:tx
+    const hash= ['eth_getTransactionByHash','eth_getTransactionReceipt'].includes(method)?params[0]:tx
     const base={transactionHash:hash,blockHash,blockNumber:'0x65',transactionIndex:'0x0'}
-    const log={...base,topics:[event,topic(from),topic(address)],address:BSC_USDT,data:encode(chain.units),removed:false}
+    const log={...base,topics:[event,topic(from),topic(address)],address:BSC_USDT,data:encode(units),removed:false}
     const result={
-      eth_chainId:'0x38',eth_blockNumber:'0x'+chain.height.toString(16),
+      eth_getTransactionByHash:{hash,blockHash,from,to:BSC_USDT,input:'0xa9059cbb'+topic(address).slice(2)+encode(units).slice(2)+(chain.tag||'')},
+      eth_getLogs:[log],eth_chainId:'0x38',eth_blockNumber:'0x'+chain.height.toString(16),
       eth_getTransactionReceipt:{...base,status:'0x1',from,to:BSC_USDT,logs:[log]},
       eth_getBlockByNumber:{hash:blockHash,number:'0x65',transactions:[tx],timestamp:'0x'+Math.floor(Date.now()/1000).toString(16)}
     }
     if(url.includes('bnbchain.org'))chain.change(result,log)
     return Response.json({id:1,jsonrpc:'2.0',result:result[method]})
   })
-  const row=await store.create('merchant','order-123',units,null,address)
-  chain.units=row.units
+  const row=await store.create('merchant','order-123',units,null,address,undefined,undefined,sender)
   chain.height=115
   return {row,chain,store}
 }
@@ -39,19 +39,15 @@ test('BEP-20 rejects malformed checksums, burn addresses and token contract',()=
     '0xA'+'a'.repeat(39),null])assert.equal(validBscAddress(invalid),false)
 })
 
-test('BSC gives equal prices different amounts and supports idempotent retries',async t=>{
+test('BSC rejects ambiguous open amounts and supports idempotent retries',async t=>{
   const {store,row}=await fixture(t)
   assert.deepEqual(await store.create('merchant','order-123',units,null,address),row)
   await assert.rejects(store.create('merchant','order-123','5',null,address),{status:409})
-  const second=await store.create('second','order-123',units,null,address)
-  assert.equal(second.price,units)
-  assert.notEqual(second.units,row.units)
-  assert.equal(store.list('second').length,1)
+  await assert.rejects(store.create('second','order-123',units,null,address),{status:409})
+  assert.deepEqual(store.list('second'),[])
   assert.equal(store.list('merchant').length,1)
   assert.equal(row.status,'pending')
-  assert.equal(row.price,units)
-  const extra=BigInt(row.units)-BigInt(units)
-  assert.ok(extra>0n&&extra<10n**16n,'below 0.01 USDT')
+  assert.equal(row.units,units)
   assert.equal(row.chain,'0x38')
   assert.equal(row.token,'USDT')
 })
@@ -82,7 +78,7 @@ test('one RPC disagreement or malformed transfer keeps BSC invoice unpaid',async
     a=>a.eth_getBlockByNumber.hash=tx,
     a=>a.eth_getBlockByNumber.transactions=[],
     (a,l)=>l.address=address,
-    (a,l)=>l.data=encode(BigInt(row.units)+1n),
+    (a,l)=>l.data=encode(BigInt(units)+1n),
     (a,l)=>l.topics[2]=topic(from),
     (a,l)=>l.topics[1]=topic(address),
     (a,l)=>l.removed=true,
@@ -94,4 +90,46 @@ test('one RPC disagreement or malformed transfer keeps BSC invoice unpaid',async
     await assert.rejects(store.verify(row,tx),e=>[409,425,503].includes(e.status))
     assert.equal(store.get(row.id).status,'pending')
   }
+})
+
+test('BEP-20 product invoice requires the sender recorded at checkout',async t=>{
+  const {store,row}=await fixture(t,'0x'+'e'.repeat(40))
+  await assert.rejects(store.verify(row,tx),/Wrong sending wallet/)
+  assert.equal(store.get(row.id).status,'pending')
+})
+
+test('Automatic USDT discovery checks both RPC receipts before settlement',async t=>{
+  const {store,row,chain}=await fixture(t)
+  chain.change=r=>{r.eth_getTransactionReceipt.status='0x0'}
+  assert.equal((await store.detect(row.id)).row.status,'pending')
+  chain.change=()=>{}
+  const match=await store.detect(row.id)
+  assert.equal(match.row.status,'paid')
+  assert.equal(match.row.tx,tx)
+})
+
+test('BSC requires matching signed calldata even with identical Transfer logs',async t=>{
+  const {row,chain,store}=await fixture(t)
+  chain.height=100
+  const tag='44504701'+'aa'.repeat(16)
+  const marked=await store.create('merchant','other-order',units,'ref',address,undefined,undefined,null,tag)
+  chain.height=115
+  await assert.rejects(store.verify(marked,tx),{status:409})
+  chain.tag=tag
+  await assert.rejects(store.verify(row,tx),{status:409})
+  assert.equal((await store.detect(marked.id)).row.status,'paid')
+})
+
+test('USDT payout proof checks both RPCs, the schedule, transfer logs and confirmations',async t=>{
+  const {bscPayoutProof}=await import('./bsc.js')
+  const {chain}=await fixture(t)
+  const data={created:Date.now(),recipient:address,units}
+  assert.deepEqual(await bscPayoutProof(data,tx),{from,blockHash})
+  await assert.rejects(bscPayoutProof({...data,created:Date.now()+5000},tx),{status:409})
+  await assert.rejects(bscPayoutProof({...data,units:'1'},tx),{status:409})
+  chain.height=114
+  await assert.rejects(bscPayoutProof(data,tx),{status:425})
+  chain.height=115
+  chain.change=(_,log)=>{log.removed=true}
+  await assert.rejects(bscPayoutProof(data,tx),{status:409})
 })

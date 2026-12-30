@@ -78,3 +78,36 @@ dd{margin:3px 0 16px;overflow-wrap:anywhere;user-select:all}
 #issued code{display:block;margin-block:8px;user-select:all;overflow-wrap:anywhere;color:white;font-size:15px}
 #applications article,#swaps p{border-bottom:1px solid var(--line);padding:16px 0;overflow-wrap:anywhere}
 #applications button{margin:8px 16px 0 0}
+#kas-quote{display:grid;gap:16px;margin:20px 0;align-items:end}
+#kas-quote button{background:var(--mint);color:#10251f;border-color:transparent}
+#kas-orders article{border-top:1px solid var(--line);padding:20px 0;overflow-wrap:anywhere}
+#kas-orders article h2{margin:0 0 10px}
+#kas-orders a,#kas-orders button{display:inline-block;margin:8px 18px 0 0}
+@media(min-width:960px){#kas-quote{grid-template-columns:1fr 1.4fr 2fr auto}}
+#stores td:last-child div{display:flex;flex-wrap:wrap;gap:2px 16px}
+#statusHistory{margin:24px 0}
+#statusHistory summary{cursor:pointer;color:var(--mint)}
+#statusEvents article{border-bottom:1px solid var(--line);padding:16px 0;overflow-wrap:anywhere}
+#statusDialog{background:#19211f;padding:24px;border-radius:20px;border:1px solid var(--line)}
+#targetStore,#statusImpact{overflow-wrap:anywhere;margin:12px 0}
+#statusDialog .toolbar{justify-content:flex-end;margin-bottom:0}
+#statusError{color:#ffb7a6}
+nav a{padding:8px 12px;font-size:14px;text-decoration:none}nav a:hover{text-decoration:underline}
+#applications details{margin-block:12px;color:var(--sub)}
+#applications summary{cursor:pointer}
+#applications form{display:flex;gap:10px;flex-wrap:wrap;margin-top:16px}
+#applications form>*{max-width:100%;min-width:0;margin:0}
+#applications form input{flex:1 1 260px}
+#applications form button{background:var(--mint);color:#102620}
+
+#kas-checks{list-style:none;display:grid;gap:10px;padding:0;grid-template-columns:repeat(auto-fit,minmax(min(100%,215px),1fr))}
+#kas-checks li{border-radius:16px;border:1px solid var(--line);padding:16px;min-width:0}
+#kas-checks span{display:block;margin-top:6px;font-size:13px;color:#ffcd86;overflow-wrap:anywhere}
+#kas-checks .ready span{color:var(--mint)}
+#kas-orders article p{overflow-wrap:anywhere}
+#kas-buy form:not([hidden]),#kas-orders article{border:1px solid var(--line);background:#1c2221;padding:clamp(16px,3vw,24px);border-radius:20px;margin:16px 0;display:grid;gap:12px}
+#kas-buy form button,#kas-orders .link{justify-self:start}
+#kas-buy input{min-width:0;width:100%}
+#kas-buy h3,#kas-orders h2{margin:0}
+#kas-code-status{margin:14px 0}
+#kas-code{margin-top:10px;color:var(--mint)}

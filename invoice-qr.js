@@ -5,21 +5,26 @@ function invoiceQR(invoice, origin, english) {
       !((invoice.token === 'KAS' && invoice.chain === 'kaspa-mainnet') ||
         (invoice.token === 'USDT' && invoice.chain === '0x38')) ||
       typeof qrcode !== 'function') return null
-  return drawQR(origin + '/checkout#' + invoice.id, english ? 'Scan with DRACK Wallet or your camera' : 'Pindai dengan DRACK Wallet atau kamera')
+  return drawPaymentQR(origin + (invoice.paymentTag?'/checkout/v2#':'/checkout#') + invoice.id, invoice.paymentTag?'DRACK Wallet':english ? 'Scan with DRACK Wallet or your camera' : 'Pindai dengan DRACK Wallet atau kamera')
 }
-// What a payer's wallet scans. KAS carries the address and the exact amount. USDT carries the
-// address alone: the standard link for a token starts with the token contract, and a wallet that
-// does not know the format could send the money there.
-function paymentQR(invoice, english) {
-  if (typeof qrcode !== 'function' || invoice.status !== 'pending') return null
-  if (invoice.token !== 'KAS') return drawQR(invoice.recipient, english ? 'Address only. Enter the exact amount yourself.' : 'Berisi alamat saja. Isi sendiri nominal yang persis.')
-  const units = invoice.units.padStart(9, '0'), fraction = units.slice(-8).replace(/0+$/, '')
-  return drawQR(invoice.recipient + '?amount=' + units.slice(0, -8) + (fraction ? '.' + fraction : ''),
-    english ? 'Holds the address and the exact amount' : 'Berisi alamat dan nominal yang persis')
+
+function walletQR(r,english,addressOnly=false){
+  if(r.paymentTag||r.status!=='pending'||typeof qrcode!=='function'||!/^([1-9][0-9]*)$/.test(r.units))return null
+  if(r.token==='KAS'&&r.chain==='kaspa-mainnet'&&/^kaspa:[a-z0-9]{60,65}$/.test(r.recipient)){
+    const units=r.units.padStart(9,'0')
+    const value=(units.slice(0,-8)+'.'+units.slice(-8)).replace(/0+$/,'').replace(/\.$/,'')
+    return drawPaymentQR(r.recipient+'?amount='+value,english?'Kaspa wallet':'Dompet Kaspa')
+  }
+  if(r.token!=='USDT'||r.chain!=='0x38'||!/^0x[0-9a-f]{40}$/i.test(r.recipient)||
+    r.contract?.toLowerCase()!=='0x55d398326f99059ff775485246999027b3197955')return null
+  if(addressOnly)return drawPaymentQR(r.recipient,english?'Address only. Select USDT BEP-20 and enter the exact amount.':'Alamat saja. Pilih USDT BEP-20 dan masukkan nominal persis.')
+  return drawPaymentQR('ethereum:'+r.contract+'@56/transfer?address='+r.recipient+'&uint256='+r.units,
+    english?'EIP-681 · Confirm the recipient address in your wallet.':'EIP-681 · Periksa alamat penerima di dompet Anda.')
 }
-function drawQR(text, label) {
+
+function drawPaymentQR(payload,label){
   const qr = qrcode(0, 'M')
-  qr.addData(text, 'Byte')
+  qr.addData(payload, 'Byte')
   qr.make()
   const count = qr.getModuleCount(), unit = 6
   const figure = document.createElement('figure')

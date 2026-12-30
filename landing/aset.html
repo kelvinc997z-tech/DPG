@@ -17,80 +17,92 @@
 </header>
 <main class="resource-main">
   <h1 data-en="Explore crypto assets">Jelajahi aset kripto</h1>
-  <p data-en="The catalog shows crypto assets and their availability on DrackPay.">Katalog ini menampilkan aset kripto dan ketersediaannya di DrackPay.</p>
+  <p data-en="Preview USD prices here. Trading takes place on Kraken Pro, subject to eligibility and fees.">Cek estimasi harga dalam USD. Jual beli berlangsung di Kraken Pro sesuai wilayah, syarat akun, dan biaya yang berlaku.</p>
+  <section id="pasar" class="feature market-order">
+    <h2 data-en="Trade estimate">Estimasi transaksi</h2>
+    <div class="market-inputs">
+      <label><span data-en="Asset">Aset</span><select id="coin"><option value="btc">BTC</option><option value="doge">DOGE</option><option value="xrp">XRP</option><option value="eth">ETH</option><option value="ada">ADA</option><option value="ltc">LTC</option><option value="pol">POL</option><option value="avax">AVAX</option><option value="link">LINK</option><option value="sol">SOL</option><option value="bnb">BNB</option><option value="bch">BCH</option></select></label>
+      <label><span data-en="Action">Transaksi</span><select id="direction"><option value="buy" data-en="Buy">Beli</option><option value="sell" data-en="Sell">Jual</option></select></label>
+      <label><span id="denom">USD</span><input type="text" inputmode="decimal" maxlength="18" value="100" id="quantity"></label>
+    </div>
+    <output id="quote" aria-live="polite">—</output>
+    <p id="quote-time"></p>
+    <a id="exchange" href="https://pro.kraken.com/app/trade/btc-usd" target="_blank" rel="noopener noreferrer">Kraken Pro ↗</a>
+    <p data-en="Choose the side and enter the amount again on Kraken. Check the price and fees before confirming.">Pilih beli atau jual dan masukkan ulang nominal di Kraken. Periksa harga dan biaya sebelum konfirmasi.</p>
+  </section>
   <section aria-labelledby="assets-title">
     <h2 id="assets-title" data-en="Asset catalog">Katalog aset</h2>
     <div class="directory-grid">
-      <article class="directory-card soon-card" id="btc">
+      <article class="directory-card" id="btc">
         <img class="asset-logo" src="/crypto/btc.png" width="36" height="36" loading="lazy" decoding="async" alt="">
         <div><h3>Bitcoin <small>BTC</small></h3>
-          <p class="soon-tag" lang="en">Coming soon</p>
+          <p data-price="btc">— USD</p><a href="#pasar" data-select="btc" data-en="Buy / sell">Beli / jual</a>
         </div>
       </article>
-      <article class="directory-card soon-card" id="doge">
+      <article class="directory-card" id="doge">
         <img class="asset-logo" src="/crypto/doge.png" width="36" height="36" loading="lazy" decoding="async" alt="">
         <div><h3>Dogecoin <small>DOGE</small></h3>
-          <p class="soon-tag" lang="en">Coming soon</p>
+          <p data-price="doge">— USD</p><a href="#pasar" data-select="doge" data-en="Buy / sell">Beli / jual</a>
         </div>
       </article>
-      <article class="directory-card soon-card" id="xrp">
+      <article class="directory-card" id="xrp">
         <img class="asset-logo" src="/crypto/xrp.png" width="36" height="36" loading="lazy" decoding="async" alt="">
         <div><h3>XRP <small>XRP</small></h3>
-          <p class="soon-tag" lang="en">Coming soon</p>
+          <p data-price="xrp">— USD</p><a href="#pasar" data-select="xrp" data-en="Buy / sell">Beli / jual</a>
         </div>
       </article>
-      <article class="directory-card soon-card" id="eth">
+      <article class="directory-card" id="eth">
         <img class="asset-logo" src="/crypto/eth.png" width="36" height="36" loading="lazy" decoding="async" alt="">
         <div><h3>Ethereum <small>ETH</small></h3>
-          <p class="soon-tag" lang="en">Coming soon</p>
+          <p data-price="eth">— USD</p><a href="#pasar" data-select="eth" data-en="Buy / sell">Beli / jual</a>
         </div>
       </article>
-      <article class="directory-card soon-card" id="ada">
+      <article class="directory-card" id="ada">
         <img class="asset-logo" src="/crypto/ada.png" width="36" height="36" loading="lazy" decoding="async" alt="">
         <div><h3>Cardano <small>ADA</small></h3>
-          <p class="soon-tag" lang="en">Coming soon</p>
+          <p data-price="ada">— USD</p><a href="#pasar" data-select="ada" data-en="Buy / sell">Beli / jual</a>
         </div>
       </article>
-      <article class="directory-card soon-card" id="ltc">
+      <article class="directory-card" id="ltc">
         <img class="asset-logo" src="/crypto/ltc.png" width="36" height="36" loading="lazy" decoding="async" alt="">
         <div><h3>Litecoin <small>LTC</small></h3>
-          <p class="soon-tag" lang="en">Coming soon</p>
+          <p data-price="ltc">— USD</p><a href="#pasar" data-select="ltc" data-en="Buy / sell">Beli / jual</a>
         </div>
       </article>
-      <article class="directory-card soon-card" id="pol">
+      <article class="directory-card" id="pol">
         <img class="asset-logo" src="/crypto/pol.png" width="36" height="36" loading="lazy" decoding="async" alt="">
         <div><h3>Polygon <small>POL</small></h3>
-          <p class="soon-tag" lang="en">Coming soon</p>
+          <p data-price="pol">— USD</p><a href="#pasar" data-select="pol" data-en="Buy / sell">Beli / jual</a>
         </div>
       </article>
-      <article class="directory-card soon-card" id="avax">
+      <article class="directory-card" id="avax">
         <img class="asset-logo" src="/crypto/avax.png" width="36" height="36" loading="lazy" decoding="async" alt="">
         <div><h3>Avalanche <small>AVAX</small></h3>
-          <p class="soon-tag" lang="en">Coming soon</p>
+          <p data-price="avax">— USD</p><a href="#pasar" data-select="avax" data-en="Buy / sell">Beli / jual</a>
         </div>
       </article>
-      <article class="directory-card soon-card" id="link">
+      <article class="directory-card" id="link">
         <img class="asset-logo" src="/crypto/link.png" width="36" height="36" loading="lazy" decoding="async" alt="">
         <div><h3>Chainlink <small>LINK</small></h3>
-          <p class="soon-tag" lang="en">Coming soon</p>
+          <p data-price="link">— USD</p><a href="#pasar" data-select="link" data-en="Buy / sell">Beli / jual</a>
         </div>
       </article>
-      <article class="directory-card soon-card" id="sol">
+      <article class="directory-card" id="sol">
         <img class="asset-logo" src="/crypto/sol.png" width="36" height="36" loading="lazy" decoding="async" alt="">
         <div><h3>Solana <small>SOL</small></h3>
-          <p class="soon-tag" lang="en">Coming soon</p>
+          <p data-price="sol">— USD</p><a href="#pasar" data-select="sol" data-en="Buy / sell">Beli / jual</a>
         </div>
       </article>
-      <article class="directory-card soon-card" id="bnb">
+      <article class="directory-card" id="bnb">
         <img class="asset-logo" src="/crypto/bnb.png" width="36" height="36" loading="lazy" decoding="async" alt="">
         <div><h3>BNB <small>BNB</small></h3>
-          <p class="soon-tag" lang="en">Coming soon</p>
+          <p data-price="bnb">— USD</p><a href="#pasar" data-select="bnb" data-en="Buy / sell">Beli / jual</a>
         </div>
       </article>
-      <article class="directory-card soon-card" id="bch">
+      <article class="directory-card" id="bch">
         <img class="asset-logo" src="/crypto/bch.png" width="36" height="36" loading="lazy" decoding="async" alt="">
         <div><h3>Bitcoin Cash <small>BCH</small></h3>
-          <p class="soon-tag" lang="en">Coming soon</p>
+          <p data-price="bch">— USD</p><a href="#pasar" data-select="bch" data-en="Buy / sell">Beli / jual</a>
         </div>
       </article>
       <article class="directory-card" id="kas">
@@ -108,22 +120,20 @@
     </div>
     <p class="directory-source"><a href="https://www.coingecko.com/" data-en="Asset logos sourced from CoinGecko">Sumber logo aset dari CoinGecko</a></p>
   </section>
-  <section class="soon-section" id="cara-beli">
+  <section class="feature" id="cara-beli">
     <h2 data-en="How to buy crypto">Cara beli kripto</h2>
-    <div class="soon-view"><i aria-hidden="true"></i><span class="soon-tag" lang="en">Coming soon</span></div>
-    <p data-en="Fiat purchases are pending.">Pembelian dengan fiat belum tersedia.</p>
+    <p data-en="Select an asset and enter a USD amount. The estimate uses the lowest ask before fees. Confirm your order on Kraken Pro.">Pilih aset dan masukkan nominal USD. Estimasi memakai harga jual terendah sebelum biaya. Konfirmasikan pesanan di Kraken Pro.</p>
+    <a href="#pasar" data-side="buy" data-en="Estimate purchase">Hitung pembelian</a>
   </section>
-  <section class="soon-section" id="metode">
+  <section class="feature" id="metode">
     <h2 data-en="Payment methods">Metode pembayaran</h2>
-    <div class="soon-view"><i aria-hidden="true"></i><span class="soon-tag" lang="en">Coming soon</span></div>
-    <p data-en="Bank transfers, cards and e-wallets for buying crypto are pending.">Transfer bank, kartu, dan e-wallet untuk membeli kripto belum tersedia.</p>
-    <a href="/#status" data-en="See merchant payment networks">Lihat jaringan pembayaran merchant</a>
+    <p data-en="DRACK Pay invoices accept KAS on Kaspa and USDT on BNB Smart Chain. Kraken determines available funding and withdrawal methods for each account.">Tagihan DRACK Pay menerima KAS di Kaspa dan USDT di BNB Smart Chain. Kraken menentukan metode setoran dan penarikan untuk setiap akun.</p>
+    <a href="/#status" data-en="Merchant networks">Jaringan merchant</a>
   </section>
-  <section class="soon-section" id="jual">
+  <section class="feature" id="jual">
     <h2 data-en="Sell crypto">Jual kripto</h2>
-    <div class="soon-view"><i aria-hidden="true"></i><span class="soon-tag" lang="en">Coming soon</span></div>
-    <p data-en="Crypto sales with a fiat payout are pending.">Penjualan kripto dengan pencairan ke fiat belum tersedia.</p>
-    <a href="/platform#pencairan" data-en="See payout availability">Lihat ketersediaan pencairan</a>
+    <p data-en="Enter the asset amount to estimate proceeds at the highest bid before fees. Selling for USD does not trigger a bank withdrawal.">Masukkan jumlah aset untuk menghitung hasil penjualan pada harga beli tertinggi sebelum biaya. Penjualan ke USD tidak otomatis mencairkan dana ke bank.</p>
+    <a href="#pasar" data-side="sell" data-en="Estimate sale">Hitung penjualan</a>
   </section>
   <section id="tentang">
     <h2 data-en="About DrackPay">Tentang DrackPay</h2>

@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="id"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>DRACK Pay · Pesanan</title>
+<link rel="icon" href="/assets/logo.png">
+<style>
+@font-face{font-family:Onest;src:url(/assets/Onest-var.woff2)}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{margin:0;min-height:100dvh;font:450 15px/1.55 Onest,sans-serif;color:#f7fbfa;background:radial-gradient(ellipse at top right,#1e4941,transparent 60%),#151617;padding:clamp(18px,6vh,64px) 16px}
+main{max-width:510px;margin:auto;overflow-wrap:anywhere}
+header{display:flex;align-items:center;gap:10px;font-size:20px;font-weight:650;letter-spacing:-.03em;margin-bottom:40px}
+article{border-radius:28px;border:1px solid #36403f;background:#1b2221;padding:clamp(20px,5vw,36px)}
+h1{font-size:clamp(24px,5vw,32px);font-weight:550;letter-spacing:-.04em;margin:4px 0 18px}
+p{margin:8px 0;color:#b7c9c5}
+button,a{display:block;background:#9be5d2;color:#0e2922;padding:13px 20px;font:600 15px Onest,sans-serif;border-radius:32px;border:0;cursor:pointer;width:100%;text-align:center;margin-top:12px;text-decoration:none}
+button:disabled{opacity:.55}
+#language,#again{background:transparent;color:white;border:1px solid #435853}
+#language{margin:0 0 0 auto;width:auto;padding:9px 14px;font-size:13px}
+#ref{font:13px monospace}
+#error{color:#ffb09e}
+</style>
+<script src="/product.js" defer></script></head>
+<body><main><header><img alt="" width="36" height="36" src="/assets/logo.png">DRACK Pay<button id="language">EN</button></header>
+<article><p id="status" role="status">…</p><button id="retry" hidden></button></article></main></body></html>

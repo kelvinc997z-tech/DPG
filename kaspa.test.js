@@ -220,7 +220,7 @@ test('Old invoices are read less often, but late payments are still found',async
   await sweep()
   assert.equal(chain.calls,calls,'not read again after 20 seconds')
   pay('a',KAS)
-  store.watch(store.get(row.id))
+  store.watch(row.id)
   await sweep()
   assert.equal(read(row).status,'confirming','an open checkout brings it back to every 20 seconds')
   chain.tip+=1300
@@ -272,4 +272,85 @@ test('An older database keeps its paid invoice and resumes a confirming one',asy
   await sweep()
   assert.equal(read({id:'0x2'}).status,'confirming')
   assert.equal(read({id:'0x2'}).payments[0].confirmations,100)
+})
+
+test('Store wallet requires an exact TX ID per order and can be reused after settlement',async t=>{
+  const {chain,store,pay,read,sweep}=setup(t)
+  const create=(ref,value)=>store.createOrder(ref,String(value),ref,address,()=>{})
+  const first=await create('A',KAS),second=await create('B',2*KAS)
+  await assert.rejects(create('C',KAS),/still open/)
+  const tx=pay('a',KAS).transaction_id
+  await sweep()
+  assert.equal(read(first).status,'pending')
+  await assert.rejects(store.verify(store.get(second.id),tx),/does not match/)
+  assert.equal((await store.verify(store.get(first.id),tx)).status,'confirming')
+  chain.tip+=1300
+  await sweep()
+  assert.equal(read(first).status,'paid')
+  const third=await create('C',KAS)
+  await assert.rejects(store.verify(store.get(third.id),tx),/does not match/)
+  assert.equal(read(third).status,'pending')
+  assert.equal(store.list().length,3)
+  assert.equal(read(second).received,'0')
+})
+
+test('KAS product invoices with identical prices only accept their own sending wallet',async t=>{
+  const {store,pay}=setup(t)
+  const create=(ref,sender)=>store.createOrder(ref,String(KAS),ref,address,()=>{},undefined,sender)
+  const first=await create('X',other)
+  const second=await create('Y','kaspa:customer')
+  assert.equal(first.senderKey,undefined)
+  await assert.rejects(create('Z',other),{status:409})
+  await assert.rejects(create('W',null),{status:409})
+  const tx=pay('a',KAS).transaction_id
+  await assert.rejects(store.verify(store.get(first.id),tx),{status:422})
+  assert.equal((await store.verify(store.get(second.id),tx)).status,'confirming')
+})
+
+test('KAS detection finds the exact payment without a submitted TX ID',async t=>{
+  const {store,pay,chain}=setup(t)
+  const invoice=await store.createOrder('cart',String(KAS),'cart',address,()=>{})
+  pay('b',KAS+1)
+  chain.tip+=10
+  assert.equal((await store.detect(invoice.id)).status,'pending')
+  const expected=pay('a',KAS)
+  chain.tip+=1300
+  const confirmed=await store.detect(invoice.id)
+  assert.equal(confirmed.status,'paid')
+  assert.equal(confirmed.tx,expected.transaction_id)
+})
+
+test('same price and wallet, signed references isolate automatic and manual KAS claims',async t=>{
+  const {store,pay,chain}=setup(t)
+  const issue=(ref,tag)=>store.createOrder(ref,String(KAS),ref,address,()=>{},undefined,null,tag)
+  const plain=await issue('plain'),a=await issue('a','44504701'+'aa'.repeat(16)),b=await issue('b','44504701'+'bb'.repeat(16))
+  pay('b',KAS,{payload:b.paymentTag})
+  pay('a',KAS,{payload:a.paymentTag})
+  pay('c',KAS)
+  chain.tip+=CONFIRMATIONS+5
+  for(const order of [plain,b])await assert.rejects(store.verify(store.get(order.id),id('a')),{status:422})
+  for(const [order,name] of [[plain,'c'],[b,'b'],[a,'a']]){
+    const result=await store.detect(order.id)
+    assert.equal(result.tx,id(name))
+    assert.equal(result.status,'paid')
+  }
+})
+
+test('Kaspa outgoing proof checks maturity, time, source inputs, destination and exact units',async t=>{
+  const {chain,pay,store}=setup(t)
+  const info={created:Date.now(),recipient:address,units:String(KAS)}
+  const tx=pay('a',KAS,{inputs:[{previous_outpoint_address:other}]})
+  const proof=(overrides={})=>store.payoutProof({...info,...overrides},tx.transaction_id)
+  await assert.rejects(proof(),{status:425})
+  chain.tip=tx.accepting_block_blue_score+CONFIRMATIONS
+  const expected={from:other,blockHash:tx.accepting_block_hash}
+  assert.deepEqual(await proof(),expected)
+  await assert.rejects(proof({created:tx.block_time+1}),{status:409})
+  await assert.rejects(proof({units:String(KAS+1)}),{status:409})
+  await assert.rejects(proof({recipient:other}),{status:409})
+  tx.inputs.push({previous_outpoint_address:address})
+  await assert.rejects(proof(),{status:409})
+  tx.inputs.pop()
+  tx.is_accepted=false
+  await assert.rejects(proof(),{status:425})
 })

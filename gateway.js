@@ -1,7 +1,7 @@
 const $=id=>document.getElementById(id)
 const en=localStorage.language==='en',t=(id,english)=>en?english:id
 if(localStorage.language==='en')for(const a of document.querySelectorAll('.legal-links a')){a.textContent=a.dataset.en;a.href+='?lang=en'}
-const checkout=location.pathname==='/checkout'||location.pathname==='/'
+const checkout=location.pathname==='/checkout/v2'||location.pathname==='/checkout'||location.pathname==='/'
 const api='/api/invoices'
 let current,requestId,timer,shown,checkoutOrigin
 document.documentElement.lang=en?'en':'id'
@@ -49,7 +49,7 @@ async function call(path='',body,rid){
  const res=await fetch(api+path,{headers,method:body?'POST':'GET',body:JSON.stringify(body)})
  if(res.status===401&&!checkout)location.replace('/login')
  const data=await res.json()
- if(!res.ok)throw Object.assign(Error(!en&&data.error==='Transfer does not match order'?'Nominal transfer ini berbeda dari pesanan. Merchant bisa melihat dan mencocokkannya setelah terkonfirmasi. Jangan kirim ulang.':data.error),{status:res.status})
+ if(!res.ok)throw Object.assign(Error(!en&&data.error==='Transfer does not match order or is not yet accepted'?'Transaksi belum diterima atau tidak sesuai dengan pesanan.':data.error),{status:res.status})
  return data
 }
 function amount(r,value=r.units){
@@ -58,7 +58,6 @@ function amount(r,value=r.units){
  const fraction=units.slice(-digits).replace(/0+$/,'')
  return units.slice(0,-digits)+(fraction?'.'+fraction:'')+' '+r.token
 }
-const due=r=>r.status==='underpaid'?r.missing:r.units
 const over=r=>/^[1-9]/.test(r.excess||'')
 function status(r){
  const label={paid:t('Lunas','Paid'),confirming:t('Menunggu finalisasi','Confirming'),underpaid:t('Kurang bayar','Underpaid')}[r.status]||t('Menunggu','Pending')
@@ -122,7 +121,7 @@ if(checkout){
 }
 
 function linkTo(r){
- const link=(checkoutOrigin||location.origin)+'/checkout#'+r.id
+ const link=(checkoutOrigin||location.origin)+(r.paymentTag?'/checkout/v2#':'/checkout#')+r.id
  $('copy').hidden=$('link').hidden=checkout
  $('linkNote').hidden=checkout||checkoutOrigin!==''
  $('linkNote').textContent=t('Tautan ini hanya terbuka di komputer ini. Atur PUBLIC_URL agar pelanggan bisa membukanya.','This link opens only on this computer. Set PUBLIC_URL so customers can open it.')
@@ -141,7 +140,7 @@ function payments(r){
  lines.forEach((line,i)=>proof(r.payments.length>1?t('Pembayaran ','Payment ')+(i+1):t('Pembayaran','Payment'),line))
  let note=''
  if(r.status==='underpaid')note=t('Diterima ','Received ')+amount(r,r.received)+t(', kurang ',', short by ')+amount(r,r.missing)+'. '+(checkout
-   ?t('Kirim persis kekurangannya ke alamat yang sama.','Send exactly the remainder to the same address.')
+   ?t('Kirim kekurangannya ke alamat yang sama.','Send the remainder to the same address.')
    :t('Pembayar bisa mengirim kekurangannya ke alamat yang sama.','The payer can send the remainder to the same address.'))
  if(over(r))note=t('Diterima ','Received ')+amount(r,r.received)+t(', lebih ',', over by ')+amount(r,r.excess)+'. '+(checkout
    ?t('Dana sudah masuk ke alamat penjual. Hubungi penjual untuk kelebihannya.','The funds are at the merchant address. Contact the merchant about the excess.')
@@ -227,7 +226,7 @@ function validBscInvoice(r){
  return r.chain==='0x38'&&r.token==='USDT'&&r.contract?.toLowerCase()===bscToken
    &&/^0x[a-fA-F0-9]{40}$/.test(r.recipient)&&!/^0x0{40}$/.test(r.recipient)
    &&r.recipient.toLowerCase()!==bscToken&&/^[1-9][0-9]{0,77}$/.test(r.units)
-   &&['pending','underpaid','paid'].includes(r.status)&&r.required===15
+   &&['pending','paid'].includes(r.status)&&r.required===15
 }
 // A transfer is made in the payer's wallet. Only verification is retried here.
 async function verifyBsc(r,hash,attempt=0){
@@ -236,7 +235,7 @@ async function verifyBsc(r,hash,attempt=0){
  if(current!==r.id||shown.status==='paid'||hash!==input.value.toLowerCase())return
  $('progress').textContent=t('Memeriksa transaksi di BNB Smart Chain…','Checking the transaction on BNB Smart Chain…')
  $('msg').textContent=''
- $('copyAmount').hidden=$('copyRecipient').hidden=true
+ $("copyAmount").hidden=$("copyRecipient").hidden=true
  $('instructions').textContent=t('Sudah mengirim USDT? Jangan kirim ulang.','If you sent USDT, do not send it again.')
  try{
    await verify(r,hash)
@@ -257,7 +256,29 @@ async function verifyBsc(r,hash,attempt=0){
 }
 function show(r){
  clearTimeout(timer)
- const repeat=current===r.id
+ if(checkout&&r.status==='suspended'&&r.id===location.hash.slice(1)){
+   current=r.id
+   shown=r
+   $('detail').hidden=true
+   $('invoice-qr').replaceChildren()
+   $('proof').replaceChildren()
+   $('mode').textContent=''
+   $('notice').hidden=false
+   $('notice').textContent=t('Pembayaran dihentikan sementara. Jangan kirim dana.','Payments are paused. Do not send funds.')
+   $('msg').textContent=''
+   const form=$('verify')
+   if(form.parentNode===$('detail'))$('detail').after(form)
+   form.hidden=false
+   $('hashLabel').textContent=t('Sudah membayar? Masukkan TX ID','Already paid? Enter TX ID')
+   $('verifyButton').textContent=t('Periksa transaksi','Check transaction')
+   form.elements[0].pattern=r.token==='KAS'?'[a-fA-F0-9]{64}':'0x[a-fA-F0-9]{64}'
+   form.elements[0].placeholder=r.token==='KAS'?'Kaspa Tx ID':'0x…'
+   form.onsubmit=action(()=>verify(r,form.elements[0].value.toLowerCase()))
+   poll(r)
+   return
+ }
+ if(checkout&&$('verify').parentNode!==$('detail'))$('detail').append($('verify'))
+ const repeat=current===r.id&&shown?.status!=='suspended'
  current=r.id
  shown=r
  const paid=r.status==='paid',local=r.chain==='0x7a69',sepolia=r.chain==='0xaa36a7'
@@ -272,6 +293,7 @@ function show(r){
    $('detail').hidden=true
    throw Error(t('Jaringan atau alamat Kaspa tidak valid','Invalid Kaspa network or address'))
  }
+ if(checkout&&r.paymentTag&&location.pathname!=='/checkout/v2')history.replaceState(null,'','/checkout/v2#'+r.id)
  if(bsc){
    $('mode').textContent='USDT · BEP-20'
    $('notice').hidden=!paid
@@ -286,8 +308,9 @@ function show(r){
  $('network').textContent=bsc?'BNB Smart Chain · Mainnet · BEP-20':kas?'Kaspa · Mainnet':local?t('Anvil · Token simulasi lokal','Anvil · Local mock tokens'):sepolia?'Ethereum Sepolia':t('Jaringan tidak didukung','Unsupported network')
  $('proof').replaceChildren()
  proof(t('Nama toko','Store name'),r.shop)
- proof(kas||bsc?t('Alamat dompet toko','Store wallet address'):t('Penerima','Recipient'),r.recipient)
+ if(!r.paymentTag||paid)proof(kas||bsc?t('Alamat dompet toko','Store wallet address'):t('Penerima','Recipient'),r.recipient)
  proof(t('Nomor pesanan','Order reference'),r.orderRef)
+ if(r.senderBound&&!paid)proof(t('Dompet pengirim','Sending wallet'),t('Gunakan alamat yang Anda masukkan saat checkout.','Use the address you entered at checkout.'))
  if(!bsc&&!r.orderRef)proof(t('Referensi tagihan','Invoice reference'),r.id)
  if(bsc)proof(t('Kontrak token · jangan kirim ke sini','Token contract · do not send here'),r.contract)
  else if(!kas){
@@ -295,20 +318,20 @@ function show(r){
    proof(t('Alamat token','Token address'),r.tokenAddress)
  }
  $('difference').hidden=true
- if(kas||r.payments?.length)payments(r)
+ if(kas)payments(r)
  else{
    proof(t('Hash transaksi','Transaction hash'),r.tx)
    proof(t('Bukti blok · hash','Block proof · hash'),r.blockHash)
  }
  $('progress').textContent=''
  $('instructions').textContent=''
- $('copyAmount').hidden=!(bsc||kas)||!['pending','underpaid'].includes(r.status)
+ $('copyAmount').hidden=!!r.paymentTag||!bsc||paid
  $('copyAmount').textContent=t('Salin nominal','Copy amount')
  $('copyAmount').onclick=action(async()=>{
-   await navigator.clipboard.writeText(amount(r,due(r)).split(' ')[0])
+   await navigator.clipboard.writeText(amount(r).split(' ')[0])
    if(current===r.id)$('copyAmount').textContent=t('Disalin','Copied')
  })
- $('copyRecipient').hidden=(!kas&&!bsc)||!['pending','underpaid'].includes(r.status)
+ $('copyRecipient').hidden=!!r.paymentTag||(!kas&&!bsc)||!['pending','underpaid'].includes(r.status)
  $('copyRecipient').textContent=t('Salin alamat','Copy address')
  $('copyRecipient').onclick=action(async()=>{
    await navigator.clipboard.writeText(r.recipient)
@@ -317,35 +340,43 @@ function show(r){
  if(kas&&r.status==='confirming'){
    $('instructions').textContent=t('Pembayaran diterima dan menunggu '+r.required+' konfirmasi, sekitar dua menit. Jangan kirim ulang. Halaman ini boleh ditutup.','Payment received, waiting for '+r.required+' confirmations, about two minutes. Do not pay again. You can close this page.')
  }else if(kas&&r.shared&&r.status==='pending'){
-   $('instructions').textContent=r.auto?
-     t('Kirim dalam satu transfer. Pembayaran muncul di sini dalam satu menit dan lunas setelah sekitar dua menit lagi. Halaman boleh ditutup.','Send in one transfer. The payment shows here within a minute and is settled about two minutes later. You can close this page.'):
-     t('Kirim tepat '+amount(r)+' dalam satu transfer. Masukkan TX ID untuk memverifikasi pesanan ini.','Send exactly '+amount(r)+' in one transfer. Enter the transaction ID to verify this order.')
+   $('instructions').textContent=t('Kirim tepat '+amount(r)+' dalam satu transfer. Masukkan TX ID untuk memverifikasi pesanan ini.','Send exactly '+amount(r)+' in one transfer. Enter the transaction ID to verify this order.')
  }else if(kas&&r.status==='pending'){
    $('instructions').textContent=t('Gunakan dompet Kaspa Mainnet. Kirim tepat '+amount(r)+' satu kali ke alamat di atas. Bayar biaya jaringan terpisah. Pembayaran terdeteksi otomatis. Jika belum muncul setelah beberapa menit, tempel ID transaksi 64 digit heksadesimal tanpa 0x.','Use a Kaspa Mainnet wallet. Send exactly '+amount(r)+' once to the address above. Pay network fees separately. The payment is detected automatically. If it does not show after a few minutes, paste the 64-digit hexadecimal transaction ID without 0x.')
  }
  linkTo(r)
+ if(kas&&r.automatic&&r.status==='pending')$('instructions').textContent=t('Kirim nominal persis. Pembayaran diperiksa otomatis.','Send the exact amount. Payment is checked automatically.')
+ if(r.paymentTag&&r.status==='pending')$('instructions').textContent=t('Pindai QR dengan DRACK Wallet versi terbaru. Nomor pesanan disertakan otomatis.','Scan with the latest DRACK Wallet. The order reference is included automatically.')
+ if(paid){
+   const source=sessionStorage.getItem('source:'+r.id)
+   if(/^product:[a-f0-9]{48}$/.test(source)){
+     sessionStorage.removeItem(source)
+     $('again').hidden=false
+     $('again').href='/product#'+source.slice(8)
+     $('again').textContent=t('Pesan lagi','Order again')
+   }
+   sessionStorage.removeItem('source:'+r.id)
+ }
  const qrBox=$('invoice-qr')
  if(!repeat||r.status!=='pending'){
    qrBox.replaceChildren()
-   const wallet=checkout&&r.auto&&typeof paymentQR==='function'
-   const draw=page=>{
-     const qr=wallet&&!page?paymentQR(r,en):typeof invoiceQR==='function'&&invoiceQR(r,checkout?location.origin:checkoutOrigin,en)
-     qrBox.replaceChildren(...(qr?[qr]:[]))
-     tabs.forEach((tab,i)=>tab.setAttribute('aria-pressed',String(i===(page?1:0))))
+   if(!r.paymentTag&&r.automatic&&checkout&&r.status==='pending'){
+     const mode=document.createElement('button')
+     mode.type='button'
+     let alternate=0
+     function draw(){
+       const qr=!alternate?invoiceQR(r,location.origin,en):walletQR(r,en,bsc&&alternate===2)
+       mode.textContent=kas?(alternate?'DRACK Wallet':t('Dompet Kaspa lain','Other Kaspa wallets')):
+         [t('Dompet BSC lain','Other BSC wallets'),t('QR alamat saja','Address QR'),'DRACK Wallet'][alternate]
+       if(qr)qrBox.replaceChildren(qr,mode)
+     }
+     mode.onclick=()=>{alternate=(alternate+1)%(kas?2:3);draw()}
+     draw()
+   }else{
+     const qr=typeof invoiceQR==='function' && invoiceQR(r,checkout?location.origin:checkoutOrigin,en)
+     if(qr)qrBox.append(qr)
    }
-   const tabs=[...$('scan').children]
-   tabs[0].textContent=t('Dompet lain','Any wallet')
-   tabs[1].textContent=t('DRACK Wallet / kamera','DRACK Wallet / camera')
-   tabs.forEach((tab,i)=>tab.onclick=()=>draw(i===1))
-   $('scan').hidden=!wallet||r.status!=='pending'
-   draw(false)
  }
- // Every order asks for a few digits more than its price. They tell the orders of a shop apart.
- const extra=r.auto&&r.price&&r.price!==r.units&&r.status==='pending'
- $('exact').hidden=!extra
- if(extra)$('exact').textContent=
-   t('Kirim persis '+amount(r)+'. Harga '+amount(r,r.price)+' ditambah '+amount(r,String(BigInt(r.units)-BigInt(r.price)))+' sebagai penanda pesanan kamu, supaya pembayaran dikenali otomatis.',
-     'Send exactly '+amount(r)+'. That is the price of '+amount(r,r.price)+' plus '+amount(r,String(BigInt(r.units)-BigInt(r.price)))+', which marks your order so the payment is recognised automatically.')
  $('register').hidden=!(pending&&sepolia&&!checkout&&r.registerData)
  $('register').textContent=t('Daftarkan di Sepolia','Register on Sepolia')
  $('register').onclick=action(()=>walletAction(r,true))
@@ -368,12 +399,14 @@ function show(r){
  $('printReceipt').hidden=!paid
  $('printReceipt').textContent=t('Cetak bukti pembayaran','Print receipt')
  $('printReceipt').onclick=()=>window.print()
- $('verify').hidden=$('fallback').hidden=paid||(kas&&r.status==='confirming')
- $('fallback').querySelector('summary').textContent=t('Pembayaran belum muncul? Masukkan TX ID','Payment not showing? Enter the transaction ID')
- if(!repeat)$('fallback').open=!r.auto||!!localStorage[r.id]
+ $('manual').hidden=!r.automatic||paid||r.status!=='pending'
+ $('manual').textContent=t('Sudah bayar? Periksa TX ID','Already paid? Check TX ID')
+ $('manual').onclick=()=>{$('verify').hidden=false;$('manual').hidden=true;$('verify').elements[0].focus()}
+ $('verify').hidden=!!r.automatic||paid||(kas&&r.status==='confirming')
  $('hashLabel').textContent=kas?'Kaspa Tx ID':t('Hash transaksi','Transaction hash')
  $('verifyButton').textContent=t('Verifikasi transaksi','Verify transaction')
- if(!repeat)box.scrollIntoView({block:'nearest'})
+ if(typeof showGoods==='function')showGoods(r)
+ if(!repeat&&!checkout)box.scrollIntoView({block:'nearest'})
  if(kas)poll(r)
  if(paid){$('msg').textContent='';localStorage.removeItem(r.id);return}
  const input=$('verify').elements[0]
@@ -382,9 +415,9 @@ function show(r){
  // Keep what the payer is typing when the page refreshes itself.
  if((!kas&&!bsc)||!repeat)input.value=(!kas&&r.tx)||localStorage[r.id]||''
  if(bsc){
-   $('instructions').textContent=input.value?t('Sudah mengirim USDT? Jangan kirim ulang. Verifikasi hash transaksi di bawah.','If you sent USDT, do not send it again. Verify the hash below.'):
-     r.auto?t('Kirim dalam satu transfer USDT BEP-20 dari dompet pribadi. Siapkan BNB untuk biaya jaringan. Pembayaran biasanya tercatat dalam satu menit. Halaman boleh ditutup.','Send one BEP-20 USDT transfer from a personal wallet. Keep BNB for the network fee. The payment is usually recorded within a minute. You can close this page.'):
+   if(!r.paymentTag)$('instructions').textContent=input.value?t('Sudah mengirim USDT? Jangan kirim ulang. Verifikasi hash transaksi di bawah.','If you sent USDT, do not send it again. Verify the hash below.'):
      t('Kirim tepat '+amount(r)+' dari dompet pribadi dalam satu transfer. Siapkan BNB untuk biaya jaringan. Tempel hash transaksi setelah mengirim.','Send exactly '+amount(r)+' in one transfer from a personal wallet. Keep BNB for gas. Paste the hash after sending.')
+   if(r.automatic&&!r.paymentTag)$('instructions').textContent=t('Kirim USDT lewat BNB Smart Chain. Pembayaran diperiksa otomatis.','Send USDT on BNB Smart Chain. Payment is checked automatically.')
    if(input.value)$('copyRecipient').hidden=$('copyAmount').hidden=true
    input.oninput=()=>{$('progress').textContent='';clearTimeout(timer);poll(r)}
    $('verify').onsubmit=action(()=>verifyBsc(r,input.value.toLowerCase()))
