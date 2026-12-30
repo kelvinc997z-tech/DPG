@@ -1,3 +1,4 @@
+import {storeName,storefront,storeSettings,usable} from './storefront.js'
 import {preparePayouts} from './payouts.js'
 import {attention} from './attention.js'
 import {paymentMonitor} from './monitor.js'
@@ -28,7 +29,8 @@ const json=(body,status=200,extra={})=>Response.json(body,{status,headers:{...he
 const redirect=location=>new Response(null,{status:303,headers:{...headers,location}})
 function asset(file){
   const type={js:'text/javascript',css:'text/css',html:'text/html',woff2:'font/woff2',png:'image/png'}[file.split('.').pop()]
-  return new Response(Buffer.from(files[file],'base64'),{headers:{...headers,'Content-Type':type}})
+  const policy=file==='dashboard.html'?{'Content-Security-Policy':headers['Content-Security-Policy']+"; connect-src 'self' https://*.drackpay.online"}:{}
+  return new Response(Buffer.from(files[file],'base64'),{headers:{...headers,...policy,'Content-Type':type}})
 }
 function check(ok,status,message){
   if(!ok)throw Object.assign(Error(message),{status})
@@ -38,6 +40,15 @@ const decision=/^\/api\/invoices\/(0x[a-f0-9]{64})\/(revoke|accept)$/
 export default {
   async fetch(req,env){
     const {hostname,pathname:path,protocol}=new URL(req.url)
+    // A zone route runs before Custom Domains. Pass the original request through
+    // to Beatrice's webpayment Worker, preserving its redirects and cookies.
+    if(hostname==='beatrice.drackpay.online'||hostname==='www.drackpay.online')return fetch(req)
+    if((hostname===pay&&path.startsWith('/toko/'))||
+      (hostname!==shop&&hostname!==pay&&hostname.endsWith('.drackpay.online'))){
+      if(protocol!=='https:')return Response.redirect(req.url.replace(/^http:/,'https:'),308)
+      if(!['GET','HEAD'].includes(req.method)||!usable(storeName(hostname,path)))return json({error:'Not found'},404)
+      return env.GATEWAY.getByName('kaspa-mainnet').fetch(req)
+    }
     if(hostname!==shop&&hostname!==pay)return env.ASSETS.fetch(req)
     if(protocol!=='https:')return Response.redirect(req.url.replace(/^http:/,'https:'),308)
     const customer=hostname===pay
@@ -84,6 +95,7 @@ export class Gateway extends DurableObject{
   constructor(ctx,env){
     super(ctx,env)
     const db=this.db=database(ctx.storage)
+    db.exec('CREATE TABLE IF NOT EXISTS storefronts(name TEXT PRIMARY KEY,merchant TEXT UNIQUE NOT NULL,enabled INTEGER NOT NULL)')
     db.exec('CREATE TABLE IF NOT EXISTS sessions (id TEXT PRIMARY KEY, merchant TEXT, expires INTEGER)')
     db.exec('CREATE TABLE IF NOT EXISTS limits (id TEXT PRIMARY KEY, hits INTEGER, expires INTEGER)')
     db.exec('CREATE TABLE IF NOT EXISTS config (id INTEGER PRIMARY KEY, secret TEXT)')
@@ -134,6 +146,14 @@ export class Gateway extends DurableObject{
   async route(req){
     const {origin,hostname,pathname:path,search}=new URL(req.url)
     const {accounts,kas,bsc,db}=this,customer=hostname===pay,post=req.method==='POST'
+    if((customer&&path.startsWith('/toko/'))||(!customer&&hostname!==shop)){
+      check(!post,405,'Method not allowed')
+      const name=storeName(hostname,path)
+      const html=storefront(db,name,id=>this.admin.frozen(id),check)
+      return new Response(req.method==='HEAD'?null:html,{headers:{...headers,'Content-Type':'text/html; charset=utf-8',
+        'Content-Security-Policy':"default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
+        'Access-Control-Allow-Origin':'https://merchant.drackpay.online','Access-Control-Expose-Headers':'X-Drack-Store','X-Drack-Store':name}})
+    }
     const active=id=>check(!this.admin.frozen(id),423,'Merchant frozen')
     const address=req.headers.get('CF-Connecting-IP')||'unknown',peer=visitor(address)
     check(post||req.method==='GET'||req.method==='HEAD',405,'Method not allowed')
@@ -260,6 +280,7 @@ export class Gateway extends DurableObject{
       if(path.startsWith('/api/business/')){
         check(!req.headers.has('Authorization')&&emailAccount&&(!post||req.headers.get('Origin')===origin),403,'Access denied')
         const kind=path.slice('/api/business/'.length)
+      if(kind==='storefront')return json(storeSettings(db,id,data,check))
       if(kind==='attention'){
         check(req.method==='GET',405,'Method not allowed')
         return json(attention(db,id))

@@ -308,3 +308,11 @@ Nama layanan yang dikenali adalah `KYC`, `KYB`, `Card`, `Bank`, `Advance`, `Cros
 ### Transfer keluar
 
 Di `/dashboard#payouts`, catat TX ID setelah menyetujui transfer di dompet. Di Rincian, pilih Verifikasi di blockchain. Verifikasi memeriksa pengirim terdaftar, penerima, nominal, waktu, dan konfirmasi. KAS memerlukan semua input dari satu alamat toko dan kedalaman 1.200 blue score. USDT memerlukan transfer langsung Binance-Peg BSC-USD dengan 15 konfirmasi dan dua RPC yang sepakat. Status hanya berlaku untuk transfer keluar ini. Pencatatan TX ID membuat jadwal berikutnya bila berulang. Koreksi TX ID baru berlaku saat lolos verifikasi. DRACK Pay tidak menandatangani atau mengirim dana.
+
+### Subdomain toko
+
+Merchant yang masuk dengan email membuka Pengaturan → Subdomain toko. Satu toko memilih satu nama permanen. Menyembunyikan halaman mempertahankan kepemilikan nama dan tidak membatalkan tautan pembayaran yang sudah dibagikan. Katalog hanya memuat produk yang diterbitkan. Checkout tetap berjalan di pay.drackpay.online.
+
+Tautan bawaan berupa `https://pay.drackpay.online/toko/<nama>`. Dasbor hanya menawarkan tautan subdomain jika HEAD ke halaman toko mengembalikan penanda toko yang sesuai melalui HTTPS. Tanpa akses DNS, tautan bawaan tetap bisa digunakan.
+
+Zona Cloudflare memakai AAAA wildcard `*` ke `100::` dengan proxy aktif. Wrangler memasang route `*.drackpay.online/` untuk halaman utama tanpa path tambahan atau parameter. Gunakan URL persis yang ditawarkan dasbor. Request Beatrice diteruskan ke Custom Domain Worker webpayment. Host merchant dan pay tetap memakai handler masing-masing. Pertahankan DNS eksplisit host yang sudah ada. Saat menambah layanan baru, cadangkan namanya di edge/storefront.js dan kecualikan host itu di edge/worker.js sebelum mengaktifkannya.
