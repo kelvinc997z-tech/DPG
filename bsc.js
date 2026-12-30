@@ -89,6 +89,57 @@ export async function bscPayoutProof({recipient,units,created},tx){
   return confirmed({recipient:recipient.toLowerCase(),units,created,startBlock:0},tx.toLowerCase())
 }
 
+// ---- Money out, signed in the merchant's own browser wallet. One transaction can pay many
+// people, so each payout is proven by its own transfer log instead of the whole transaction.
+
+// What the nodes know of a wallet right before it is asked to sign.
+export async function bscSender(from){
+  const seen=await Promise.all(nodes.map(async node=>{
+    const [height,count]=await Promise.all([head(node),rpc(node,'eth_getTransactionCount',from,'latest')])
+    return {height,count:number(count)}
+  }))
+  return {block:Math.max(...seen.map(s=>s.height)),nonce:Math.max(...seen.map(s=>s.count))}
+}
+async function mined(node,height,tx,from){
+  const r=await rpc(node,'eth_getTransactionReceipt',tx)
+  if(!r)return null
+  const block=number(r.blockNumber)
+  if(height-block+1<required)return null
+  const canonical=await rpc(node,'eth_getBlockByNumber',r.blockNumber,false)
+  check(r.transactionHash===tx&&canonical&&hashPattern.test(canonical.hash)&&canonical.hash===r.blockHash&&
+    number(canonical.number)===block&&canonical.transactions?.[number(r.transactionIndex)]===tx,503,'Block not canonical')
+  const transfers=(r.logs||[]).filter(l=>l.address?.toLowerCase()===BSC_USDT.toLowerCase()&&l.topics?.length===3&&
+    l.topics[0]===transfer&&l.topics[1]===topic(from)&&l.removed===false&&l.transactionHash===tx&&l.blockHash===r.blockHash&&hashPattern.test(l.data))
+    .map(l=>({index:number(l.logIndex),to:'0x'+l.topics[2].slice(26),units:String(BigInt(l.data))}))
+  return {tx,block,blockHash:canonical.hash,ok:r.status==='0x1',direct:r.from?.toLowerCase()===from,transfers}
+}
+// Final transactions of one wallet: the known hashes, and any transfer after `since` that is
+// wanted. `searched` is the stretch of blocks in which nothing wanted can still be hidden.
+export async function bscSent({from,since,known,wanted,budget}){
+  const heights=await Promise.all(nodes.map(head)),safe=Math.min(...heights)-required+1
+  const hashes=new Set(known),first=Math.max(since+1,safe-REACH),receipts=[]
+  let searched=null
+  if(safe>=first)try{
+    const logs=await rpc(nodes[0],'eth_getLogs',{address:BSC_USDT,fromBlock:'0x'+first.toString(16),
+      toBlock:'0x'+safe.toString(16),topics:[transfer,topic(from)]})
+    check(Array.isArray(logs),503,'Invalid log data')
+    for(const l of logs)if(l.topics?.length===3&&hashPattern.test(l.data)&&hashPattern.test(l.transactionHash)&&
+      wanted('0x'+l.topics[2].slice(26),String(BigInt(l.data)),l.transactionHash.toLowerCase(),number(l.logIndex)))hashes.add(l.transactionHash.toLowerCase())
+    searched={from:first,to:safe}
+  }catch{}
+  for(const tx of hashes){
+    if(!budget--){searched=null;break}
+    try{
+      const [a,b]=await Promise.all(nodes.map((node,i)=>mined(node,heights[i],tx,from)))
+      if(a&&b){
+        check(JSON.stringify(a)===JSON.stringify(b),503,'BNB Smart Chain nodes disagree')
+        receipts.push(a)
+      }else if(!known.includes(tx))searched=null
+    }catch{searched=null}
+  }
+  return {receipts:receipts.sort((a,b)=>a.block-b.block),searched}
+}
+
 export function bscStore(db,missed=()=>{}){
   db.exec(`CREATE TABLE IF NOT EXISTS bsc_invoices(
     id TEXT PRIMARY KEY, merchant TEXT NOT NULL, requestId TEXT NOT NULL, recipient TEXT NOT NULL,

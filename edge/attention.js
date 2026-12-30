@@ -19,6 +19,6 @@ export function attention(db, shop, now = Date.now()) {
     count(*) FILTER (WHERE json_extract(data,'$.unread')=1) AS verificationUpdates
     FROM business WHERE merchant=? AND kind='services'
     AND json_extract(data,'$.service') IN ('KYC','KYB')`).get(shop)
-  const transfers = count("payout_plans WHERE shop=? AND ((state='planned' AND due<=?) OR state='recorded')", now)
+  const transfers = count("payout_plans WHERE shop=? AND ((state='planned' AND due<=?) OR state IN ('recorded','sending'))", now)
   return {goods, manual, blocked, refunds, services, verification, verificationUpdates, transfers}
 }
