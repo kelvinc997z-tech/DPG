@@ -226,12 +226,12 @@ async function openTab(name){
   if(tab==='kas-buy'){
     const {enabled,configured,walletReady,walletRate,codeExpires,orders}=await api('kas-buy')
     $('kas-info').textContent=walletReady
-      ?'Wallet siap diuji. Setelah Midtrans mengonfirmasi pembayaran, simulasi selesai otomatis. Tidak ada KAS yang dikirim.'
-      :'Wallet belum siap diuji. Lengkapi pengaturan berikut.'
+      ?'Simulasi selesai setelah Midtrans mengonfirmasi pembayaran. Tidak ada KAS yang dikirim.'
+      :'Lengkapi pengaturan untuk mengaktifkan simulasi.'
     const checks=[
       ['Kunci Midtrans Sandbox',configured.midtrans,'Pasang MIDTRANS_SANDBOX_SERVER_KEY di Cloudflare'],
       ['Email merchant',configured.merchant,'Pasang QRIS_SANDBOX_MERCHANT_EMAIL di Cloudflare'],
-      ['Kurs uji',!!walletRate,'Simpan kurs di bawah'],
+      ['Kurs',!!walletRate,'Simpan kurs di bawah'],
       ['Kode akses',codeExpires>Date.now(),'Buat kode baru']
     ]
     $('kas-checks').replaceChildren(...checks.map(([name,ready,hint])=>{
@@ -258,14 +258,14 @@ async function openTab(name){
         await api('kas-buy',{action,id})
         await openTab('kas-buy')
       }))
-      const link=el('a','Buka tautan uji')
+      const link=el('a','Buka tautan')
       link.href='https://pay.drackpay.online/qris#'+id
       link.target='_blank'
       link.rel='noopener noreferrer'
       card.append(link,act('Cek Midtrans','refresh'))
       if(status==='paid'){
         if(completed)card.append(el('p','Simulasi selesai · '+date(completed)))
-        else if(!wallet)card.append(reviewed?act('Simulasikan pengiriman KAS','simulate'):act('Verifikasi pembayaran uji','review'))
+        else if(!wallet)card.append(reviewed?act('Simulasikan pengiriman KAS','simulate'):act('Verifikasi pembayaran','review'))
       }
       return card
     }))
@@ -389,7 +389,7 @@ $('kas-rate').onsubmit=run(async()=>{
 $('kas-issue-code').onclick=run(async()=>{
   if(!confirm('Buat kode Wallet baru? Kode sebelumnya akan berhenti berlaku.'))return
   const {code}=await api('kas-buy',{action:'issue-code'})
-  $('kas-code').textContent='Salin kode untuk penguji: '+code
+  $('kas-code').textContent='Kode akses Wallet · '+code
   await openTab('kas-buy')
 })
 let quoteAttempt

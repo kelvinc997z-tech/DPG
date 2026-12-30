@@ -8,13 +8,13 @@ async function api(path, init) {
   return response.json()
 }
 const labels = {
-  pending: 'Menunggu pembayaran uji',
+  pending: 'Menunggu pembayaran',
   paid: 'Lunas di sandbox',
-  failed: 'Pembayaran uji gagal',
-  expired: 'Tagihan uji kedaluwarsa',
-  cancelled: 'Tagihan uji dibatalkan',
-  refunded: 'Pembayaran uji dikembalikan',
-  partially_refunded: 'Sebagian pembayaran uji dikembalikan',
+  failed: 'Pembayaran gagal',
+  expired: 'Tagihan kedaluwarsa',
+  cancelled: 'Tagihan dibatalkan',
+  refunded: 'Pembayaran dikembalikan',
+  partially_refunded: 'Sebagian pembayaran dikembalikan',
 }
 const rupiah = new Intl.NumberFormat('id-ID', {style:'currency',currency:'IDR',maximumFractionDigits:0})
 if (form) {
@@ -45,7 +45,7 @@ if (form) {
         li.append(anchor, info, badge)
         return li
       }))
-      summary.textContent = result.orders.length ? 'Hingga 50 tagihan terakhir. Pilih nominal untuk membuka checkout.' : 'Belum ada tagihan uji.'
+      summary.textContent = result.orders.length ? 'Hingga 50 tagihan terakhir. Pilih nominal untuk membuka checkout.' : 'Belum ada tagihan.'
       if (result.orders.some(item => item.status === 'pending') && !document.hidden) timer = setTimeout(history, 30_000)
     } catch {
       if (current === sequence) summary.textContent = 'Riwayat belum dapat diperbarui. Coba muat ulang.'
@@ -65,7 +65,7 @@ if (form) {
     if (!attempt || amount !== attempt.amount) attempt = {amount, id: crypto.randomUUID()}
     submit.disabled = true
     link.hidden = true
-    output.textContent = 'Membuat tagihan uji…'
+    output.textContent = 'Membuat tagihan…'
     try {
       const invoice = await api('/api/qris', {
         method: 'POST',
@@ -75,7 +75,7 @@ if (form) {
       if (!invoice.sandbox || !validId.test(invoice.id)) throw new Error('Invalid checkout')
       link.href = 'https://pay.drackpay.online/qris#' + invoice.id
       link.hidden = false
-      output.textContent = 'Tagihan uji siap.'
+      output.textContent = 'Tagihan siap.'
       attempt = null
       form.reset()
       history()
@@ -110,7 +110,7 @@ if (form) {
         get('quantity').textContent=digits.slice(0,-8)+(','+digits.slice(-8)).replace(/,?0+$/,'')+' KAS'
         get('address').textContent=address
         if(invoice.status==='paid'){
-          output.textContent={review:'Menunggu verifikasi admin',reviewed:'Pembayaran uji terverifikasi',simulated:'Simulasi selesai. Tidak ada KAS yang dikirim.'}[step]
+          output.textContent={review:'Menunggu verifikasi admin',reviewed:'Pembayaran terverifikasi',simulated:'Simulasi selesai. Tidak ada KAS yang dikirim.'}[step]
           if(step!=='simulated')timer=setTimeout(load,15000)
         }
       }
@@ -129,7 +129,7 @@ if (form) {
   image.addEventListener('error', () => {
     image.removeAttribute('src')
     get('simulator').hidden = image.hidden = true
-    output.textContent = 'Kode QR uji belum tersedia. Perbarui status untuk mencoba lagi.'
+    output.textContent = 'Kode QR belum tersedia. Perbarui status untuk mencoba lagi.'
   })
   refresh.addEventListener('click', load)
   load()
