@@ -25,11 +25,11 @@ function field(title,input){
   label.append(input)
   return label
 }
-function checkBox(name,label){
+function checkBox(name,label,required=true){
   const input=text('input')
   input.type='checkbox'
   input.name=name
-  input.required=true
+  input.required=required
   const wrap=text('label','','id-check')
   wrap.append(input,text('span',label))
   return wrap
@@ -52,6 +52,7 @@ function form(save,...children){
   f.autocomplete='off'
   error.setAttribute('role','alert')
   f.append(...children,error)
+  f.oninput=()=>{error.textContent=''}
   f.onsubmit=async e=>{
     e.preventDefault()
     if(f.ariaBusy==='true')return
@@ -69,6 +70,7 @@ function form(save,...children){
   return f
 }
 const closed=r=>['rejected','cancelled'].includes(r.status)
+const corrections=item=>item?.reasons??[item?.reason]
 function labels(en){
   const language=en?'en':'id'
   const t=(a,b)=>en?b:a
@@ -94,8 +96,11 @@ function labels(en){
   }
   function explanation(service,h){
     if(h.status==='rejected'&&declines[h.reason])return label(declines[h.reason])
-    const spec=fields(service).find(([key])=>key===h.reason)
-    if(spec)return t('Periksa kembali kolom ','Check the field ')+label(spec[1])
+    const names=keys=>fields(service).filter(([key])=>keys.includes(key)).map(([,title])=>label(title)).join(', ')
+    if(h.changed)return h.changed.length?t('Kolom yang diubah','Updated fields')+' · '+names(h.changed):
+      t('Dikirim ulang tanpa perubahan','Resubmitted without changes')
+    const requested=names(corrections(h))
+    if(h.status==='needs_info'&&requested)return t('Periksa kembali','Please review')+' · '+requested
     return ''
   }
   function history(r){
@@ -110,7 +115,7 @@ function labels(en){
   return {t,label,options,time,facts,history,statuses,badge,explanation}
 }
 
-export function merchantPanel(items,en,send){
+export function merchantPanel(items,en,send,focus){
   const {t,label,options,time,facts,history,badge,explanation}=labels(en)
   const titles={KYC:t('Individu','Individual'),KYB:t('Badan usaha','Business')}
   const panel=group('id-panel')
@@ -123,9 +128,9 @@ export function merchantPanel(items,en,send){
     if(title){title.tabIndex=-1;title.focus()}
   }
   function fill(service,row,initial=row?.profile||{}){
-    const fix=row?.history.at(-1)?.reason
+    const fix=corrections(row?.history.at(-1))
     const inputs=fields(service).map(([key,name,spec])=>{
-      const title=label(name)+(key===fix?t(' · Perlu perbaikan',' · Update required'):'')
+      const title=label(name)+(fix.includes(key)?t(' · Perlu perbaikan',' · Update required'):'')
       if(spec)return field(title,choice(key,t('Pilih','Select'),options(spec),initial[key]))
       const input=text('input')
       input.name=key
@@ -155,16 +160,26 @@ export function merchantPanel(items,en,send){
   }
   function detail(r){
     const actions=group('id-actions')
+    if(r.unread)actions.append(button(t('Tandai sudah dibaca','Mark as read'),()=>update('acknowledge'),true))
     if(r.status==='needs_info')actions.append(button(t('Lengkapi data','Update details'),()=>fill(r.service,r),true))
     if(r.status==='referral'&&r.partner)actions.append(link(r.partner.url,t('Lanjut ke ','Continue to ')+r.partner.host+' ↗'))
     if(!closed(r))actions.append(button(t('Batalkan pengajuan','Withdraw application'),()=>{
       if(confirm(t('Batalkan di DRACK Pay dan hapus data formulir? Proses di mitra tetap terpisah.',
-        'Withdraw and erase this form in DRACK Pay? Partner processes are separate.')))withdraw.requestSubmit()
+        'Withdraw and erase this form in DRACK Pay? Partner processes are separate.')))update('cancel')
     }))
     actions.append(button(t('Kembali','Back'),home))
-    const withdraw=form(()=>send({id:r.id,action:'cancel',revision:r.revision}),actions)
+    const error=text('p','','id-error')
+    error.setAttribute('role','alert')
+    async function update(action){
+      const buttons=actions.querySelectorAll('button')
+      for(const el of buttons)el.disabled=true
+      error.textContent=''
+      try{await send({id:r.id,action,revision:r.revision})}
+      catch(err){error.textContent=err.message}
+      finally{for(const el of buttons)el.disabled=false}
+    }
     display(group('id-card',group('id-heading',text('h2',titles[r.service]+' · '+r.service),badge(r.status)),
-      text('p',message(r)),r.profile&&facts(r.service,r.profile),history(r),withdraw))
+      text('p',message(r)),r.profile&&facts(r.service,r.profile),history(r),actions,error))
   }
   function message(r){
     return r.legacy?t('Lengkapi formulir baru untuk melanjutkan pengajuan lama.','Complete the new form to continue your previous application.'):
@@ -179,18 +194,24 @@ export function merchantPanel(items,en,send){
       t('Untuk perwakilan resmi badan usaha.','For authorized business representatives.')
     return group('id-card',group('id-heading',text('h2',titles[service]+' · '+service),row&&badge(row.status)),
       text('p',row?message(row):desc),group('id-actions',row?
-        button(row.status==='needs_info'?t('Perbaiki data','Update details'):t('Lihat rincian','View details'),()=>detail(row),true):
+        button(row.status==='needs_info'?t('Perbaiki data','Update details'):row.unread?t('Lihat pembaruan','View update'):t('Lihat rincian','View details'),()=>detail(row),true):
         button(t('Mulai ','Start ')+service,()=>fill(service),true)))
   }
   function home(){
-    const past=items.filter(closed)
+    const past=items.filter(r=>closed(r)&&!r.unread)
+    const decisions=items.filter(r=>closed(r)&&r.unread)
     const cards=['KYC','KYB'].sort((a,b)=>Number(items.some(r=>r.service===b&&r.status==='needs_info'))-Number(items.some(r=>r.service===a&&r.status==='needs_info')))
     panel.replaceChildren(group('id-grid',...cards.map(card)),group('id-foot',text('p',purpose),privacy()))
+    if(decisions.length)panel.prepend(group('id-card',text('h2',t('Pembaruan verifikasi','Verification updates')),
+      ...decisions.map(r=>group('id-heading',text('span',r.service+' · '+time(r.history.at(-1).at)),badge(r.status),
+        button(t('Lihat pembaruan','View update'),()=>detail(r))))))
     if(past.length)panel.append(group('id-card',text('h2',t('Pengajuan sebelumnya','Past applications')),
       ...past.map(r=>group('id-heading',text('span',r.service+' · '+time(r.created)),badge(r.status),
         button(t('Rincian','Details'),()=>detail(r))))))
   }
-  home()
+  const matches=focus?items.filter(r=>focus==='verificationUpdates'?r.unread:r.status==='needs_info'):[]
+  if(matches.length===1)detail(matches[0])
+  else home()
   return panel
 }
 
@@ -212,12 +233,19 @@ export function reviewQueue(items,retrieve,send){
     decision.onchange=()=>{
       extra.replaceChildren()
       if(decision.value==='ready')extra.append(checkBox('checked','Saya telah meninjau kelengkapan data. Pemeriksaan dokumen masih diperlukan.'))
-      if(decision.value==='needs_info')extra.append(field('Kolom yang perlu diperbaiki',choice('reason','Pilih kolom',fields(r.service).map(([k,v])=>[k,label(v)]))))
+      if(decision.value==='needs_info'){
+        const fixes=text('fieldset','','id-fixes')
+        fixes.append(text('legend','Pilih kolom yang perlu diperbaiki'),group('id-fields',
+          ...fields(r.service).map(([key,title])=>checkBox('fix-'+key,label(title),false))))
+        extra.append(fixes)
+      }
       if(decision.value==='rejected')extra.append(field('Alasan penolakan',choice('reason','Pilih alasan',Object.entries(declines).map(([k,v])=>[k,label(v)]))))
     }
     return form(values=>{
+      const reasons=values.status==='needs_info'?fields(r.service).map(([key])=>key).filter(key=>values['fix-'+key]):undefined
+      if(reasons&&!reasons.length)throw new Error('Pilih setidaknya satu kolom.')
       if(values.status==='rejected'&&!confirm('Tolak pengajuan dan hapus data formulir?'))return
-      return send({id:r.id,revision:r.revision,status:values.status,reason:values.reason,provider:r.provider,checked:!!values.checked})
+      return send({id:r.id,revision:r.revision,status:values.status,reason:values.reason,reasons,provider:r.provider,checked:!!values.checked})
     },field('Tindakan',decision),extra,group('id-actions',button('Simpan',null,true)))
   }
   function record(item){

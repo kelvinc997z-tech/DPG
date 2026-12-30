@@ -1,4 +1,4 @@
-const merchantDestination='/dashboard'+(['#verification','#services','#subscriptions','#products','#payouts','#overview'].includes(location.hash)?location.hash:'')
+const merchantDestination='/dashboard'+(['#verification','#verification/verification','#verification/verificationUpdates','#services','#subscriptions','#products','#payouts','#overview'].includes(location.hash)?location.hash:'')
 const $=id=>document.getElementById(id)
 const unavailable='Pengiriman OTP belum tersedia. Silakan coba lagi nanti atau hubungi support@drack.site.'
 const errors={

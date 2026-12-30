@@ -270,12 +270,12 @@ Rujukan [WAF](https://developers.cloudflare.com/waf/managed-rules/) dan [HTTP DD
 
 ### KYC individu dan KYB badan usaha
 
-Di `/dashboard#verification`, merchant memilih KYC atau KYB. Merchant mengisi profil, meninjau isian dan mengonfirmasi pernyataan serta persetujuan. Satu pengajuan aktif per jenis per toko. Pengajuan KYB dari formulir lama perlu dilengkapi dan dikonfirmasi ulang. Menu Ringkasan menampilkan permintaan perbaikan. Pembeli tetap bisa langsung checkout tanpa pengajuan.
+Di `/dashboard#verification`, merchant memilih KYC atau KYB. Merchant mengisi profil, meninjau isian dan mengonfirmasi pernyataan serta persetujuan. Satu pengajuan aktif per jenis per toko. Pengajuan KYB dari formulir lama perlu dilengkapi dan dikonfirmasi ulang. Menu Ringkasan menampilkan permintaan perbaikan dan perubahan status terbaru yang belum dibaca. Merchant dapat menandai pembaruan status sebagai sudah dibaca. Permintaan perbaikan tetap tampil sampai pengajuan dikirim ulang atau dibatalkan. Pembeli tetap bisa langsung checkout tanpa pengajuan.
 
 Hanya pemilik platform dapat membuka `/admin#verification`. Antrean menampilkan toko dan status. Saat rincian dibuka, sistem mencatat akses pemilik. Alur yang tersedia meliputi tahapan berikut.
 
 - `pending` → `review` saat pemilik mulai meninjau.
-- `review` → `needs_info` saat pemilik memilih kolom yang perlu dikoreksi. Merchant memperbarui isian dan menyetujui kembali sebelum kembali ke `pending`.
+- `review` → `needs_info` saat pemilik memilih satu atau beberapa kolom yang perlu dikoreksi. Merchant meninjau isian dan menyetujui kembali sebelum mengirim ulang. Riwayat menyebutkan kolom yang berubah tanpa menyimpan isi sebelumnya.
 - `review` → `ready` setelah pemilik memeriksa kelengkapan. Status ini tidak membuktikan identitas, memberi izin transaksi, menaikkan limit, atau menyetujui pembiayaan.
 - `ready` → `referral` hanya jika `SERVICE_PARTNERS` memuat halaman HTTPS mitra resmi untuk negara domisili KYC atau negara pendirian KYB. Tidak ada penerusan profil. Hasil resmi memerlukan integrasi khusus dengan mitra yang disetujui.
 - Pemilik dapat menolak saat meninjau dengan memilih alasan. Merchant dapat menarik pengajuan yang terbuka. Penutupan menghapus profil dari catatan aktif dan mempertahankan metadata audit.

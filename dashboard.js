@@ -410,6 +410,7 @@ const attentionGroups=[
   ['refunds','refunds',t('Pengembalian dana terbuka','Open refunds')],
   ['transfers','payouts',t('Transfer jatuh tempo atau belum diverifikasi','Transfers due or unverified')],
   ['verification','verification',t('Data verifikasi perlu dilengkapi','Verification details needed')],
+  ['verificationUpdates','verification',t('Pembaruan verifikasi','Verification updates')],
   ['services','services',t('Pengajuan perlu dilengkapi','Applications needing information')]
 ]
 const attentionTarget=()=>attentionGroups.find(([key,target])=>location.hash==='#'+target+'/'+key)
@@ -1094,7 +1095,7 @@ async function workspace(kind,report){
   if(!methods.emailAccount)return [box(t('Akun email diperlukan','Email account required'),note(t('Masuk dengan email merchant untuk mengakses menu ini.','Sign in with a merchant email to access this page.')))]
   if(kind==='verification'){
     const [ui,items]=await Promise.all([import('./verification.js'),business(kind)])
-    return [ui.merchantPanel(items,en,d=>change(kind,d))]
+    return [ui.merchantPanel(items,en,d=>change(kind,d),attentionTarget()?.[0])]
   }
   const focus=attentionTarget()
   const allRows=await business(kind,focus?.[0]==='transfers'?{action:'attention'}:undefined)

@@ -30,6 +30,8 @@
 .id-panel :is(select,input){min-width:0;width:100%;border-radius:12px;padding:12px;min-height:46px}
 .id-panel h2{scroll-margin-top:90px}
 .id-panel .id-check{display:flex;align-items:flex-start;gap:11px;cursor:pointer}
+.id-panel .id-fixes{margin:0;min-width:0;border:1px solid var(--line);border-radius:16px;padding:18px}
+.id-fixes legend{font-size:14px;padding-inline:6px}
 .id-panel input[type=checkbox]{flex:0 0 18px;width:18px;height:18px;min-height:0;accent-color:var(--mint,#299579);margin:2px 0 0}
 .id-panel .id-facts{padding:16px 0;border-block:1px solid var(--line);max-width:900px}
 .id-facts dd{margin:3px 0 0;font-size:16px}

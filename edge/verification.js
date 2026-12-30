@@ -39,7 +39,9 @@ export function verification(db,check,env,frozen){
     const legacy=!d.profile&&!terminal(d.status)
     return {service:d.service,revision:d.revision??0,status:legacy?'needs_info':d.status,
       ...(legacy?{legacy:true,profile:{name:d.name,country:d.country}}:d.profile&&{profile:d.profile}),
-      history:(d.history??[{at:row.created,status:'pending'}]).map(({at,status,reason})=>({at,status,...(reason&&{reason})})),
+      history:(d.history??[{at:row.created,status:'pending'}]).map(({at,status,reason,reasons,changed})=>
+        ({at,status,...(reason&&{reason}),...(reasons&&{reasons}),...(changed&&{changed})})),
+      ...(d.unread===true&&{unread:true}),
       ...(d.destination&&{destination:d.destination})}
   }
   function list(shop,owner,id){
@@ -56,6 +58,7 @@ export function verification(db,check,env,frozen){
       if(owner&&id===null)return {id:row.id,merchant:row.merchant,shop:row.name,created:row.created,service,status}
       const channel=profile&&partner(env.SERVICE_PARTNERS,{service,country:profile.country})
       delete data.destination
+      if(owner)delete data.unread
       if(status==='referral'&&channel&&channel.url===destination)data.partner=channel
       if(shop===null)Object.assign(data,{merchant:row.merchant,shop:row.name,frozen:row.frozenAt!=null,provider:channel?.host||null})
       return {id:row.id,created:row.created,...data}
@@ -85,15 +88,26 @@ export function verification(db,check,env,frozen){
     check(row,404,'Not found')
     check(!frozen(row.merchant),423,'Merchant frozen')
     const data=read(row)
-    check(!terminal(data.status)&&data.revision===input.revision,409,'Application changed')
-    let status,reason
+    check(data.revision===input.revision,409,'Application changed')
+    // A read receipt cannot dismiss a correction request or a more recent decision.
+    if(!owner&&input.action==='acknowledge'){
+      check(data.status!=='needs_info',409,'Application changed')
+      if(data.unread)sql("UPDATE business SET data=json_remove(data,'$.unread') WHERE id=? AND merchant=?").run(row.id,shop)
+      return {status:data.status}
+    }
+    check(!terminal(data.status),409,'Application changed')
+    let status,reason,reasons,changed
+    delete data.unread
     delete data.destination
     if(owner){
       status=input.status
       check(steps[data.status]?.includes(status),409,'Application changed')
       if(status==='needs_info'){
-        check(fields(data.service).some(([key])=>key===input.reason),400,'Review reason required')
-        reason=input.reason
+        const keys=fields(data.service).map(([key])=>key)
+        reasons=input.reasons??[input.reason]
+        check(Array.isArray(reasons)&&reasons.length>0&&reasons.length<=keys.length&&
+          new Set(reasons).size===reasons.length&&reasons.every(key=>keys.includes(key)),400,'Review reason required')
+        reason=reasons[0] // Clients that still show only one field.
       }
       if(status==='rejected'){
         check(typeof input.reason==='string'&&Object.hasOwn(declines,input.reason),400,'Review reason required')
@@ -109,7 +123,10 @@ export function verification(db,check,env,frozen){
       status='cancelled'
     }else{
       check(input.action==='resubmit'&&data.status==='needs_info',409,'Application changed')
-      data.profile=profile(data.service,input,now)
+      const updated=profile(data.service,input,now)
+      // Keep only field names in the history, never previous personal data.
+      changed=fields(data.service).map(([key])=>key).filter(key=>data.profile[key]!==updated[key])
+      data.profile=updated
       status='pending'
     }
     delete data.legacy
@@ -117,7 +134,8 @@ export function verification(db,check,env,frozen){
     check(data.revision<100||terminal(status),409,'Record limit reached')
     data.status=status
     data.revision++
-    data.history.push({at:now,status,...(reason&&{reason})})
+    if(owner&&status!=='needs_info')data.unread=true
+    data.history.push({at:now,status,...(reason&&{reason}),...(reasons&&{reasons}),...(changed&&{changed})})
     sql('UPDATE business SET data=? WHERE id=?').run(JSON.stringify(data),row.id)
     if(owner)sql('INSERT INTO admin_events VALUES(?,?,?,?,?)').run(owner,row.id,data.service+'-'+status,row.merchant,now)
     return {status}
