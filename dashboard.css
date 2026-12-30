@@ -553,3 +553,10 @@ input:read-only:not([type=date]){background:var(--sunken)}
 #toolbox .periods small{display:block;color:var(--soft);margin-top:5px}
 .address{overflow-wrap:anywhere;min-width:0;max-width:100%}
 #toolbox .address-form{grid-template-columns:minmax(0,1fr)}
+.acts .c-act{width:1%;padding-left:0;text-align:right}
+.c-act button{min-height:34px;padding:0 14px;border-radius:30px;font-size:13px;white-space:nowrap}
+@media(max-width:640px){
+ .list .c-act{grid-column:1/-1;width:auto;text-align:right}
+ .list .c-act:empty{display:none}
+ .c-act button{min-height:40px}
+}

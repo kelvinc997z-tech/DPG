@@ -150,7 +150,7 @@ const translations={
   'Payment link cannot be revoked':'Tautan ini tidak bisa dicabut lagi karena pembayarannya sudah masuk. Muat ulang untuk melihat statusnya.',
   'No confirmed payment to accept':'Belum ada dana terkonfirmasi untuk tagihan ini.',
   'A newer payment link uses this amount':'Ada tautan lain yang masih terbuka dengan nominal sama di alamat ini. Periksa TX ID di tautan itu, atau cabut dahulu.',
-  'Order reference already used':'Nomor pesanan sudah digunakan.',
+  'Order reference already used':'Nomor ini sudah digunakan. Pakai nomor lain.',
   'Order reference required':'Masukkan nomor pesanan.',
   'Legacy invoice still open':'Tagihan lama di alamat ini belum lunas. Cabut tautannya dahulu atau gunakan alamat lain.',
   'Transfer does not match order or is not yet accepted':'Transaksi belum diterima atau tidak sesuai dengan pesanan.',
@@ -179,7 +179,7 @@ async function call(path,{body,key,expected}={}){
     throw Error(t('Sesi berakhir. Masuk lagi.','Your session has ended. Sign in again.'))
   }
   const data=await response.json().catch(()=>({error:'Service unavailable'}))
-  if(!response.ok)throw Error(en?data.error:translations[data.error]||data.error)
+  if(!response.ok)throw Object.assign(Error(en?data.error:translations[data.error]||data.error),{code:data.error})
   return data
 }
 // Runs a button's work once at a time and shows its error next to it.
@@ -211,19 +211,22 @@ function empty(title){
 }
 // What the table shows of an invoice, so background checks alone do not redraw it.
 const listed=row=>[row.id,row.orderRef,row.status,row.missing,row.excess,row.tx]
-function invoiceTable(rows,note){
+function invoiceTable(rows,note,manage=false){
+  const act=manage&&rows.some(revocable)
   const cell=(name,label,...content)=>el('td',{class:name,...(label&&{'data-label':label})},...content)
-  return el('table',{class:'list'},
+  return el('table',{class:act?'list acts':'list'},
     el('thead',{},el('tr',{},
       el('th',{scope:'col'},t('Tagihan','Invoice')),el('th',{scope:'col'},t('Dibuat','Created')),
       el('th',{scope:'col'},t('Jaringan','Network')),el('th',{scope:'col'},'Status'),
-      el('th',{scope:'col',class:'num'},t('Nominal','Amount')))),
+      el('th',{scope:'col',class:'num'},t('Nominal','Amount')),act&&el('th',{scope:'col','aria-label':t('Tindakan','Actions')}))),
     el('tbody',{},rows.map(row=>el('tr',{class:'open',onclick:()=>openInvoice(row.id)},
       cell('c-ref','',el('button',{type:'button',class:'ref','aria-label':t('Buka tagihan ','Open invoice ')+short(row.id)},row.orderRef||short(row.id)),row.orderRef&&el('span',{class:'sub'},short(row.id))),
       cell('c-date','',date(row.created),el('span',{class:'sub'},clock(row.created))),
       cell('c-asset','',network(row.chain),!isReal(row.token)&&tag(false)),
       cell('c-state','',state(row)),
-      cell('c-amount num','',money(row.units,row.token),note&&el('span',{class:'sub'},note(row)))))))
+      cell('c-amount num','',money(row.units,row.token),note&&el('span',{class:'sub'},note(row))),
+      act&&el('td',{class:'c-act'},revocable(row)&&el('button',{type:'button','aria-label':t('Cabut tautan ','Revoke link ')+(row.orderRef||short(row.id)),
+        onclick:event=>{event.stopPropagation();revokeLink(row)}},t('Cabut','Revoke')))))))
 }
 const difference=row=>partial(row)?t('diterima ','received ')+amount(row.received,row.token):late(row)?t('masuk setelah dicabut','arrived after revoking'):over(row)?t('lebih ','over by ')+amount(row.excess,row.token):t('kurang ','short by ')+amount(row.missing,row.token)
 
@@ -410,7 +413,7 @@ function renderInvoices(total){
     return
   }
   $('count').textContent=total?t(`Menampilkan ${count(shown.length)} dari ${count(total)} tagihan`,`Showing ${count(shown.length)} of ${count(total)} invoices`):''
-  draw($('results'),[filtered,shown.map(listed)],()=>shown.length?invoiceTable(shown,row=>late(row)||over(row)||row.status==='underpaid'?difference(row):null)
+  draw($('results'),[filtered,shown.map(listed)],()=>shown.length?invoiceTable(shown,row=>late(row)||over(row)||row.status==='underpaid'?difference(row):null,true)
     :filtered?empty(t('Tidak ada tagihan yang cocok','No matching invoices'))
     :empty(t('Belum ada tagihan','No invoices yet')))
 }
@@ -620,6 +623,8 @@ for(const dialog of all('dialog')){
 const form=$('createForm'),createError=form.querySelector('.error')
 // A digital product being sold. Its price is fixed, and the server checks it again.
 let requestId,selling=null
+// The invoice number this form filled in by itself.
+let suggested
 function describe(){
   const token=form.elements.token.value,digits=decimals(token)
   $('preview').hidden=!methods.shop||!isReal(token)
@@ -669,6 +674,9 @@ function openCreate(){
   form.reset()
   requestId=selling=null
   form.elements.amount.readOnly=false
+  suggested=form.elements.orderRef.value=methods.nextNumber||''
+  form.elements.orderRef.required=!suggested
+  if(suggested)$('refHelp').textContent=t('Terisi otomatis. Ganti jika toko punya nomor sendiri. Pelanggan dapat melihatnya, jadi jangan sertakan data pribadi.','Filled in automatically. Change it if your store has its own numbers. Customers can see it, so leave out personal information.')
   createError.textContent=''
   form.elements.token.closest('label').hidden=!methods.shop&&figures.assets.length===1
   form.elements.token.replaceChildren(...figures.assets.map(asset=>el('option',{value:asset.token},asset.token+' · '+(asset.real?network(asset.chain):t('token uji','test token')))))
@@ -693,14 +701,24 @@ form.oninput=()=>{requestId=null;describe()}
 form.onsubmit=run(async()=>{
   const token=form.elements.token.value,body={token,units:units(form.elements.amount.value,token)}
   if(methods.shop&&!recipient(token))throw Error(t('Tambahkan alamat penerima.','Add a receiving address.'))
-  const ref=form.elements.orderRef.value.trim()
+  let ref=form.elements.orderRef.value.trim()
+  // A number the merchant cleared is filled in again.
+  if(!ref)ref=suggested=form.elements.orderRef.value=methods.nextNumber||''
   if(ref&&!/^[A-Za-z0-9][A-Za-z0-9._-]{0,47}$/.test(ref))
-    throw Error(t('Awali nomor pesanan dengan huruf atau angka. Gunakan huruf A–Z, angka, titik, garis bawah, atau tanda hubung.','Start with a letter or digit. Use letters A–Z, numbers, dots, underscores or hyphens.'))
+    throw Error(t('Awali nomor invoice dengan huruf atau angka. Gunakan huruf A–Z, angka, titik, garis bawah, atau tanda hubung.','Start with a letter or digit. Use letters A–Z, numbers, dots, underscores or hyphens.'))
   if(ref)body.orderRef=ref
   if(selling&&selling.token===token&&selling.units===body.units)body.product=selling.id
   else if(selling)throw Error(t('Harga dan aset produk digital tidak bisa diubah di sini.','The price and asset of a digital product cannot be changed here.'))
   requestId??=crypto.randomUUID()
-  const row=await call('/api/invoices',{body,key:requestId,expected:recipient(token)})
+  const send=()=>call('/api/invoices',{body,key:requestId,expected:recipient(token)})
+  const row=await send().catch(async error=>{
+    // Another tab or the API took the suggested number first. A number typed by hand is never changed.
+    if(error.code!=='Order reference already used'||ref!==suggested)throw error
+    await profile()
+    body.orderRef=suggested=form.elements.orderRef.value=methods.nextNumber
+    describe()
+    return send()
+  })
   requestId=null
   $('create').close()
   load()
@@ -911,7 +929,7 @@ function revokeLink(row){
     editor([],t('Cabut tautan','Revoke link'),async()=>{
       await call('/api/invoices/'+row.id+'/revoke',{body:{}})
       $('toolbox').close()
-      await readInvoice(row.id)
+      if(current===row.id)await readInvoice(row.id)
       load()
     }))
 }

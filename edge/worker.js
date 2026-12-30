@@ -9,6 +9,7 @@ import {swapPilot,swapRoute} from './swap.js'
 import {qrisRoute,qrisSandbox} from './qris.js'
 import {administration} from './admin.js'
 import {visitor} from './visitor.js'
+import {nextNumber} from './numbers.js'
 import {emailAuth} from './email.js'
 import {DurableObject} from 'cloudflare:workers'
 import {randomBytes,createHash} from 'node:crypto'
@@ -307,6 +308,7 @@ export class Gateway extends DurableObject{
       const wallets=accounts.addresses(id),pool=wallets.filter(a=>a.startsWith('kaspa:'))
       const bscRows=emailAccount?()=>bsc.list(id).map(publicBsc):null
       if(!post&&path==='/api/methods')return json({emailAccount,qrisSandbox:this.qris?.allowed(merchantEmail)??false,shop:accounts.name(id),kaspa:true,stable:false,checkout:'https://'+pay,
+        nextNumber:emailAccount?nextNumber(db,id):null,
         bsc:emailAccount,bscAddress:emailAccount?wallets.findLast(a=>a.startsWith('0x'))||null:null,
         nextAddress:emailAccount?(pool.at(-1)||null):pool.find(a=>!db.prepare('SELECT 1 FROM kas_invoices WHERE recipient=?').get(a))||null})
       if(!post&&/^\/api\/report(?:\/|$)/.test(path))return json(merchantReport({db,kas,kaspa:pool,merchant:true,bscRows})(path+search))
