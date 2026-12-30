@@ -254,6 +254,47 @@ async function verifyBsc(r,hash,attempt=0){
    }
  }
 }
+// The link no longer asks for payment. Someone who already sent can still report the transfer.
+function showRevoked(r){
+ const repeat=current===r.id&&shown?.status==='revoked',box=$('detail'),form=$('verify'),late=!!r.tx
+ current=r.id
+ shown=r
+ for(const node of box.children)node.hidden=true
+ $('invoice-qr').replaceChildren()
+ $('proof').replaceChildren()
+ $('goods')?.remove()
+ $('mode').textContent=$('msg').textContent=$('progress').textContent=''
+ box.hidden=$('status').parentNode.hidden=$('proof').hidden=$('instructions').hidden=$('progress').hidden=false
+ $('amount').textContent=t('Tautan pembayaran dicabut','Payment link revoked')
+ $('status').hidden=true
+ proof(t('Nama toko','Store name'),r.shop)
+ proof(t('Nomor pesanan','Order reference'),r.orderRef)
+ proof(t('Dana masuk setelah dicabut','Received after it was revoked'),late&&amount(r,r.received)+'\n'+r.tx)
+ $('notice').hidden=false
+ $('notice').className='real'
+ $('notice').textContent=late?t('Jangan kirim lagi.','Do not send again.'):t('Jangan kirim dana untuk tautan ini.','Do not send funds for this link.')
+ $('instructions').textContent=late?t('Transfer Anda sudah tercatat di toko. Hubungi toko untuk melanjutkan pesanan atau pengembalian dana.','The store can see your transfer. Contact the store to continue the order or to arrange a refund.'):
+   t('Toko mencabut tautan ini. Hubungi toko jika Anda masih ingin membayar.','The store revoked this link. Contact the store if you still want to pay.')
+ form.hidden=late
+ $('hashLabel').textContent=t('Terlanjur mengirim? Masukkan TX ID supaya toko bisa melihatnya','Already sent? Enter the transaction ID so the store can see it')
+ $('verifyButton').textContent=t('Kirim TX ID','Submit transaction ID')
+ const input=form.elements[0],kas=r.token==='KAS'
+ input.pattern=kas?'[a-fA-F0-9]{64}':'0x[a-fA-F0-9]{64}'
+ input.placeholder=kas?'Kaspa Tx ID':'0x… Tx hash'
+ if(!repeat)input.value=localStorage[r.id]||''
+ form.onsubmit=action(async()=>{
+   try{await verify(r,input.value.toLowerCase())}
+   catch(error){
+     throw error.status===425?Error(t('Transfer belum ditemukan atau belum cukup konfirmasi. Periksa TX ID, lalu coba lagi dalam satu menit.','The transfer was not found or needs more confirmations. Check the ID and try again in a minute.')):
+       error.status===409||error.status===422?Error(t('Transfer ini tidak bisa dicocokkan. Hubungi toko dan sertakan TX ID.','This transfer could not be matched. Contact the store and include the transaction ID.')):error
+   }
+ })
+ if(late)localStorage.removeItem(r.id)
+ // Opening the product again starts a new order.
+ const source=sessionStorage.getItem('source:'+r.id)
+ if(source){sessionStorage.removeItem(source);sessionStorage.removeItem('source:'+r.id)}
+ poll(r)
+}
 function show(r){
  clearTimeout(timer)
  if(checkout&&r.status==='suspended'&&r.id===location.hash.slice(1)){
@@ -277,6 +318,8 @@ function show(r){
    poll(r)
    return
  }
+ if(r.status==='revoked'&&r.id===location.hash.slice(1))return showRevoked(r)
+ if(shown?.status==='revoked')return location.reload()
  if(checkout&&$('verify').parentNode!==$('detail'))$('detail').append($('verify'))
  const repeat=current===r.id&&shown?.status!=='suspended'
  current=r.id

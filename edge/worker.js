@@ -34,6 +34,7 @@ function check(ok,status,message){
   if(!ok)throw Object.assign(Error(message),{status})
 }
 const invoice=/^\/api\/invoices\/(0x[a-f0-9]{64})(\/verify)?$/
+const decision=/^\/api\/invoices\/(0x[a-f0-9]{64})\/(revoke|accept)$/
 export default {
   async fetch(req,env){
     const {hostname,pathname:path,protocol}=new URL(req.url)
@@ -73,9 +74,10 @@ function database(storage){
       all:(...args)=>exec(sql,...args).toArray(),run:(...args)=>exec(sql,...args)})}
 }
 const sessionSeconds=12*60*60
-// Orders at a shop's own address, told apart by their amount or payment tag.
-const watchable=r=>r.chain==='0x38'?!r.senderBound:!!r.shared&&(!r.senderKey||r.senderKey.startsWith('tag:'))
 const publicBsc=({merchant,...invoice})=>invoice
+// A customer who opens a revoked link gets no address, amount, tag or contract to pay to.
+const closed=r=>r.status!=='revoked'?r:{id:r.id,orderRef:r.orderRef,token:r.token,chain:r.chain,created:r.created,status:r.status,
+  revokedAt:r.revokedAt,received:r.received??(r.tx?r.units:'0'),tx:r.tx,paidAt:r.paidAt,required:r.required}
 const hash=s=>createHash('sha256').update(s).digest('hex')
 const cookie=(value,age)=>({'Set-Cookie':'__Host-drack='+value+'; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age='+age})
 export class Gateway extends DurableObject{
@@ -243,7 +245,7 @@ export class Gateway extends DurableObject{
         check(key,401,'Unauthorized')
         active(key.merchant)
         if(key.scope==='test')return json(this.biz.sandbox(key.merchant,req,path,data))
-        check(post?key.scope==='write'&&path==='/api/invoices':
+        check(post?key.scope==='write'&&(path==='/api/invoices'||path.match(decision)?.[2]==='revoke'):
           path==='/api/methods'||path==='/api/invoices'||invoice.test(path)||path.startsWith('/api/report'),403,'Access denied')
         id=key.merchant
       }else id=path!=='/login'&&req.headers.has('Authorization')?accounts.identify(req.headers.get('Authorization').match(/^Bearer (.+)$/)?.[1]):
@@ -303,6 +305,19 @@ export class Gateway extends DurableObject{
         const expected=req.headers.get('X-Expected-Recipient')
         return json(await this.issue(id,emailAccount,rid,{token,units,orderRef},expected,{source,product,dashboard}))
       }
+      const [,target,step]=path.match(decision)||[]
+      if(step){
+        check(post,405,'Method not allowed')
+        // Only the merchant's own session decides what a late payment was for.
+        check(step==='revoke'||!req.headers.has('Authorization'),403,'Access denied')
+        const saved=kas.get(target)||bsc.get(target)
+        check(saved&&accounts.owner(saved.recipient)===id,404,'Invoice not found')
+        const result=publicBsc((saved.chain==='0x38'?bsc:kas)[step](target))
+        // A transfer may be on its way, so automatic checks go on as if the page had just been opened.
+        if(step==='revoke')this.monitor.touch(target)
+        this.biz.emit(id,result)
+        return json({...result,...this.goods.about(target)})
+      }
     }
     const match=path.match(invoice),row=match&&(kas.get(match[1])||bsc.get(match[1]))
     const owner=row&&accounts.owner(row.recipient)
@@ -312,7 +327,7 @@ export class Gateway extends DurableObject{
       return json({id:row.id,orderRef:row.orderRef,token:row.token||'KAS',status:'suspended'})
     }
     // Orders from before automatic checks start here, once someone opens them.
-    if(this.monitor&&!row.paidAt&&!row.tx&&watchable(row)){
+    if(this.monitor&&!row.paidAt&&!row.tx&&this.watchable(row)){
       this.monitor.track(row)
       this.monitor.touch(row.id)
     }
@@ -325,12 +340,17 @@ export class Gateway extends DurableObject{
       check(row.merchant===owner,404,'Invoice not found')
       const result=post?await bsc.verify(row,data.hash):row
       if(post)this.biz.emit(owner,result)
-      return json({...publicBsc(result),automatic,...this.goods.about(row.id),shop:accounts.name(owner)})
+      return json({...(customer?closed(publicBsc(result)):publicBsc(result)),automatic,...this.goods.about(row.id),shop:accounts.name(owner)})
     }
     kas.watch(row.id)
     const result=post?await kas.verify(row,data.hash):kas.view(row)
     if(post)this.biz.emit(owner,result)
-    return json({...result,automatic,...this.goods.about(row.id),shop:accounts.name(owner)})
+    return json({...(customer?closed(result):result),automatic,...this.goods.about(row.id),shop:accounts.name(owner)})
+  }
+  // Orders at a shop's own address, told apart by their amount or payment tag.
+  watchable(r){
+    if(r.chain==='0x38')return !r.senderBound&&!this.bsc.contested(r)
+    return !!r.shared&&(!r.senderKey||r.senderKey.startsWith('tag:'))&&!this.kas.contested(r)
   }
   async issue(id,emailAccount,rid,{token,units,orderRef},expected,{source,product,dashboard=false,beforeInsert}={}){
     const {accounts,kas,bsc,db}=this
@@ -338,7 +358,7 @@ export class Gateway extends DurableObject{
     const issued=r=>{
       if(product!==undefined)this.goods.attach(id,product,r.id)
       this.biz.issued(id,r,source)
-      this.monitor?.track(r)
+      if(this.watchable(r))this.monitor?.track(r)
     }
     // Digital delivery always uses a payment tag tied to this invoice.
     const dashboardInvoice=async(create,lookup)=>{
@@ -354,11 +374,12 @@ export class Gateway extends DurableObject{
     }
     if(emailAccount)check(orderRef,400,'Order reference required')
     // Check after RPC awaits, inside the synchronous insert transaction.
+    // The number of a revoked order may be used again, unless money arrived for it.
     const guard=()=>{
       check(!this.admin.frozen(id),423,'Merchant frozen')
       beforeInsert?.()
-      const duplicate=db.prepare(`SELECT 1 FROM bsc_invoices WHERE merchant=? AND (requestId=? OR orderRef=?)
-        UNION ALL SELECT 1 FROM kas_orders WHERE requestId=? OR (recipient IN (SELECT recipient FROM wallets WHERE owner=?) AND orderRef=?)
+      const duplicate=db.prepare(`SELECT 1 FROM bsc_invoices WHERE merchant=? AND (requestId=? OR orderRef=? AND (revokedAt IS NULL OR tx IS NOT NULL))
+        UNION ALL SELECT 1 FROM kas_orders WHERE requestId=? OR (recipient IN (SELECT recipient FROM wallets WHERE owner=?) AND orderRef=? AND (revokedAt IS NULL OR tx IS NOT NULL))
         UNION ALL SELECT 1 FROM kas_invoices WHERE recipient IN (SELECT recipient FROM wallets WHERE owner=?) AND orderRef=? LIMIT 1`)
         .get(id,rid,orderRef,id+':'+rid,id,orderRef,id,orderRef)
       check(!duplicate,409,'Order reference already used')

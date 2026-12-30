@@ -83,3 +83,20 @@ test('A network outage pauses the search, loses nothing and ends with the order'
   await w.later(WATCH+60*minute)
   assert.equal(w.watched(never.id).due,null)
 })
+
+test('A link that replaces one revoked for the same amount never takes its late transfer',async t=>{
+  const w=await setup(t),old=await w.link('A')
+  await body(await w.api('/api/invoices/'+old.id+'/revoke',{}))
+  const fresh=await w.link('B'),free=await w.link('C','900')
+  assert.equal(fresh.paymentTag,undefined)
+  assert.equal((await w.open(fresh.id)).automatic,false)
+  assert.equal((await w.open(free.id)).automatic,true,'another amount is not affected')
+  const tx=w.transfer(500)
+  w.net.tip+=1300
+  await w.later(10*minute)
+  assert.equal((await w.open(fresh.id)).status,'pending')
+  // The TX ID says which link the money was for.
+  assert.equal((await body(await w.call('pay',{},'/api/invoices/'+fresh.id+'/verify',{hash:tx,orderRef:'B'}))).status,'paid')
+  await w.later(24*60*minute)
+  assert.equal((await w.open((await w.link('D')).id)).automatic,true,'a day later the amount is free again')
+})

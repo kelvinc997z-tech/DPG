@@ -1,4 +1,5 @@
 import {atomic} from './atomic.js'
+import {revocation} from './revoke.js'
 import {createHash,randomBytes} from 'node:crypto'
 import {Address} from 'kaspa-wasm'
 
@@ -101,8 +102,9 @@ export function kaspaStore(db,addresses,owner=()=>null){
   // A round of checks reads the orders that are open, not every order ever made.
   db.exec('CREATE INDEX IF NOT EXISTS kas_claimed ON kas_orders(checkedAt) WHERE paidAt IS NULL AND tx IS NOT NULL')
   db.exec('CREATE INDEX IF NOT EXISTS kas_recipient ON kas_orders(recipient)')
+  const {revoke,accept,outranked,contested}=revocation(db,'kas_orders',row=>view(row&&{...row,shared:1}))
   const fields='id,requestId,recipient,units,created,startScore,tx,blockHash,paidAt,checkedAt,orderRef'
-  const invoices=`(SELECT ${fields},NULL AS senderKey,0 AS shared FROM kas_invoices UNION ALL SELECT ${fields},senderKey,1 AS shared FROM kas_orders)`
+  const invoices=`(SELECT ${fields},NULL AS senderKey,NULL AS revokedAt,0 AS shared FROM kas_invoices UNION ALL SELECT ${fields},senderKey,revokedAt,1 AS shared FROM kas_orders)`
   const counted=id=>db.prepare(`SELECT * FROM kas_payments WHERE invoice=?
     AND (confirmedAt IS NOT NULL OR score IS NOT NULL) ORDER BY seen,rowid`).all(id)
   const sum=rows=>rows.reduce((n,p)=>n+BigInt(p.amount),0n)
@@ -112,9 +114,9 @@ export function kaspaStore(db,addresses,owner=()=>null){
     const payments=counted(row.id), units=BigInt(row.units), received=sum(payments)
     return {...invoice,...(senderKey?.startsWith("tag:")?{paymentTag:senderKey.slice(4)}:senderKey?{senderBound:true}:{}),token:'KAS',chain:'kaspa-mainnet',
       tx:payments[0]?.tx??null,blockHash:payments[0]?.blockHash??null,
-      status:row.paidAt?'paid':!received?'pending':received<units?'underpaid':'confirming',
+      status:row.revokedAt?'revoked':row.paidAt?'paid':!received?'pending':received<units?'underpaid':'confirming',
       received:String(received),
-      missing:String(received<units?units-received:0n),
+      missing:String(received<units&&!row.revokedAt?units-received:0n),
       excess:String(received>units?received-units:0n),
       required:CONFIRMATIONS,
       payments:payments.map(p=>({tx:p.tx,amount:p.amount,seen:p.seen,
@@ -155,7 +157,7 @@ export function kaspaStore(db,addresses,owner=()=>null){
       }
       guard()
       requireValue(!db.prepare('SELECT 1 FROM kas_invoices WHERE recipient=? AND paidAt IS NULL').get(recipient),409,'Legacy invoice still open')
-      requireValue(paymentTag||!db.prepare('SELECT 1 FROM kas_orders WHERE recipient=? AND units=? AND paidAt IS NULL AND (senderKey IS NULL OR ? IS NULL OR senderKey=?)').get(recipient,units,senderKey,senderKey),409,'An invoice for this amount is still open')
+      requireValue(paymentTag||!db.prepare('SELECT 1 FROM kas_orders WHERE recipient=? AND units=? AND paidAt IS NULL AND revokedAt IS NULL AND (senderKey IS NULL OR ? IS NULL OR senderKey=?)').get(recipient,units,senderKey,senderKey),409,'An invoice for this amount is still open')
       db.prepare('INSERT INTO kas_orders(id,requestId,recipient,units,created,startScore,orderRef,senderKey) VALUES(?,?,?,?,?,?,?,?)')
         .run('0x'+randomBytes(32).toString('hex'),requestId,recipient,units,Date.now(),start,orderRef,senderKey)
       const created=view(byRequest(requestId))
@@ -188,6 +190,7 @@ export function kaspaStore(db,addresses,owner=()=>null){
         if(accepted<=row.startScore)continue // Predates the invoice.
         if(row.shared&&!live.tx){
           requireValue(!db.prepare('SELECT 1 FROM kas_payments WHERE tx=?').get(tx.transaction_id),409,'Transfer already claimed')
+          requireValue(!outranked(live),409,'A newer payment link uses this amount')
           db.prepare('UPDATE kas_orders SET tx=? WHERE id=?').run(tx.transaction_id,row.id)
         }
         current.add(tx.transaction_id)
@@ -278,7 +281,7 @@ export function kaspaStore(db,addresses,owner=()=>null){
     const found=new Map(),shops=new Map()
     for(const job of jobs){
       const row=get(job.id)
-      if(!row?.shared||(row.senderKey&&!row.senderKey.startsWith('tag:'))||row.paidAt||row.tx)found.set(job.id,{row:view(row)})
+      if(!row?.shared||(row.senderKey&&!row.senderKey.startsWith('tag:'))||row.paidAt||row.tx||outranked(row))found.set(job.id,{row:view(row)})
       else if(shops.has(row.recipient))shops.get(row.recipient).push({row,since:Math.max(row.created,job.cursor||0)})
       else if(shops.size<2)shops.set(row.recipient,[{row,since:Math.max(row.created,job.cursor||0)}])
     }
@@ -321,7 +324,7 @@ export function kaspaStore(db,addresses,owner=()=>null){
     requireValue(await score()-accepted>=CONFIRMATIONS,425,'Waiting for Kaspa confirmations')
     return {from,blockHash:tx.accepting_block_hash}
   }
-  return {payoutProof,find,create,createOrder,verify,view,get,byRequest,watch,sweep,waiting,
+  return {payoutProof,revoke,accept,contested,find,create,createOrder,verify,view,get,byRequest,watch,sweep,waiting,
     list:(limit=100,pool=addresses)=>db.prepare(`SELECT * FROM ${invoices}
       WHERE recipient IN (SELECT value FROM json_each(?)) ORDER BY created DESC LIMIT ?`)
       .all(JSON.stringify(pool),limit).map(view)}

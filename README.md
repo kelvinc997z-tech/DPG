@@ -33,7 +33,7 @@ Semua rute laporan merchant hanya menerima permintaan baca dengan autentikasi.
 | Rute | Isi |
 |---|---|
 | GET /api/report?days=30&zone=Asia/Jakarta | Posisi per aset, penerimaan per hari, daftar yang perlu ditinjau. days: 7, 30 atau 90 |
-| GET /api/report/invoices?token=&status=&q=&days=&zone=&limit=&before= | Daftar tagihan. status: pending, underpaid, confirming, paid atau overpaid. before: nilai next dari halaman sebelumnya |
+| GET /api/report/invoices?token=&status=&q=&days=&zone=&limit=&before= | Daftar tagihan. status: pending, underpaid, confirming, paid, overpaid atau revoked. before: nilai next dari halaman sebelumnya |
 | GET /api/report/payments?token=&q=&days=&zone=&limit=&before= | Pembayaran terkonfirmasi berdasarkan waktu penerimaan. Gunakan nilai next sebagai before untuk halaman selanjutnya. |
 
 ## Gateway USDT dan USDC untuk pengembangan
@@ -62,6 +62,7 @@ POST /api/invoices juga menerima `orderRef` opsional sepanjang 1–48 karakter. 
 - GET /api/invoices/{id} dan /checkout#{id} dapat diakses oleh pemilik tautan. Referensi terlihat di blockchain. Jangan sertakan data pribadi.
 - POST /api/invoices/{id}/verify menerima `{"hash":"0x..."}`. Hash harus diajukan oleh checkout atau pemanggil API. Jika transaksi belum ditemukan RPC, ajukan ulang setelah terlihat. Server mengecek kembali kandidat yang cocok setiap 20 detik. Status confirming bersifat sementara. Baca kembali invoice sampai paid. Tidak ada pemindaian otomatis semua blok.
 - POST /api/invoices/{id}/local-pay hanya untuk merchant pada Anvil lokal.
+- POST /api/invoices/{id}/revoke (hanya di Cloudflare) mencabut tautan yang masih `pending` dan mengubah statusnya menjadi `revoked`. Host checkout lalu tidak lagi memberikan alamat, nominal, atau penanda. Tidak bisa dibatalkan. Transfer yang tetap masuk dicatat lewat verify pada tagihan itu, dan merchant memutuskan di dasbor: terima sebagai lunas atau ajukan pengembalian. Lihat revoke.js.
 
 Kontrak meneruskan token dari pembayar ke merchant tanpa menahan dana. Server memeriksa calldata, event Paid dan Transfer, serta finalitas blok. Belum ada pemrosesan IDR, settlement, webhook, otorisasi multi-merchant, pembatasan wilayah atau proteksi beban produksi. Jangan mengekspos port dasbor ke internet. Hanya port checkout yang dirancang untuk diteruskan lewat proxy. Pengujian memakai Anvil dan respons tiruan Sepolia. Uji ulang dengan RPC dan dompet Sepolia sebelum integrasi lanjutan.
 
@@ -163,6 +164,7 @@ SQLite menyimpan tagihan KAS lama dalam kas_invoices, pesanan KAS baru dalam kas
 - **KAS:** satu pembacaan riwayat api.kaspa.org per alamat toko, paling banyak dua alamat per putaran. Hanya satu transfer dengan nominal persis, sesudah tagihan dibuat, yang diklaim. Dua transfer bernominal sama tidak ditebak dan menunggu TX ID.
 - **USDT:** satu `eth_getLogs` di PublicNode untuk semua tagihan yang jatuh tempo. Hasilnya hanya petunjuk. Status lunas tetap memerlukan bukti yang sama dari dua node dan 15 konfirmasi. PublicNode hanya melayani sekitar 75 menit terakhir (menurut pengukuran pihak ketiga, Oktober 2026), jadi transfer yang masuk saat pemantauan berhenti lebih lama dari itu perlu TX ID.
 - PublicNode kadang menolak dengan 429 karena alamat IP Worker dipakai bersama. Permintaan dicoba sekali lagi, lalu jaringan itu dijeda satu sampai lima menit tanpa melewati tagihan. Untuk volume lebih besar gunakan node dengan kunci sendiri.
+- Tautan baru dengan nominal yang sama dengan tautan yang dicabut dalam sehari sebelumnya tidak dipantau, karena transfer untuk tautan lama bisa masih di jalan. Tautan baru itu lunas lewat TX ID.
 - Kurang atau lebih bayar tidak dikreditkan ke pesanan dan tidak muncul di dasbor.
 
 ### Tindak lanjut merchant
