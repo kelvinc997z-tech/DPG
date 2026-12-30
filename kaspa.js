@@ -102,7 +102,7 @@ export function kaspaStore(db,addresses,owner=()=>null){
   // A round of checks reads the orders that are open, not every order ever made.
   db.exec('CREATE INDEX IF NOT EXISTS kas_claimed ON kas_orders(checkedAt) WHERE paidAt IS NULL AND tx IS NOT NULL')
   db.exec('CREATE INDEX IF NOT EXISTS kas_recipient ON kas_orders(recipient)')
-  const {revoke,accept,outranked,contested}=revocation(db,'kas_orders',row=>view(row&&{...row,shared:1}))
+  const {revoke:revokeOrder,accept,outranked,contested}=revocation(db,'kas_orders',row=>view(row&&{...row,shared:1}))
   const fields='id,requestId,recipient,units,created,startScore,tx,blockHash,paidAt,checkedAt,orderRef'
   const invoices=`(SELECT ${fields},NULL AS senderKey,NULL AS revokedAt,0 AS shared FROM kas_invoices UNION ALL SELECT ${fields},senderKey,revokedAt,1 AS shared FROM kas_orders)`
   const counted=id=>db.prepare(`SELECT * FROM kas_payments WHERE invoice=?
@@ -174,7 +174,8 @@ export function kaspaStore(db,addresses,owner=()=>null){
     const now=Date.now(), current=new Set()
     return atomic(db,()=>{
       const live=get(row.id)
-      if(!live)return
+      // Revoked while its history was being read: it no longer takes every transfer to its address.
+      if(!live||live.shared!==row.shared)return
       if(!row.shared&&live.paidAt&&db.prepare('SELECT 1 FROM kas_orders WHERE recipient=?').get(row.recipient))return
       if(row.shared){
         requireValue(!live.tx||live.tx===(claim||row.tx),409,'Order already has a transaction')
@@ -219,6 +220,28 @@ export function kaspaStore(db,addresses,owner=()=>null){
       record(row,result,blueScore)
     })().finally(()=>scanning.delete(row.id)))
     return scanning.get(row.id)
+  }
+  // A legacy invoice counts every transfer to its address, so an unpaid one keeps that address from
+  // new orders. Revoking makes it an order like the others: a late transfer of the exact amount is
+  // claimed by its TX ID, once, and the address is free. What was already received stays recorded.
+  async function revoke(id){
+    const row=get(id)
+    if(!row||row.shared||row.paidAt)return revokeOrder(id)
+    // It may be a day since the last check, and the payment may have arrived since.
+    await scan(row)
+    return atomic(db,()=>{
+      const live=get(id)
+      if(!live.shared){
+        const paid=counted(id)
+        requireValue(sum(paid)<BigInt(live.units),409,'Payment link cannot be revoked')
+        requireValue(paid.every(p=>p.confirmedAt),409,'Waiting for Kaspa confirmations')
+        db.prepare(`INSERT INTO kas_orders(${fields}) SELECT id,requestId,recipient,units,created,startScore,
+          NULL,NULL,NULL,checkedAt,coalesce(orderRef,'') FROM kas_invoices WHERE id=?`).run(id)
+        db.prepare('DELETE FROM kas_invoices WHERE id=?').run(id)
+        db.prepare('UPDATE kas_orders SET revokedAt=? WHERE id=?').run(Date.now(),id)
+      }
+      return view(get(id))
+    })
   }
   // The address decides what was paid. The hash only asks for a check now and
   // tells the payer why their transaction is not counted.
