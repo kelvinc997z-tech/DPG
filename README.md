@@ -308,3 +308,11 @@ Nama layanan yang dikenali adalah `KYC`, `KYB`, `Card`, `Bank`, `Advance`, `Cros
 ### Transfer keluar
 
 Di `/dashboard#payouts`, catat TX ID setelah menyetujui transfer di dompet. Di Rincian, pilih Verifikasi di blockchain. Verifikasi memeriksa pengirim terdaftar, penerima, nominal, waktu, dan konfirmasi. KAS memerlukan semua input dari satu alamat toko dan kedalaman 1.200 blue score. USDT memerlukan transfer langsung Binance-Peg BSC-USD dengan 15 konfirmasi dan dua RPC yang sepakat. Status hanya berlaku untuk transfer keluar ini. Pencatatan TX ID membuat jadwal berikutnya bila berulang. Koreksi TX ID baru berlaku saat lolos verifikasi. DRACK Pay tidak menandatangani atau mengirim dana.
+
+### Subdomain toko
+
+Merchant yang masuk dengan email membuka Pengaturan → Subdomain toko. Satu toko memilih satu nama permanen. Menyembunyikan halaman mempertahankan kepemilikan nama dan tidak membatalkan tautan pembayaran yang sudah dibagikan. Katalog hanya memuat produk yang diterbitkan. Checkout tetap berjalan di pay.drackpay.online.
+
+Tautan bawaan berupa `https://pay.drackpay.online/toko/<nama>`. Dasbor hanya menawarkan tautan subdomain jika HEAD ke halaman toko mengembalikan penanda toko yang sesuai melalui HTTPS. Tanpa akses DNS, tautan bawaan tetap bisa digunakan.
+
+Untuk mengaktifkan subdomain di zona Cloudflare, periksa semua host aktif terlebih dahulu. Kecualikan host yang sudah dipakai termasuk merchant, pay, beatrice dan www dengan route spesifik tanpa Worker untuk host yang memakai Custom Domain atau origin lain, atau pertahankan route Worker spesifik yang sudah ada. Tambahkan nama yang dipakai ke daftar reserved di edge/storefront.js. Pasang route `*.drackpay.online/*` ke Worker drackpay serta DNS wildcard A bernama `*` beralamat `192.0.2.1` dengan proxy aktif dan sertifikat wildcard yang aktif. Jangan mengganti entri DNS yang sudah ada. Uji akses login, checkout, Beatrice serta satu nama toko terdaftar sebelum membagikan tautan. Untuk aktivasi terbatas, gunakan Custom Domain Worker per nama toko yang sudah dipesan dan belum memiliki DNS tanpa wildcard.

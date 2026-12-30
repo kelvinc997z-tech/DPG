@@ -92,6 +92,9 @@ const state=row=>el('span',{class:'states'},
 const translations={
   'Try again in one minute':'Terlalu banyak permintaan. Coba lagi dalam satu menit.',
   'Email unavailable':'Kode tidak bisa dikirim ke email. Coba lagi nanti.',
+  'Invalid store address':'Gunakan 3–32 karakter, mulai dengan huruf. Nama ini mungkin dicadangkan.',
+  'Store address taken':'Nama toko ini sudah digunakan.',
+  'Store address already set':'Toko ini sudah memiliki alamat.',
   'Address unavailable':'Alamat ini sudah pernah didaftarkan. Gunakan alamat lain.',
   'Webhook domain not verified':'Catatan TXT belum ditemukan. Periksa nama host dan tunggu pembaruan DNS.',
   'Invalid webhook URL':'Gunakan URL HTTPS publik tanpa parameter.',
@@ -1129,11 +1132,39 @@ function editAddress({token,chain}){
     recipient(token)&&note(t('Tagihan yang sudah dibuat tetap memakai alamat lama.','Existing invoices keep the old address.')),form)
 }
 
+async function storePanel(){
+  const title=t('Subdomain toko','Store subdomain')
+  const {name,enabled}=await business('storefront')
+  if(!name){
+    const input=field(t('Nama subdomain','Subdomain'),'name','text',{placeholder:'kopi-senja',maxlength:32,minlength:3,autocomplete:'off'})
+    const preview=note('kopi-senja.drackpay.online')
+    input.oninput=e=>{preview.textContent=e.target.value.trim().toLowerCase()+'.drackpay.online'}
+    return box(title,note(t('Pilih sekali untuk toko ini. Semua produk yang diterbitkan akan tampil di halaman toko.',
+      'Choose once for this store. All published products will appear on the storefront.')),
+      editor([input,preview],t('Buat alamat','Create address'),async d=>{
+        const domain=d.name.trim().toLowerCase()+'.drackpay.online'
+        if(confirm(t('Gunakan alamat permanen ','Use permanent address ')+domain+'?'))await change('storefront',{action:'claim',name:d.name})
+      }))
+  }
+  const domain=name+'.drackpay.online',url='https://'+domain+'/',fallback='https://pay.drackpay.online/toko/'+name
+  const share=href=>entry(href,t('Halaman toko','Storefront'),external(href,t('Lihat','View')),action(t('Bagikan','Share'),()=>reveal(title,href)))
+  const state=note(enabled?t('Memeriksa subdomain…','Checking subdomain…'):t('Halaman toko disembunyikan.','Storefront hidden.'))
+  const panel=box(title,entry(domain,'',action(enabled?t('Sembunyikan','Hide'):t('Tampilkan','Show'),()=>change('storefront',{action:'visibility',enabled:!enabled}))),state)
+  if(enabled){
+    panel.append(share(fallback))
+    fetch(url,{method:'HEAD',credentials:'omit',redirect:'error',signal:AbortSignal.timeout(5000)}).then(r=>{
+      if(!r.ok||r.headers.get('X-Drack-Store')!==name)throw Error()
+      state.replaceWith(share(url))
+    }).catch(()=>{state.textContent=t('Subdomain belum terhubung. Gunakan tautan toko di bawah.','Subdomain unavailable. Use the store link below.')})
+  }
+  return panel
+}
+
 async function workspace(kind,report){
   if(kind==='analytics')return analytics(report)
   if(kind==='settings')return [box(methods.shop||'DRACK Pay',...report.assets.map(a=>entry(a.token,network(a.chain),
     el('span',{class:'address'},recipient(a.token)||t('Belum ada alamat','No address yet')),
-    methods.emailAccount&&action(recipient(a.token)?t('Ganti alamat','Change address'):t('Tambah alamat','Add address'),()=>editAddress(a)))),el('a',{href:'#team'},t('Kelola tim','Manage team')))]
+    methods.emailAccount&&action(recipient(a.token)?t('Ganti alamat','Change address'):t('Tambah alamat','Add address'),()=>editAddress(a)))),el('a',{href:'#team'},t('Kelola tim','Manage team'))),methods.emailAccount&&await storePanel()]
   if(!methods.emailAccount)return [box(t('Akun email diperlukan','Email account required'),note(t('Masuk dengan email merchant untuk mengakses menu ini.','Sign in with a merchant email to access this page.')))]
   if(kind==='verification'){
     const [ui,items]=await Promise.all([import('./verification.js'),business(kind)])
