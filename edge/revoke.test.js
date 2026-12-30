@@ -209,10 +209,100 @@ test('Automatic billing leaves a revoked invoice behind and bills the next perio
   assert.equal(later.bill.status,'pending')
 })
 
-test('An older single-use KAS invoice is refused, and an old database gains the column',async t=>{
-  const w=await setup(t)
-  w.sql.prepare('INSERT INTO kas_invoices(id,requestId,recipient,units,created,startScore,orderRef) VALUES(?,?,?,?,?,1,?)').run('0x'+'9'.repeat(64),'old',kaspa,'5',Date.now(),'OLD')
-  assert.equal((await w.act('0x'+'9'.repeat(64))).status,409)
+// Invoices from before shared store wallets count every transfer to their address.
+function older(w,units='2500000000',id='0x'+'9'.repeat(64)){
+  w.sql.prepare('INSERT INTO kas_invoices(id,requestId,recipient,units,created,startScore,orderRef) VALUES(?,?,?,?,?,?,?)')
+    .run(id,'m:old',kaspa,units,Date.now(),w.chain.score,'OLD')
+  return {id,orderRef:'OLD',units,token:'KAS'}
+}
+
+test('Revoking an older KAS invoice frees its address, and old and new never share a transfer',async t=>{
+  const w=await setup(t),old=older(w)
+  const refused=await w.make('KAS','A')
+  assert.equal(refused.status,409,'the open one keeps the address')
+  const done=await body(await w.act(old.id))
+  assert.deepEqual([done.status,done.received,done.orderRef],['revoked','0','OLD'])
+  assert.equal((await body(await w.act(old.id))).revokedAt,done.revokedAt)
+  const seen=await w.seen(old.id)
+  assert.deepEqual([seen.status,'recipient' in seen,'units' in seen],['revoked',false,false])
+  assert.equal((await body(await w.api('/api/report/invoices'))).total,1,'still listed once')
+  // Other amounts at the address are the new links' alone, found without a transaction ID.
+  const other=await body(await w.make('KAS','B','700000000')),tx=w.send(other)
+  await w.until(Date.now()+60000)
+  w.settle()
+  await w.until(Date.now()+60000)
+  assert.equal((await w.seen(other.id)).status,'paid')
+  assert.ok([409,422].includes((await w.pays(old,tx)).status))
+  assert.equal((await w.seen(old.id)).received,'0')
+  // The same amount: the newer link comes first, and one transfer pays one invoice.
+  const same=await body(await w.make('KAS','OLD')),paid=w.send(same)
+  w.settle()
+  assert.equal((await w.pays(old,paid)).status,409)
+  assert.equal((await body(await w.pays(same,paid))).status,'paid')
+  const late=w.send(old)
+  w.settle()
+  assert.equal((await body(await w.pays(old,late))).received,old.units)
+  assert.equal((await body(await w.act(old.id,'accept'))).status,'paid')
+  assert.equal((await w.report()).assets.find(x=>x.token==='KAS').received,String(2500000000n*2n+700000000n))
+})
+
+test('A late transfer for a revoked older invoice is found on its own',async t=>{
+  const w=await setup(t),old=older(w)
+  await body(await w.act(old.id))
+  w.send(old)
+  await w.until(Date.now()+60000)
+  w.settle()
+  await w.until(Date.now()+60000)
+  assert.deepEqual((await w.report()).review.items.map(r=>[r.id,r.received]),[[old.id,old.units]])
+})
+
+test('An older KAS invoice that turns out to be paid is not revoked',async t=>{
+  const w=await setup(t),old=older(w)
+  w.sql.prepare('INSERT INTO hooks VALUES(?,?,?)').run('m','https://shop.example.org/events','secret')
+  w.sql.prepare('UPDATE kas_invoices SET checkedAt=?').run(Date.now())
+  w.send(old)
+  assert.equal((await w.act(old.id)).status,409,'waiting for confirmations')
+  assert.equal((await w.seen(old.id)).status,'confirming')
+  w.settle()
+  assert.equal((await w.act(old.id)).status,409)
+  assert.equal((await w.seen(old.id)).status,'paid')
+  await body(await w.make('KAS','A'))
+  await w.gateway.biz.flush()
+  assert.ok(w.chain.hooks.some(h=>h.invoice===old.id&&h.status==='paid'))
+})
+
+test('A partly paid older KAS invoice can be revoked and keeps what it received',async t=>{
+  const w=await setup(t),old=older(w),part=w.send({...old,units:'1000000000'})
+  assert.equal((await w.act(old.id)).status,409,'its transfer is still confirming')
+  w.settle()
+  const done=await body(await w.act(old.id))
+  assert.deepEqual([done.status,done.received,done.tx,done.paidAt,done.missing],['revoked','1000000000',part,null,'0'])
+  const report=await w.report()
+  assert.equal(report.assets.find(x=>x.token==='KAS').received,'1000000000')
+  assert.deepEqual(report.review.items.map(r=>r.id),[old.id])
+  assert.equal((await w.act(old.id,'accept')).status,409,'a part is not the whole')
+  assert.equal((await w.make('KAS','OLD')).status,409,'its number stays taken')
+  const refund=units=>w.api('/api/business/refunds',{invoice:old.id,name:'dicabut',units})
+  assert.equal((await refund('1000000001')).status,409)
+  await body(await refund('1000000000'))
+  // The part belongs to the old invoice, also when a new link asks for exactly that much.
+  const next=await body(await w.make('KAS','A','1000000000'))
+  assert.ok([409,422].includes((await w.pays(next,part)).status))
+  await w.until(Date.now()+60000)
+  assert.equal((await w.seen(old.id)).received,'1000000000','later rounds do not drop it')
+})
+
+test('An older KAS invoice stays as it was while the network cannot be read, and in single-use accounts',async t=>{
+  const w=await setup(t),old=older(w),online=globalThis.fetch
+  globalThis.fetch=async()=>new Response('{}',{status:500})
+  assert.equal((await w.act(old.id)).status,503)
+  globalThis.fetch=online
+  assert.equal((await w.seen(old.id)).status,'pending')
+  w.sql.prepare('DELETE FROM identities').run()
+  assert.equal((await w.act(old.id)).status,409)
+})
+
+test('An old database gains the column',async t=>{
   const {DatabaseSync}=await import('node:sqlite'),{bscStore}=await import('../bsc.js')
   const db=new DatabaseSync(':memory:')
   t.after(()=>db.close())
