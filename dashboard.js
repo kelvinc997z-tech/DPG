@@ -206,8 +206,6 @@ function empty(title){
 }
 // What the table shows of an invoice, so background checks alone do not redraw it.
 const listed=row=>[row.id,row.orderRef,row.status,row.missing,row.excess,row.tx]
-// Whether a link can still be taken back. The list and the invoice itself show the button by this.
-const revocable=row=>row.status==='pending'&&!!methods.emailAccount&&(row.chain==='0x38'||row.token==='KAS'&&!!row.shared)
 function invoiceTable(rows,note,manage=false){
   const act=manage&&rows.some(revocable)
   const cell=(name,label,...content)=>el('td',{class:name,...(label&&{'data-label':label})},...content)
@@ -845,7 +843,6 @@ function invoiceParts(row){
     if(receipt)buttons.push(action(t('Bukti pembayaran','Payment receipt'),()=>previewReceipt(row,receipt)))
     if(methods.emailAccount)buttons.push(action(t('Ajukan pengembalian','Request refund'),()=>refundRequest(row)))
   }
-  // One order, one transfer: a link can be revoked until its payment shows up.
   if(revocable(row))buttons.push(action(t('Cabut tautan','Revoke link'),()=>revokeLink(row)))
   if(late(row)&&row.paidAt&&methods.emailAccount)buttons.unshift(el('button',{type:'button',class:'primary',onclick:run(async()=>{
     await call('/api/invoices/'+row.id+'/accept',{body:{}})
@@ -912,6 +909,9 @@ function invoiceParts(row){
   }
   return parts
 }
+// One order, one transfer: a link can be revoked until its payment shows up. The list and the
+// invoice itself show the button by this.
+const revocable=row=>row.status==='pending'&&!!methods.emailAccount&&(row.chain==='0x38'||row.token==='KAS'&&!!row.shared)
 function revokeLink(row){
   popup(t('Cabut tautan ','Revoke link ')+(row.orderRef||short(row.id))+'?',
     note(t('Pelanggan yang membuka tautan ini tidak lagi melihat alamat dan nominal. Tautan yang dicabut tidak bisa diaktifkan lagi. Nomor pesanannya bisa dipakai untuk tautan baru.','Customers who open this link no longer see an address or amount. A revoked link cannot be switched on again. Its order number can be used for a new link.')),
