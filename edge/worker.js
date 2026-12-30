@@ -1,3 +1,4 @@
+import {storeName,storefront,storeSettings,usable} from './storefront.js'
 import {preparePayouts} from './payouts.js'
 import {attention} from './attention.js'
 import {paymentMonitor} from './monitor.js'
@@ -8,6 +9,7 @@ import {swapPilot,swapRoute} from './swap.js'
 import {qrisRoute,qrisSandbox} from './qris.js'
 import {administration} from './admin.js'
 import {visitor} from './visitor.js'
+import {nextNumber} from './numbers.js'
 import {emailAuth} from './email.js'
 import {DurableObject} from 'cloudflare:workers'
 import {randomBytes,createHash} from 'node:crypto'
@@ -28,7 +30,8 @@ const json=(body,status=200,extra={})=>Response.json(body,{status,headers:{...he
 const redirect=location=>new Response(null,{status:303,headers:{...headers,location}})
 function asset(file){
   const type={js:'text/javascript',css:'text/css',html:'text/html',woff2:'font/woff2',png:'image/png'}[file.split('.').pop()]
-  return new Response(Buffer.from(files[file],'base64'),{headers:{...headers,'Content-Type':type}})
+  const policy=file==='dashboard.html'?{'Content-Security-Policy':headers['Content-Security-Policy']+"; connect-src 'self' https://*.drackpay.online"}:{}
+  return new Response(Buffer.from(files[file],'base64'),{headers:{...headers,...policy,'Content-Type':type}})
 }
 function check(ok,status,message){
   if(!ok)throw Object.assign(Error(message),{status})
@@ -38,6 +41,15 @@ const decision=/^\/api\/invoices\/(0x[a-f0-9]{64})\/(revoke|accept)$/
 export default {
   async fetch(req,env){
     const {hostname,pathname:path,protocol}=new URL(req.url)
+    // A zone route runs before Custom Domains. Pass the original request through
+    // to Beatrice's webpayment Worker, preserving its redirects and cookies.
+    if(hostname==='beatrice.drackpay.online'||hostname==='www.drackpay.online')return fetch(req)
+    if((hostname===pay&&path.startsWith('/toko/'))||
+      (hostname!==shop&&hostname!==pay&&hostname.endsWith('.drackpay.online'))){
+      if(protocol!=='https:')return Response.redirect(req.url.replace(/^http:/,'https:'),308)
+      if(!['GET','HEAD'].includes(req.method)||!usable(storeName(hostname,path)))return json({error:'Not found'},404)
+      return env.GATEWAY.getByName('kaspa-mainnet').fetch(req)
+    }
     if(hostname!==shop&&hostname!==pay)return env.ASSETS.fetch(req)
     if(protocol!=='https:')return Response.redirect(req.url.replace(/^http:/,'https:'),308)
     const customer=hostname===pay
@@ -84,6 +96,7 @@ export class Gateway extends DurableObject{
   constructor(ctx,env){
     super(ctx,env)
     const db=this.db=database(ctx.storage)
+    db.exec('CREATE TABLE IF NOT EXISTS storefronts(name TEXT PRIMARY KEY,merchant TEXT UNIQUE NOT NULL,enabled INTEGER NOT NULL)')
     db.exec('CREATE TABLE IF NOT EXISTS sessions (id TEXT PRIMARY KEY, merchant TEXT, expires INTEGER)')
     db.exec('CREATE TABLE IF NOT EXISTS limits (id TEXT PRIMARY KEY, hits INTEGER, expires INTEGER)')
     db.exec('CREATE TABLE IF NOT EXISTS config (id INTEGER PRIMARY KEY, secret TEXT)')
@@ -134,6 +147,14 @@ export class Gateway extends DurableObject{
   async route(req){
     const {origin,hostname,pathname:path,search}=new URL(req.url)
     const {accounts,kas,bsc,db}=this,customer=hostname===pay,post=req.method==='POST'
+    if((customer&&path.startsWith('/toko/'))||(!customer&&hostname!==shop)){
+      check(!post,405,'Method not allowed')
+      const name=storeName(hostname,path)
+      const html=storefront(db,name,id=>this.admin.frozen(id),check)
+      return new Response(req.method==='HEAD'?null:html,{headers:{...headers,'Content-Type':'text/html; charset=utf-8',
+        'Content-Security-Policy':"default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
+        'Access-Control-Allow-Origin':'https://merchant.drackpay.online','Access-Control-Expose-Headers':'X-Drack-Store','X-Drack-Store':name}})
+    }
     const active=id=>check(!this.admin.frozen(id),423,'Merchant frozen')
     const address=req.headers.get('CF-Connecting-IP')||'unknown',peer=visitor(address)
     check(post||req.method==='GET'||req.method==='HEAD',405,'Method not allowed')
@@ -260,6 +281,7 @@ export class Gateway extends DurableObject{
       if(path.startsWith('/api/business/')){
         check(!req.headers.has('Authorization')&&emailAccount&&(!post||req.headers.get('Origin')===origin),403,'Access denied')
         const kind=path.slice('/api/business/'.length)
+      if(kind==='storefront')return json(storeSettings(db,id,data,check))
       if(kind==='attention'){
         check(req.method==='GET',405,'Method not allowed')
         return json(attention(db,id))
@@ -286,6 +308,7 @@ export class Gateway extends DurableObject{
       const wallets=accounts.addresses(id),pool=wallets.filter(a=>a.startsWith('kaspa:'))
       const bscRows=emailAccount?()=>bsc.list(id).map(publicBsc):null
       if(!post&&path==='/api/methods')return json({emailAccount,qrisSandbox:this.qris?.allowed(merchantEmail)??false,shop:accounts.name(id),kaspa:true,stable:false,checkout:'https://'+pay,
+        nextNumber:emailAccount?nextNumber(db,id):null,
         bsc:emailAccount,bscAddress:emailAccount?wallets.findLast(a=>a.startsWith('0x'))||null:null,
         nextAddress:emailAccount?(pool.at(-1)||null):pool.find(a=>!db.prepare('SELECT 1 FROM kas_invoices WHERE recipient=?').get(a))||null})
       if(!post&&/^\/api\/report(?:\/|$)/.test(path))return json(merchantReport({db,kas,kaspa:pool,merchant:true,bscRows})(path+search))
@@ -312,9 +335,22 @@ export class Gateway extends DurableObject{
         check(step==='revoke'||!req.headers.has('Authorization'),403,'Access denied')
         const saved=kas.get(target)||bsc.get(target)
         check(saved&&accounts.owner(saved.recipient)===id,404,'Invoice not found')
-        const result=publicBsc((saved.chain==='0x38'?bsc:kas)[step](target))
+        // Accounts with single-use addresses give each address to one invoice only.
+        check(emailAccount||saved.shared||saved.chain==='0x38',409,'Payment link cannot be revoked')
+        let result
+        try{result=publicBsc(await (saved.chain==='0x38'?bsc:kas)[step](target))}
+        catch(error){
+          // The check before revoking an older KAS invoice can be the one that finds its payment.
+          const now=kas.view(kas.get(target))
+          if(now?.paidAt&&now.status==='paid')this.biz.emit(id,now)
+          throw error
+        }
         // A transfer may be on its way, so automatic checks go on as if the page had just been opened.
-        if(step==='revoke')this.monitor.touch(target)
+        if(step==='revoke'){
+          const row=kas.get(target)
+          if(row&&!row.paidAt&&!row.tx&&this.watchable(row))this.monitor.track(row)
+          this.monitor.touch(target)
+        }
         this.biz.emit(id,result)
         return json({...result,...this.goods.about(target)})
       }
@@ -379,7 +415,7 @@ export class Gateway extends DurableObject{
       check(!this.admin.frozen(id),423,'Merchant frozen')
       beforeInsert?.()
       const duplicate=db.prepare(`SELECT 1 FROM bsc_invoices WHERE merchant=? AND (requestId=? OR orderRef=? AND (revokedAt IS NULL OR tx IS NOT NULL))
-        UNION ALL SELECT 1 FROM kas_orders WHERE requestId=? OR (recipient IN (SELECT recipient FROM wallets WHERE owner=?) AND orderRef=? AND (revokedAt IS NULL OR tx IS NOT NULL))
+        UNION ALL SELECT 1 FROM kas_orders WHERE requestId=? OR (recipient IN (SELECT recipient FROM wallets WHERE owner=?) AND orderRef=? AND (revokedAt IS NULL OR tx IS NOT NULL OR EXISTS(SELECT 1 FROM kas_payments WHERE invoice=kas_orders.id)))
         UNION ALL SELECT 1 FROM kas_invoices WHERE recipient IN (SELECT recipient FROM wallets WHERE owner=?) AND orderRef=? LIMIT 1`)
         .get(id,rid,orderRef,id+':'+rid,id,orderRef,id,orderRef)
       check(!duplicate,409,'Order reference already used')

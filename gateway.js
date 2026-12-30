@@ -288,7 +288,7 @@ function showRevoked(r){
  $('status').hidden=true
  proof(t('Nama toko','Store name'),r.shop)
  proof(t('Nomor pesanan','Order reference'),r.orderRef)
- proof(t('Dana masuk setelah dicabut','Received after it was revoked'),late&&amount(r,r.received)+'\n'+r.tx)
+ proof(t('Dana yang diterima toko','Received by the store'),late&&amount(r,r.received)+'\n'+r.tx)
  $('notice').hidden=false
  $('notice').className='real'
  $('notice').textContent=late?t('Jangan kirim lagi.','Do not send again.'):t('Jangan kirim dana untuk tautan ini.','Do not send funds for this link.')

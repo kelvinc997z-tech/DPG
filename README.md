@@ -62,7 +62,7 @@ POST /api/invoices juga menerima `orderRef` opsional sepanjang 1–48 karakter. 
 - GET /api/invoices/{id} dan /checkout#{id} dapat diakses oleh pemilik tautan. Referensi terlihat di blockchain. Jangan sertakan data pribadi.
 - POST /api/invoices/{id}/verify menerima `{"hash":"0x..."}`. Hash harus diajukan oleh checkout atau pemanggil API. Jika transaksi belum ditemukan RPC, ajukan ulang setelah terlihat. Server mengecek kembali kandidat yang cocok setiap 20 detik. Status confirming bersifat sementara. Baca kembali invoice sampai paid. Tidak ada pemindaian otomatis semua blok.
 - POST /api/invoices/{id}/local-pay hanya untuk merchant pada Anvil lokal.
-- POST /api/invoices/{id}/revoke (hanya di Cloudflare) mencabut tautan yang masih `pending` dan mengubah statusnya menjadi `revoked`. Host checkout lalu tidak lagi memberikan alamat, nominal, atau penanda. Tidak bisa dibatalkan. Transfer yang tetap masuk dicatat lewat verify pada tagihan itu, dan merchant memutuskan di dasbor: terima sebagai lunas atau ajukan pengembalian. Lihat revoke.js.
+- POST /api/invoices/{id}/revoke (hanya di Cloudflare) mencabut tautan yang masih `pending` dan mengubah statusnya menjadi `revoked`. Host checkout lalu tidak lagi memberikan alamat, nominal, atau penanda. Tidak bisa dibatalkan. Transfer yang tetap masuk dicatat lewat verify pada tagihan itu, dan merchant memutuskan di dasbor: terima sebagai lunas atau ajukan pengembalian. Lihat revoke.js. Tagihan KAS dari sebelum dompet bersama (tabel `kas_invoices`) juga bisa dicabut, termasuk yang baru dibayar sebagian. Riwayat alamatnya dibaca lebih dulu; jika ternyata sudah lunas atau masih menunggu konfirmasi, pencabutan ditolak. Setelah dicabut tagihan itu pindah ke `kas_orders`, sehingga tidak lagi mengambil setiap transfer ke alamatnya dan alamat itu bisa dipakai tautan baru.
 
 Kontrak meneruskan token dari pembayar ke merchant tanpa menahan dana. Server memeriksa calldata, event Paid dan Transfer, serta finalitas blok. Belum ada pemrosesan IDR, settlement, webhook, otorisasi multi-merchant, pembatasan wilayah atau proteksi beban produksi. Jangan mengekspos port dasbor ke internet. Hanya port checkout yang dirancang untuk diteruskan lewat proxy. Pengujian memakai Anvil dan respons tiruan Sepolia. Uji ulang dengan RPC dan dompet Sepolia sebelum integrasi lanjutan.
 
@@ -312,3 +312,11 @@ Nama layanan yang dikenali adalah `KYC`, `KYB`, `Card`, `Bank`, `Advance`, `Cros
 ### Transfer keluar
 
 Di `/dashboard#payouts`, catat TX ID setelah menyetujui transfer di dompet. Di Rincian, pilih Verifikasi di blockchain. Verifikasi memeriksa pengirim terdaftar, penerima, nominal, waktu, dan konfirmasi. KAS memerlukan semua input dari satu alamat toko dan kedalaman 1.200 blue score. USDT memerlukan transfer langsung Binance-Peg BSC-USD dengan 15 konfirmasi dan dua RPC yang sepakat. Status hanya berlaku untuk transfer keluar ini. Pencatatan TX ID membuat jadwal berikutnya bila berulang. Koreksi TX ID baru berlaku saat lolos verifikasi. DRACK Pay tidak menandatangani atau mengirim dana.
+
+### Subdomain toko
+
+Merchant yang masuk dengan email membuka Pengaturan → Subdomain toko. Satu toko memilih satu nama permanen. Menyembunyikan halaman mempertahankan kepemilikan nama dan tidak membatalkan tautan pembayaran yang sudah dibagikan. Katalog hanya memuat produk yang diterbitkan. Checkout tetap berjalan di pay.drackpay.online.
+
+Tautan bawaan berupa `https://pay.drackpay.online/toko/<nama>`. Dasbor hanya menawarkan tautan subdomain jika HEAD ke halaman toko mengembalikan penanda toko yang sesuai melalui HTTPS. Tanpa akses DNS, tautan bawaan tetap bisa digunakan.
+
+Zona Cloudflare memakai AAAA wildcard `*` ke `100::` dengan proxy aktif. Wrangler memasang route `*.drackpay.online/` untuk halaman utama tanpa path tambahan atau parameter. Gunakan URL persis yang ditawarkan dasbor. Request Beatrice diteruskan ke Custom Domain Worker webpayment. Host merchant dan pay tetap memakai handler masing-masing. Pertahankan DNS eksplisit host yang sudah ada. Saat menambah layanan baru, cadangkan namanya di edge/storefront.js dan kecualikan host itu di edge/worker.js sebelum mengaktifkannya.
