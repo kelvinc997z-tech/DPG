@@ -89,9 +89,15 @@ function walletForm(box,register,emailAccount,bsc=false){
 }
 
 function emailWallet(box,bsc){
+  const {form,update}=addressForm(bsc)
   box.hidden=false
-  const summary=el('summary',{},t('Ganti dompet toko','Change store wallet'))
-  const form=el('form',{method:'post'})
+  box.append(el('summary',{},t('Ganti dompet toko','Change store wallet')),form)
+  return update
+}
+
+// One form for both networks. update(token) picks the network and clears what was typed.
+function addressForm(bsc){
+  const form=el('form',{class:'address-form',method:'post'})
   const address=el('input',{required:true,pattern:'kaspa:[a-z0-9]{61}',placeholder:'kaspa:…',autocomplete:'off'})
   const code=el('input',{pattern:'[0-9]{6}',inputmode:'numeric',autocomplete:'one-time-code',maxlength:6,required:true,disabled:true})
   const label=el('label',{hidden:true},t('Kode OTP dari email','Code from email'),code)
@@ -100,7 +106,6 @@ function emailWallet(box,bsc){
   const note=el('p',{},t('Pastikan alamat ini milik Anda. Periksa kembali alamat di email sebelum memasukkan kode.','Check the address in your email before entering the code.'))
   const title=el('span')
   form.append(el('label',{},title,address),note,label,send,error)
-  box.append(summary,form)
   let challenge
   address.oninput=()=>{challenge=null;label.hidden=code.disabled=true;code.value='';send.textContent=t('Kirim kode OTP','Send code')}
   let active
@@ -129,5 +134,5 @@ function emailWallet(box,bsc){
       location.reload()
     }
   },error)
-  return update
+  return {form,update}
 }
