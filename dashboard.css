@@ -274,6 +274,7 @@ section{margin-top:26px}
 .state:before{width:6px;height:6px;background:currentColor;border:0}
 .state.underpaid:before,.state.over:before{transform:none;border-radius:50%}
 .state.pending{color:var(--warn)}
+.state.revoked:before{width:8px;height:2px;border-radius:0}
 .c-date .sub{display:inline;margin-left:8px}
 footer,.legal-links{display:flex;flex-wrap:wrap;gap:10px 20px}
 footer a{text-decoration:none}footer a:hover{text-decoration:underline}
@@ -550,3 +551,5 @@ input:read-only:not([type=date]){background:var(--sunken)}
 #toolbox .periods .entry{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;padding:14px 0;gap:10px;border-bottom:1px solid var(--line)}
 #toolbox .periods .entry div{flex:1 1 220px;overflow-wrap:anywhere}
 #toolbox .periods small{display:block;color:var(--soft);margin-top:5px}
+.address{overflow-wrap:anywhere;min-width:0;max-width:100%}
+#toolbox .address-form{grid-template-columns:minmax(0,1fr)}

@@ -165,7 +165,7 @@ export function commerce(db,check,admin,lookup,payoutContext){
       let token=d.token
       if(kind==='refunds'){
         const r=lookup(m,d.invoice)
-        check(r?.status==='paid',409,'Paid invoice required')
+        check(r?.status==='paid'||r?.status==='revoked'&&r.paidAt,409,'Paid invoice required')
         token=r.token
         const reserved=rows(m,kind).filter(a=>a.invoice===r.id&&a.status!=='rejected').reduce((n,a)=>n+BigInt(a.units),0n)
         check(/^\d{1,24}$/.test(d.units)&&reserved+BigInt(d.units)<= (r.payments?r.payments.filter(p=>p.status==='confirmed').reduce((n,p)=>n+BigInt(p.amount),0n):BigInt(r.units)),409,'Refund exceeds payment')

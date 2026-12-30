@@ -1,0 +1,31 @@
+// Taking back a payment link. Funds cannot be stopped or returned from here, so a transfer that
+// still arrives is recorded on the revoked invoice and the merchant decides what it was for.
+function check(ok,status,message){
+  if(!ok)throw Object.assign(Error(message),{status})
+}
+// table is kas_orders or bsc_invoices. view returns an invoice as the API shows it.
+export function revocation(db,table,view){
+  if(!db.prepare('PRAGMA table_info('+table+')').all().some(c=>c.name==='revokedAt'))
+    db.exec('ALTER TABLE '+table+' ADD COLUMN revokedAt INTEGER')
+  const read=id=>view(db.prepare('SELECT * FROM '+table+' WHERE id=?').get(id))
+  // Asking twice, or from two devices, gives the same answer.
+  function revoke(id){
+    const invoice=read(id)
+    if(invoice?.status==='revoked')return invoice
+    check(invoice?.status==='pending',409,'Payment link cannot be revoked')
+    db.prepare('UPDATE '+table+' SET revokedAt=? WHERE id=?').run(Date.now(),id)
+    return read(id)
+  }
+  // The merchant takes a late payment as payment for this order after all.
+  function accept(id){
+    const invoice=read(id)
+    check(invoice?.status==='revoked'&&invoice.paidAt,409,'No confirmed payment to accept')
+    db.prepare('UPDATE '+table+' SET revokedAt=NULL WHERE id=?').run(id)
+    return read(id)
+  }
+  // Without a payment tag only the amount and address tell transfers apart. While a newer link asks
+  // for the same amount at the same address, a transfer is that link's, not the revoked one's.
+  const outranked=row=>!!row.revokedAt&&!row.senderKey?.startsWith('tag:')&&!!db.prepare('SELECT 1 FROM '+table+
+    " WHERE recipient=? AND units=? AND paidAt IS NULL AND tx IS NULL AND revokedAt IS NULL AND coalesce(senderKey,'') NOT LIKE 'tag:%'").get(row.recipient,row.units)
+  return {revoke,accept,outranked}
+}

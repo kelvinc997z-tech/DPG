@@ -21,7 +21,9 @@ export function digital(db,check,{business,lookup,limit},clock=Date.now){
 
   const item=(merchant,id)=>get('SELECT * FROM goods WHERE product=? AND merchant=?',id,merchant)
   const free=id=>get('SELECT count(*) n FROM goods_codes WHERE product=? AND invoice IS NULL',id).n
-  const held=id=>get('SELECT count(*) n FROM goods_orders WHERE product=? AND content IS NULL AND created>?',id,clock()-hold).n
+  const held=id=>get(`SELECT count(*) n FROM goods_orders WHERE product=? AND content IS NULL AND created>?
+    AND NOT EXISTS(SELECT 1 FROM kas_orders WHERE id=invoice AND revokedAt IS NOT NULL)
+    AND NOT EXISTS(SELECT 1 FROM bsc_invoices WHERE id=invoice AND revokedAt IS NOT NULL)`,id,clock()-hold).n
   const about=invoice=>{
     const order=get('SELECT name FROM goods_orders WHERE invoice=?',invoice)
     return order?{product:order.name}:{}
