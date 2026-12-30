@@ -625,9 +625,9 @@ function describe(){
   $('submit').hidden=$('submit').disabled=needsAddress
   $('createNotice').classList.toggle('real',isReal(token))
   $('createNotice').firstElementChild.textContent=bscToken(token)
-    ?t('Binance-Peg BSC-USD (BEP-20) · Satu transfer sesuai nominal. Verifikasi dengan hash transaksi.','Binance-Peg BSC-USD (BEP-20) · One transfer for the exact amount. Verify with the transaction hash.')
+    ?t('Binance-Peg BSC-USD (BEP-20) · Satu transfer sesuai nominal. Pembayaran tercatat otomatis.','Binance-Peg BSC-USD (BEP-20) · One transfer for the exact amount. Payment is recorded automatically.')
     :isReal(token)
-    ?t('Kaspa Mainnet · Verifikasi dengan TX ID.','Kaspa Mainnet · Verify with the transaction ID.')
+    ?t('Kaspa Mainnet · Satu transfer sesuai nominal. Pembayaran tercatat otomatis.','Kaspa Mainnet · One transfer for the exact amount. Payment is recorded automatically.')
     :t('Token uji di '+network(assetOf(token)?.chain)+'. Tidak bernilai dan bukan pembayaran sungguhan.','Test tokens on '+network(assetOf(token)?.chain)+'. They have no value and are not real payment.')
 }
 const assetOf=token=>figures?.assets.find(asset=>asset.token===token)
@@ -829,7 +829,7 @@ function invoiceParts(row){
   if(qr)parts.push(qr)
   if(buttons.length)parts.push(el('div',{class:'actions'},buttons))
   if(waiting&&row.paymentTag)parts.push(el('p',{class:'help'},t('Bagikan QR atau tautan ini agar DRACK Wallet menyertakan penanda pesanan.','Share this QR or link so DRACK Wallet includes the order reference.')))
-  if(waiting&&bsc&&!row.paymentTag)parts.push(el('p',{class:'help'},t('Minta pelanggan memasukkan hash transaksi di checkout atau periksa sendiri di bawah.','Ask the customer to submit the transaction hash at checkout or verify it below.')))
+  if(waiting&&row.automatic&&!row.paymentTag)parts.push(el('p',{class:'help'},t('Pembayaran dengan nominal persis tercatat otomatis selama tiga hari sejak checkout terakhir dibuka. Setelah itu, buka checkout lagi atau periksa TX ID di bawah.','A payment of the exact amount is recorded automatically for three days after checkout was last opened. After that, open checkout again or check the transaction ID below.')))
   if(waiting&&!methods.checkout)parts.push(el('p',{class:'help'},t('Tautan ini hanya terbuka di komputer yang menjalankan gateway. Atur PUBLIC_URL supaya pelanggan bisa membukanya.','This link opens only on the computer running the gateway. Set PUBLIC_URL so customers can open it.')))
   if(row.status==='pending'&&sepolia)parts.push(el('p',{class:'help'},t('Daftarkan sekali dari dompet penerima sebelum membagikan tautan.','Register once from the receiving wallet before sharing the link.')))
   parts.push(status)
@@ -864,7 +864,7 @@ function invoiceParts(row){
       await readInvoice(row.id)
       load()
     },detailError)},el('h3',{},t('Periksa transaksi','Check a transaction')),
-      el('p',{class:'lede'},row.shared?t('Masukkan TX ID untuk memverifikasi pesanan ini.','Enter the transaction ID to verify this order.'):kas?t('DRACK Pay memantau alamat ini secara otomatis. Masukkan ID transaksi hanya jika pembayaran belum muncul setelah beberapa menit.','DRACK Pay monitors this address automatically. Enter the transaction ID only if the payment has not appeared after a few minutes.')
+      el('p',{class:'lede'},row.automatic?t('Hanya jika pembayaran belum tercatat setelah beberapa menit, misalnya karena nominalnya dikirim dua kali.','Only if the payment is not recorded after a few minutes, for example because the amount was sent twice.'):row.shared?t('Masukkan TX ID untuk memverifikasi pesanan ini.','Enter the transaction ID to verify this order.'):kas?t('DRACK Pay memantau alamat ini secara otomatis. Masukkan ID transaksi hanya jika pembayaran belum muncul setelah beberapa menit.','DRACK Pay monitors this address automatically. Enter the transaction ID only if the payment has not appeared after a few minutes.')
         :t('Tempel hash transaksi jika pembayaran belum tercatat.','Paste the transaction hash if a payment is not recorded yet.')),
       el('div',{class:'inline'},el('label',{},t('ID transaksi','Transaction ID'),input),el('button',{},t('Periksa','Check')))))
   }

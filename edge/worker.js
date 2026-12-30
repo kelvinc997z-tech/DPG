@@ -73,6 +73,8 @@ function database(storage){
       all:(...args)=>exec(sql,...args).toArray(),run:(...args)=>exec(sql,...args)})}
 }
 const sessionSeconds=12*60*60
+// Orders at a shop's own address, told apart by their amount or payment tag.
+const watchable=r=>r.chain==='0x38'?!r.senderBound:!!r.shared&&(!r.senderKey||r.senderKey.startsWith('tag:'))
 const publicBsc=({merchant,...invoice})=>invoice
 const hash=s=>createHash('sha256').update(s).digest('hex')
 const cookie=(value,age)=>({'Set-Cookie':'__Host-drack='+value+'; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age='+age})
@@ -309,8 +311,12 @@ export class Gateway extends DurableObject{
     if(customer&&!post&&!row.paidAt&&this.admin.frozen(owner)){
       return json({id:row.id,orderRef:row.orderRef,token:row.token||'KAS',status:'suspended'})
     }
-    const automatic=this.monitor?.active(row.id)
-    if(automatic&&!row.paidAt)this.monitor.touch(row.id)
+    // Orders from before automatic checks start here, once someone opens them.
+    if(this.monitor&&!row.paidAt&&!row.tx&&watchable(row)){
+      this.monitor.track(row)
+      this.monitor.touch(row.id)
+    }
+    const automatic=!!this.monitor?.active(row.id)
     if(post){
       this.limit(row.id,6)
       if(row.shared||row.chain==='0x38')check(data.orderRef===row.orderRef,409,'Order reference mismatch')
@@ -332,7 +338,7 @@ export class Gateway extends DurableObject{
     const issued=r=>{
       if(product!==undefined)this.goods.attach(id,product,r.id)
       this.biz.issued(id,r,source)
-      if(r.paymentTag)this.monitor.track(r)
+      this.monitor?.track(r)
     }
     // Digital delivery always uses a payment tag tied to this invoice.
     const dashboardInvoice=async(create,lookup)=>{

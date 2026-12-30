@@ -129,7 +129,7 @@ Sebelum menerima pembayaran pelanggan sungguhan, selesaikan tinjauan regulasi di
 
 ## Cloudflare Workers
 
-Worker `drackpay` memisahkan landing page di domain utama, portal di `merchant.drackpay.online` dan checkout di `pay.drackpay.online`. Akun email menerima KAS di Kaspa Mainnet dan USDT (Binance-Peg BSC-USD) di BNB Smart Chain. Data disimpan dalam SQLite Durable Object GATEWAY. Database ini terpisah dari gateway.sqlite lokal. Tidak ada kunci operator bawaan. Merchant baru memverifikasi email lewat OTP, lalu mengisi nama bisnis dan alamat dompet toko. Alamat diperiksa formatnya, kepemilikan dinyatakan oleh merchant. Akun lama tetap memakai kunci merchant. Alarm melanjutkan pemeriksaan KAS yang sudah terdeteksi. Untuk USDT, checkout mengulang verifikasi hingga 15 konfirmasi. Jika ditutup lebih awal, masukkan kembali TX ID bila status belum berubah. Jangan menghapus binding atau namespace saat memperbarui Worker.
+Worker `drackpay` memisahkan landing page di domain utama, portal di `merchant.drackpay.online` dan checkout di `pay.drackpay.online`. Akun email menerima KAS di Kaspa Mainnet dan USDT (Binance-Peg BSC-USD) di BNB Smart Chain. Data disimpan dalam SQLite Durable Object GATEWAY. Database ini terpisah dari gateway.sqlite lokal. Tidak ada kunci operator bawaan. Merchant baru memverifikasi email lewat OTP, lalu mengisi nama bisnis dan alamat dompet toko. Alamat diperiksa formatnya, kepemilikan dinyatakan oleh merchant. Akun lama tetap memakai kunci merchant. Alarm mencari pembayaran KAS dan USDT, lalu melanjutkan pemeriksaan sampai lunas dengan semua halaman tertutup (lihat **Deteksi otomatis**). Jangan menghapus binding atau namespace saat memperbarui Worker.
 
 Di Workers & Pages, buka Worker `drackpay`, lalu Settings > Build. Hubungkan GitHub `kelvinc997z-tech/DPG` dan batasi izinnya ke repo ini. Isi pengaturannya:
 
@@ -152,9 +152,18 @@ Kode berlaku lima menit untuk maksimal lima percobaan. Pendaftaran harus selesai
 
 Sesi berlaku 12 jam sejak login. Gunakan nomor pesanan unik per merchant. Setiap metode memakai alamat toko yang terakhir didaftarkan untuk jaringan tersebut. Alamat sebelumnya tetap berlaku pada tautan yang sudah dibuat. Tagihan lama yang masih terbuka pada alamat Kaspa harus diselesaikan sebelum alamat dipakai ulang.
 
-Kirim satu transfer langsung sesuai nominal, lalu masukkan TX ID melalui tautan tagihan. Nomor pesanan berasal dari aplikasi dan tidak tersimpan dalam transfer biasa di blockchain. Verifikasi memerlukan kecocokan nomor pesanan dengan tagihan, jaringan, penerima, aset, nominal, waktu, dan TX ID yang belum digunakan. Jangan gunakan nominal yang sama untuk dua tagihan terbuka pada alamat dan aset yang sama. Ambang KAS adalah 1.200 blue score. USDT menggunakan 18 desimal dan kontrak 0x55d398326f99059fF775485246999027B3197955 pada chain ID 56. Biaya jaringan dibayar dalam BNB.
+Kirim satu transfer langsung sesuai nominal. Pembayaran tercatat otomatis. TX ID hanya cadangan melalui tautan tagihan. Nomor pesanan berasal dari aplikasi dan tidak tersimpan dalam transfer biasa di blockchain. Verifikasi memerlukan kecocokan nomor pesanan dengan tagihan, jaringan, penerima, aset, nominal, waktu, dan TX ID yang belum digunakan. Jangan gunakan nominal yang sama untuk dua tagihan terbuka pada alamat dan aset yang sama. Ambang KAS adalah 1.200 blue score. USDT menggunakan 18 desimal dan kontrak 0x55d398326f99059fF775485246999027B3197955 pada chain ID 56. Biaya jaringan dibayar dalam BNB.
 
 SQLite menyimpan tagihan KAS lama dalam kas_invoices, pesanan KAS baru dalam kas_orders, pembayaran KAS dalam kas_payments, serta tagihan dan pembayaran USDT dalam bsc_invoices. Riwayat ini hanya mencakup pembayaran yang dikaitkan ke tagihan. Transfer lain di dompet tidak diimpor.
+
+### Deteksi otomatis
+
+`edge/monitor.js` memantau setiap tagihan akun email: payment link, produk, tagihan berulang, dan API. Tagihan lama ikut dipantau begitu dibuka. Jeda pemeriksaan mulai dari 20 detik dan melebar sampai satu jam untuk KAS atau 30 menit untuk USDT. Pemantauan berhenti tiga hari setelah checkout terakhir dibuka dan mulai lagi saat dibuka.
+
+- **KAS:** satu pembacaan riwayat api.kaspa.org per alamat toko, paling banyak dua alamat per putaran. Hanya satu transfer dengan nominal persis, sesudah tagihan dibuat, yang diklaim. Dua transfer bernominal sama tidak ditebak dan menunggu TX ID.
+- **USDT:** satu `eth_getLogs` di PublicNode untuk semua tagihan yang jatuh tempo. Hasilnya hanya petunjuk. Status lunas tetap memerlukan bukti yang sama dari dua node dan 15 konfirmasi. PublicNode hanya melayani sekitar 75 menit terakhir (menurut pengukuran pihak ketiga, Oktober 2026), jadi transfer yang masuk saat pemantauan berhenti lebih lama dari itu perlu TX ID.
+- PublicNode kadang menolak dengan 429 karena alamat IP Worker dipakai bersama. Permintaan dicoba sekali lagi, lalu jaringan itu dijeda satu sampai lima menit tanpa melewati tagihan. Untuk volume lebih besar gunakan node dengan kunci sendiri.
+- Kurang atau lebih bayar tidak dikreditkan ke pesanan dan tidak muncul di dasbor.
 
 ### Tindak lanjut merchant
 

@@ -27,7 +27,7 @@
     <ol>
       <li data-en="Sign in with your merchant email and register your store wallet address.">Masuk dengan email merchant dan daftarkan alamat dompet toko.</li>
       <li data-en="Create a link using KAS on Kaspa or USDT on BNB Smart Chain. Use a unique order reference.">Buat tautan tagihan KAS di Kaspa atau USDT di BNB Smart Chain. Gunakan nomor pesanan unik.</li>
-      <li data-en="Share the link. The buyer checks the recipient, network and amount, then submits the transfer ID.">Bagikan tautannya. Pembeli memeriksa penerima, jaringan dan jumlah, lalu memasukkan ID transfer.</li>
+      <li data-en="Share the link. The buyer checks the recipient and network, then sends the exact amount. The payment is recorded automatically.">Bagikan tautannya. Pembeli memeriksa penerima dan jaringan, lalu mengirim nominal persis. Pembayaran tercatat otomatis.</li>
       <li data-en="Check the payment in dashboard Transactions before fulfilling the order. Use the CSV export to reconcile payments.">Cek pembayaran di menu Transaksi sebelum memenuhi pesanan. Pakai ekspor CSV untuk mencocokkan pembayaran.</li>
     </ol>
     <p><a href="https://merchant.drackpay.online/login" data-en="Open merchant dashboard">Buka dasbor merchant</a></p>
@@ -56,7 +56,7 @@
       <dt><code>GET /api/invoices/{id}</code></dt>
       <dd data-en="Read details and payment status from pay.drackpay.online using the invoice link.">Baca rincian dan status pembayaran dari pay.drackpay.online menggunakan tautan tagihan.</dd>
       <dt><code>POST /api/invoices/{id}/verify</code></dt>
-      <dd data-en="Submit the transaction ID and order reference to the checkout host. Read the invoice until it shows paid.">Kirim ID transaksi dan nomor pesanan ke host checkout, lalu periksa tagihan sampai statusnya lunas.</dd>
+      <dd data-en="Optional. Payments are recorded automatically. If one does not appear, submit its transaction ID and the order reference to the checkout host.">Opsional. Pembayaran tercatat otomatis. Jika belum muncul, kirim ID transaksi dan nomor pesanan ke host checkout.</dd>
       <dt><code>GET /api/report/payments</code></dt>
       <dd data-en="Read confirmed payments by merchant. Authentication is required.">Baca pembayaran terkonfirmasi per merchant. Autentikasi diperlukan.</dd>
     </dl>
@@ -74,7 +74,7 @@ X-Expected-Recipient: &lt;store-wallet-address&gt;
 Content-Type: application/json
 
 {"orderRef":"ORD-8753","hash":"&lt;TX ID&gt;"}</code></pre>
-    <p data-en="Checkout on pay.drackpay.online sends the order reference and transaction ID. Only paid means the invoice is settled. For a pending or confirming status, check again without sending funds twice.">Checkout di pay.drackpay.online mengirim nomor pesanan dan TX ID. Tagihan lunas saat statusnya paid. Jika masih pending atau confirming, periksa kembali tanpa mengirim dana dua kali.</p>
+    <p data-en="An open invoice is checked for three days after its checkout was last opened. Use this request when a payment does not appear by itself. Only paid means the invoice is settled. For a pending or confirming status, check again without sending funds twice.">Tagihan terbuka diperiksa selama tiga hari sejak checkout terakhir dibuka. Gunakan permintaan ini jika pembayaran tidak muncul sendiri. Tagihan lunas saat statusnya paid. Jika masih pending atau confirming, periksa kembali tanpa mengirim dana dua kali.</p>
     <h3 id="laporan" data-en="Reconcile payments">Rekonsiliasi pembayaran</h3>
     <p data-en="In Transactions, select the period and asset, export CSV and match the order reference, recipient, amount and TX ID against your records. Reconcile KAS and USDT separately.">Buka Transaksi, pilih periode dan aset, lalu ekspor CSV. Cocokkan nomor pesanan, penerima, nominal, dan TX ID dengan catatan penjualan. Pisahkan perhitungan KAS dan USDT.</p>
     <a href="https://merchant.drackpay.online/dashboard#payments" data-en="Open transactions">Buka transaksi</a>

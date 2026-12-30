@@ -345,7 +345,7 @@ function show(r){
    $('instructions').textContent=t('Gunakan dompet Kaspa Mainnet. Kirim tepat '+amount(r)+' satu kali ke alamat di atas. Bayar biaya jaringan terpisah. Pembayaran terdeteksi otomatis. Jika belum muncul setelah beberapa menit, tempel ID transaksi 64 digit heksadesimal tanpa 0x.','Use a Kaspa Mainnet wallet. Send exactly '+amount(r)+' once to the address above. Pay network fees separately. The payment is detected automatically. If it does not show after a few minutes, paste the 64-digit hexadecimal transaction ID without 0x.')
  }
  linkTo(r)
- if(kas&&r.automatic&&r.status==='pending')$('instructions').textContent=t('Kirim nominal persis. Pembayaran diperiksa otomatis.','Send the exact amount. Payment is checked automatically.')
+ if(kas&&r.automatic&&r.status==='pending')$('instructions').textContent=t('Kirim tepat '+amount(r)+' dalam satu transfer. Pembayaran tercatat sendiri, halaman ini boleh ditutup.','Send exactly '+amount(r)+' in one transfer. The payment is recorded by itself. You can close this page.')
  if(r.paymentTag&&r.status==='pending')$('instructions').textContent=t('Pindai QR dengan DRACK Wallet versi terbaru. Nomor pesanan disertakan otomatis.','Scan with the latest DRACK Wallet. The order reference is included automatically.')
  if(paid){
    const source=sessionStorage.getItem('source:'+r.id)
@@ -417,7 +417,7 @@ function show(r){
  if(bsc){
    if(!r.paymentTag)$('instructions').textContent=input.value?t('Sudah mengirim USDT? Jangan kirim ulang. Verifikasi hash transaksi di bawah.','If you sent USDT, do not send it again. Verify the hash below.'):
      t('Kirim tepat '+amount(r)+' dari dompet pribadi dalam satu transfer. Siapkan BNB untuk biaya jaringan. Tempel hash transaksi setelah mengirim.','Send exactly '+amount(r)+' in one transfer from a personal wallet. Keep BNB for gas. Paste the hash after sending.')
-   if(r.automatic&&!r.paymentTag)$('instructions').textContent=t('Kirim USDT lewat BNB Smart Chain. Pembayaran diperiksa otomatis.','Send USDT on BNB Smart Chain. Payment is checked automatically.')
+   if(r.automatic&&!r.paymentTag)$('instructions').textContent=t('Kirim tepat '+amount(r)+' lewat BNB Smart Chain (BEP-20) dalam satu transfer. Pembayaran tercatat sendiri, halaman ini boleh ditutup.','Send exactly '+amount(r)+' on BNB Smart Chain (BEP-20) in one transfer. The payment is recorded by itself. You can close this page.')
    if(input.value)$('copyRecipient').hidden=$('copyAmount').hidden=true
    input.oninput=()=>{$('progress').textContent='';clearTimeout(timer);poll(r)}
    $('verify').onsubmit=action(()=>verifyBsc(r,input.value.toLowerCase()))
