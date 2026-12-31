@@ -157,6 +157,10 @@ Kirim satu transfer langsung dengan nominal persis di checkout. Pembayaran terca
 
 SQLite menyimpan tagihan KAS lama dalam kas_invoices, pesanan KAS baru dalam kas_orders, pembayaran KAS dalam kas_payments, serta tagihan dan pembayaran USDT dalam bsc_invoices. Riwayat ini hanya mencakup pembayaran yang dikaitkan ke tagihan. Transfer lain di dompet tidak diimpor.
 
+### Tombol Bayar di DRACK Wallet
+
+Di Android, checkout KAS dan USDT yang belum dibayar menampilkan **Bayar di DRACK Wallet**. Tautannya `drackwallet://pay/<ID tagihan>` dengan nama paket APK unduhan, tanpa nominal atau alamat. Aplikasi membaca ulang tagihan dari `GET /api/invoices/{id}` sebelum menandatangani. Bila aplikasi tidak ada atau versinya belum mengenal tautan ini, browser kembali ke checkout dan menampilkan arahan unduh. Ubah `walletPackage` di gateway.js bila ID aplikasi berganti.
+
 ### Nominal unik
 
 `match.js` memberi setiap tagihan akun email nominal sendiri: harga ditambah 0,0001 sampai 0,0099 (digitnya bertambah jika habis), dan nominal itu tidak dipakai ulang di alamat yang sama. `price` adalah harga dari merchant, `units` nominal yang harus dibayar. Karena itu satu alamat bisa melayani banyak tagihan berharga sama tanpa TX ID dan tanpa penanda di dompet.
