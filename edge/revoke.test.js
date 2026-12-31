@@ -310,3 +310,23 @@ test('An old database gains the column',async t=>{
   assert.equal(bscStore(db).revoke('0x1').status,'revoked')
   assert.equal(bscStore(db).get('0x1').status,'revoked')
 })
+
+test('Revocation stops if a merchant is frozen while the Kaspa indexer is reading',async t=>{
+  const w=await setup(t),old=older(w),online=globalThis.fetch
+  globalThis.fetch=async(url,options)=>{
+    if(url.includes('/addresses/'))w.sql.exec("INSERT INTO merchant_freezes VALUES('m',1,'review')")
+    return online(url,options)
+  }
+  assert.equal((await w.act(old.id)).status,423)
+  assert.equal((await w.seen(old.id)).status,'suspended')
+  assert.equal(w.sql.prepare('SELECT COUNT(*) AS n FROM kas_invoices').get().n,1)
+})
+
+test('A truncated indexer history cannot release the old address for reuse',async t=>{
+  const w=await setup(t),old=older(w),online=globalThis.fetch
+  globalThis.fetch=async(url,options)=>url.includes('/addresses/')?
+    Response.json([],{headers:{'x-next-page-before':String(Date.now())}}):online(url,options)
+  assert.equal((await w.act(old.id)).status,503)
+  assert.equal((await w.seen(old.id)).status,'pending')
+  assert.equal((await w.make('KAS','NEW')).status,409)
+})

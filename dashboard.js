@@ -746,11 +746,18 @@ form.onsubmit=run(async()=>{
   if(selling&&selling.token===token&&selling.units===body.units)body.product=selling.id
   else if(selling)throw Error(t('Harga dan aset produk digital tidak bisa diubah di sini.','The price and asset of a digital product cannot be changed here.'))
   requestId??=crypto.randomUUID()
-  const send=()=>call('/api/invoices',{body,key:requestId,expected:recipient(token)})
+  const key=requestId,expected=recipient(token)
+  const send=()=>call('/api/invoices',{body,key,expected})
   const row=await send().catch(async error=>{
     // Another tab or the API took the suggested number first. A number typed by hand is never changed.
     if(error.code!=='Order reference already used'||ref!==suggested)throw error
+    if(requestId!==key||!$('create').open)throw error
     await profile()
+    if(requestId!==key||!$('create').open||!methods.nextNumber||methods.nextNumber===ref)throw error
+    if(recipient(token)!==expected){
+      describe()
+      throw Error(t('Alamat penerima berubah. Periksa kembali alamat toko.','Receiving address changed. Check the store address.'))
+    }
     body.orderRef=suggested=form.elements.orderRef.value=methods.nextNumber
     describe()
     return send()
