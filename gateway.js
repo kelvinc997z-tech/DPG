@@ -93,6 +93,7 @@ $('create').onsubmit=action(async e=>{
 })
 async function verify(r,hash){
  localStorage[r.id]=hash
+ hideWallet()
  const result=await call('/'+r.id+'/verify',{hash,orderRef:r.orderRef})
  if(current!==r.id)return
  show(result)
@@ -126,10 +127,23 @@ if(checkout){
 const walletPackage='com.aistudio.kaspintar.vfruqk'
 const walletMissing=checkout&&new URLSearchParams(location.search).has('nowallet')
 if(walletMissing)history.replaceState(null,'',location.pathname+location.hash)
+function hideWallet(){
+ $('wallet').hidden=true
+ $('walletLink').removeAttribute('href')
+}
+if(checkout)window.addEventListener('storage',e=>{
+ if(e.key===current&&e.newValue)hideWallet()
+})
 function walletButton(r){
- const box=$('wallet')
- box.hidden=!(checkout&&/Android/i.test(navigator.userAgent)&&(r.token==='KAS'||r.chain==='0x38')&&r.status==='pending'&&!r.tx&&!r.senderBound&&!localStorage[r.id])
- if(box.hidden)return
+ // Only the official gateway can supply invoices that the Android app will read back.
+ const kas=r.token==='KAS'&&r.chain==='kaspa-mainnet'
+ const usdt=r.token==='USDT'&&r.chain==='0x38'
+ if(!checkout||location.origin!=='https://pay.drackpay.online'||!/Android/i.test(navigator.userAgent)
+    ||!/^0x[a-f0-9]{64}$/.test(r.id)||r.id!==location.hash.slice(1)||(!kas&&!usdt)
+    ||r.status!=='pending'||r.tx||r.senderBound||localStorage[r.id]
+    ||(r.received??(usdt?'0':null))!=='0'||(r.paymentTag!=null&&!/^44504701[a-f0-9]{32}$/.test(r.paymentTag))
+    ||!(kas?/^[1-9][0-9]{0,11}$/:/^[1-9][0-9]{0,23}$/).test(r.units))return hideWallet()
+ $('wallet').hidden=false
  const fallback=encodeURIComponent(location.origin+(r.paymentTag?'/checkout/v2':'/checkout')+'?nowallet=1#'+r.id)
  $('walletLink').href='intent://pay/'+r.id+'#Intent;scheme=drackwallet;package='+walletPackage+';S.browser_fallback_url='+fallback+';end'
  $('walletLink').textContent=t('Bayar di DRACK Wallet','Pay in DRACK Wallet')
@@ -237,7 +251,8 @@ function poll(r){
      const next=await call('/'+r.id)
      if(current!==r.id)return
      if(JSON.stringify({...next,checkedAt:0})!==JSON.stringify({...r,checkedAt:0}))return show(next)
-   }catch(e){if(current===r.id)$('msg').textContent=e.message}
+     walletButton(next)
+   }catch(e){if(current===r.id){hideWallet();$('msg').textContent=e.message}}
    if(current===r.id)poll(r)
  },10000)
 }
@@ -317,6 +332,7 @@ function showRevoked(r){
 }
 function show(r){
  clearTimeout(timer)
+ hideWallet()
  if(checkout&&r.status==='suspended'&&r.id===location.hash.slice(1)){
    current=r.id
    shown=r
@@ -413,7 +429,6 @@ function show(r){
  if(own)$('exact').textContent=t('Kirim persis '+amount(r)+'. Harganya '+amount(r,r.price)+', ditambah '+amount(r,String(BigInt(r.units)-BigInt(r.price)))+' sebagai penanda pesanan Anda. Jangan dibulatkan.',
    'Send exactly '+amount(r)+'. The price is '+amount(r,r.price)+', plus '+amount(r,String(BigInt(r.units)-BigInt(r.price)))+' that marks your order. Do not round it.')
  linkTo(r)
- walletButton(r)
  if(kas&&r.automatic&&r.status==='pending')$('instructions').textContent=t((own?'Kirim':'Kirim tepat '+amount(r))+' dalam satu transfer. Pembayaran tercatat sendiri, halaman ini boleh ditutup.',(own?'Send it':'Send exactly '+amount(r))+' in one transfer. The payment is recorded by itself. You can close this page.')
  if(r.paymentTag&&r.status==='pending')$('instructions').textContent=t('Pindai QR dengan DRACK Wallet versi terbaru. Nomor pesanan disertakan otomatis.','Scan with the latest DRACK Wallet. The order reference is included automatically.')
  if(paid){
@@ -476,6 +491,7 @@ function show(r){
  $('verifyButton').textContent=t('Verifikasi transaksi','Verify transaction')
  if(typeof showGoods==='function')showGoods(r)
  if(!repeat&&!checkout)box.scrollIntoView({block:'nearest'})
+ walletButton(r)
  if(kas)poll(r)
  if(paid){$('msg').textContent='';localStorage.removeItem(r.id);return}
  const input=$('verify').elements[0]
