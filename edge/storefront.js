@@ -35,11 +35,37 @@ export function storefront(db,name,frozen,check){
   const shop=db.prepare('SELECT s.merchant,m.name FROM storefronts s JOIN merchants m ON m.id=s.merchant WHERE s.name=? AND s.enabled=1').get(name)
   check(shop&&!frozen(shop.merchant),404,'Not found')
   const items=db.prepare("SELECT id,data FROM business WHERE merchant=? AND kind='products' AND json_extract(data,'$.published')=1 ORDER BY created DESC,rowid DESC").all(shop.merchant)
+  const assets=new Set()
   const html=items.map(({id,data})=>{
-    const item=JSON.parse(data)
-    return `<a href="https://pay.drackpay.online/product#${encodeURIComponent(id)}"><div><b>${escape(item.name)}</b><small>${item.token==='KAS'?'Kaspa':'BNB Smart Chain'}</small></div><strong>${price(item)} &nbsp;↗</strong></a>`
+    const item=JSON.parse(data),kas=item.token==='KAS'
+    assets.add(item.token)
+    return `<li class="${kas?'kas':'usdt'}"><a href="https://pay.drackpay.online/product#${encodeURIComponent(id)}">
+      <span class="coin" aria-hidden="true"></span>
+      <span class="item"><b>${escape(item.name)}</b><small>${kas?'Kaspa':'BNB Smart Chain · BEP-20'}</small></span>
+      <strong>${price(item)}</strong><span class="buy">Beli <svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 14 14 4M5 4h9v9"/></svg></span>
+    </a></li>`
   }).join('')
-  return `<!doctype html><html lang="id"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escape(shop.name)} · DRACK Pay</title>
-<style>*{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at 95% 0,#1b413a,transparent 42%),#101414;color:#f4faf8;font:16px system-ui;min-height:100vh}main{max-width:760px;margin:auto;padding:48px 22px;overflow-wrap:anywhere}header,strong{color:#98e5d0}header{font-weight:700}h1{font-size:clamp(32px,6vw,54px);letter-spacing:-.045em;margin:54px 0 30px}a{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:15px;background:#1d2625;border:1px solid #34403e;border-radius:18px;margin:12px 0;padding:22px;color:inherit;text-decoration:none}a:hover,a:focus-visible{border-color:#98e5d0}small,footer,p{display:block;color:#adc1bc;margin-top:6px}footer{margin-top:48px;font-size:13px}</style>
-<main><header>DRACK Pay</header><h1>${escape(shop.name)}</h1>${html||'<p>Belum ada produk yang tersedia.</p>'}<footer>PT Drack Things Indonesia</footer></main></html>`
+  return `<!doctype html>
+<html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>${escape(shop.name)} · DRACK Pay</title>
+<link rel="icon" href="https://drackpay.online/mark.svg">
+<link rel="stylesheet" href="https://drackpay.online/store.css">
+<script defer src="https://drackpay.online/globe.js"></script></head>
+<body><header>
+<nav><a class="brand" href="https://drackpay.online/">DRACK Pay</a>
+<button popovertarget="guide">Cara bayar <span aria-hidden="true">?</span></button></nav>
+<aside popover id="guide"><button popovertarget="guide" aria-label="Tutup">×</button>
+<h2>Cara bayar</h2><p>Pilih produk, lalu periksa nama toko, jaringan, dan nominal di halaman pembayaran.</p>
+<p>Pindai QR dengan dompet Anda. Kirim sesuai nominal yang tampil di checkout, termasuk angka terakhirnya.</p>
+<p>Tunggu konfirmasi jaringan. Jika status belum berubah, simpan ID transaksi dan hubungi toko sebelum mengirim lagi.</p></aside>
+<h1>${escape(shop.name)}</h1>
+<canvas id="world" aria-hidden="true"></canvas></header>
+<main><section aria-label="Katalog">
+<div class="heading"><h2>Produk</h2>${assets.size>1?`<fieldset aria-label="Filter aset">
+<label><input type="radio" name="asset" value="all" checked>Semua</label>
+<label><input type="radio" name="asset" value="kas">KAS</label>
+<label><input type="radio" name="asset" value="usdt">USDT</label></fieldset>`:''}</div>
+${html?'<ul>'+html+'</ul>':'<p class="empty">Belum ada produk yang tersedia.</p>'}
+</section></main>
+<footer><span>PT Drack Things Indonesia</span><a href="https://drackpay.online/terms">Ketentuan</a><a href="https://drackpay.online/privacy">Privasi</a></footer></body></html>`
 }

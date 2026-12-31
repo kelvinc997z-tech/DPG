@@ -320,6 +320,13 @@ Nama layanan yang dikenali adalah `KYC`, `KYB`, `Card`, `Bank`, `Advance`, `Cros
 
 Di `/dashboard#payouts`, catat TX ID setelah menyetujui transfer di dompet. Di Rincian, pilih Verifikasi di blockchain. Verifikasi memeriksa pengirim terdaftar, penerima, nominal, waktu, dan konfirmasi. KAS memerlukan semua input dari satu alamat toko dan kedalaman 1.200 blue score. USDT memerlukan transfer langsung Binance-Peg BSC-USD dengan 15 konfirmasi dan dua RPC yang sepakat. Status hanya berlaku untuk transfer keluar ini. Pencatatan TX ID membuat jadwal berikutnya bila berulang. Koreksi TX ID baru berlaku saat lolos verifikasi. DRACK Pay tidak menandatangani atau mengirim dana.
 
+USDT yang jatuh tempo juga bisa dikirim dari dompet browser (`payout-wallet.js`, `edge/sends.js`). Dompet harus memakai alamat USDT toko yang terdaftar. Satu CSV memuat hingga 50 baris. Dompet dengan dukungan EIP-5792 menandatangani hingga 10 transfer per persetujuan, dompet lain satu per satu. Tidak ada approval token dan tidak ada kontrak perantara. Alurnya:
+
+1. `start` mengunci baris (`sending`) sebelum dompet terbuka. Baris terkunci tidak bisa dikirim ulang, dibatalkan, atau dicatat manual.
+2. `sent` mencatat hash dari dompet. `release` membuka kunci hanya jika dompet sendiri menolak permintaan.
+3. `settle` dan alarm membaca receipt dari dua RPC, lalu mencocokkan setiap log Transfer dengan satu baris. TX ID disimpan sebagai `hash#log`, karena satu transaksi bisa membayar banyak baris.
+4. `unlock` tersedia setelah 10 menit (60 menit jika hash sudah diketahui), atau segera jika transaksinya gagal di jaringan. Server hanya mengizinkannya jika pencarian log tanpa celah tidak menemukan transfer, atau, untuk pengiriman satu per satu, nonce dompet tidak berubah.
+
 ### Subdomain toko
 
 Merchant yang masuk dengan email membuka Pengaturan → Subdomain toko. Satu toko memilih satu nama permanen. Menyembunyikan halaman mempertahankan kepemilikan nama dan tidak membatalkan tautan pembayaran yang sudah dibagikan. Katalog hanya memuat produk yang diterbitkan. Checkout tetap berjalan di pay.drackpay.online.

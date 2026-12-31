@@ -39,6 +39,10 @@ test('Only published products appear on both store URLs, hiding and freezing clo
     assert.equal(r.status,200)
     const page=await r.text()
     assert.match(page,/A &amp; B/)
+    assert.ok(page.includes('https://drackpay.online/store.css'))
+    assert.ok(page.includes('id="world"'))
+    assert.ok(!page.includes('<fieldset'))
+    assert.ok(r.headers.get('Content-Security-Policy').includes('https://drackpay.online/globe.js'))
     assert.match(page,/1\.23456789 KAS/)
     assert.ok(page.includes('https://pay.drackpay.online/product#'+id))
     assert.doesNotMatch(page,/unpublished|elsewhere|<img|kaspa:a/)
@@ -58,4 +62,22 @@ test('The storefront route preserves the original Beatrice and www requests',asy
     const response=await call(host,{},'/')
     assert.equal(await response.text(),'https://'+host+'.drackpay.online/')
   }
+})
+
+test('Beatrice only appends the theme to a complete stylesheet',async t=>{
+  const {call}=await world(t)
+  const upstream=t.mock.method(globalThis,'fetch',async req=>{
+    assert.equal(req.headers.get('if-none-match'),null)
+    return new Response('original',{headers:{'content-type':'text/css; charset=utf-8',etag:'"old"'}})
+  })
+  const css=await call('beatrice',{'If-None-Match':'"old"'},'/gaya.css?v=nunito1')
+  assert.equal(await css.text(),'original\n.store{}')
+  assert.equal(css.headers.get('etag'),null)
+  for(const response of [new Response('html'),new Response('error',{status:503,headers:{'content-type':'text/css'}})]){
+    upstream.mock.mockImplementationOnce(async()=>response)
+    assert.equal(await call('beatrice',{},'/gaya.css'),response)
+  }
+  upstream.mock.mockImplementation(async req=>new Response(req.method+' '+new URL(req.url).pathname+' '+await req.text()))
+  assert.equal(await (await call('beatrice',{},'/p/example',{x:1})).text(),'POST /p/example {"x":1}')
+  for(const path of ['/skrip.js','/download/example'])assert.equal(await (await call('beatrice',{},path)).text(),'GET '+path+' ')
 })

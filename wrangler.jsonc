@@ -10,6 +10,8 @@
   "keep_vars": true,
   "vars": {"ADMIN_OWNER_SHA256":"71367519a292598bccb2160dfe36c1f17b75e9bd4e132575c26448532bdc4a57"},
   "routes": [
+    { "pattern": "beatrice.drackpay.online/gaya.css*", "zone_name": "drackpay.online" },
+    { "pattern": "beatrice.drackpay.online/drack-ui/*", "zone_name": "drackpay.online" },
     // Match storefront roots only. Never intercept other Workers' API and asset paths.
     { "pattern": "*.drackpay.online/", "zone_name": "drackpay.online" },
     { "pattern": "drackpay.online", "custom_domain": true },
@@ -19,7 +21,7 @@
   // Each Worker request counts towards the daily allowance that checkout and login share, so the
   // landing page's own files skip the Worker. A file listed here is never served by the other two
   // sites, so name files one by one. A new file that is not listed still works.
-  "assets": {"directory":"./landing","binding":"ASSETS","run_worker_first":["/*","!/crypto/*","!/main.css","!/home.css",
+  "assets": {"directory":"./landing","binding":"ASSETS","run_worker_first":["/*","!/crypto/*","!/main.css","!/home.css","!/store.css",
     "!/resources.css","!/site.js","!/market.js","!/simulasi.js","!/simulasi.css","!/globe.js","!/Onest-var.woff2","!/mark.svg","!/logo.png","!/logo-96.png",
     "!/drack-news.png","!/drack-terminal.svg","!/drack-wallet-logo.png","!/eth.svg","!/usdt.svg","!/usdc.svg"]},
   "durable_objects": {"bindings":[{"name":"GATEWAY","class_name":"Gateway"}]},

@@ -1,5 +1,6 @@
 import {storeName,storefront,storeSettings,usable} from './storefront.js'
 import {preparePayouts} from './payouts.js'
+import {payoutSends} from './sends.js'
 import {attention} from './attention.js'
 import {paymentMonitor} from './monitor.js'
 import {commerce} from './commerce.js'
@@ -30,7 +31,7 @@ const headers={'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Re
 const json=(body,status=200,extra={})=>Response.json(body,{status,headers:{...headers,...extra}})
 const redirect=location=>new Response(null,{status:303,headers:{...headers,location}})
 function asset(file){
-  const type={js:'text/javascript',css:'text/css',html:'text/html',woff2:'font/woff2',png:'image/png'}[file.split('.').pop()]
+  const type={svg:'image/svg+xml',js:'text/javascript',css:'text/css',html:'text/html',woff2:'font/woff2',png:'image/png'}[file.split('.').pop()]
   const policy=file==='dashboard.html'?{'Content-Security-Policy':headers['Content-Security-Policy']+"; connect-src 'self' https://*.drackpay.online"}:{}
   return new Response(Buffer.from(files[file],'base64'),{headers:{...headers,...policy,'Content-Type':type}})
 }
@@ -44,6 +45,22 @@ export default {
     const {hostname,pathname:path,protocol}=new URL(req.url)
     // A zone route runs before Custom Domains. Pass the original request through
     // to Beatrice's webpayment Worker, preserving its redirects and cookies.
+    if(hostname==='beatrice.drackpay.online'&&['GET','HEAD'].includes(req.method)){
+      if(path==='/drack-ui/onest.woff2')return asset('assets/Onest-var.woff2')
+      if(path==='/drack-ui/mark.svg')return asset('mark.svg')
+      if(path==='/gaya.css'){
+        const upstream=new Request(req)
+        // Validators for the original stylesheet cannot validate the combined theme.
+        for(const key of ['if-none-match','if-modified-since','range','if-range'])upstream.headers.delete(key)
+        const original=await fetch(upstream)
+        if(original.status!==200||!original.headers.get('content-type')?.startsWith('text/css'))return original
+        const h=new Headers(original.headers)
+        for(const key of ['content-length','content-encoding','etag','last-modified','content-md5'])h.delete(key)
+        h.set('Cache-Control','private, max-age=60')
+        if(req.method==='HEAD')return new Response(null,{headers:h})
+        return new Response(await original.text()+'\n'+Buffer.from(files['beatrice.css'],'base64').toString(),{headers:h})
+      }
+    }
     if(hostname==='beatrice.drackpay.online'||hostname==='www.drackpay.online')return fetch(req)
     if((hostname===pay&&path.startsWith('/toko/'))||
       (hostname!==shop&&hostname!==pay&&hostname.endsWith('.drackpay.online'))){
@@ -55,7 +72,7 @@ export default {
     if(protocol!=='https:')return Response.redirect(req.url.replace(/^http:/,'https:'),308)
     const customer=hostname===pay
     if(req.method==='GET'||req.method==='HEAD'){
-      if(shared.includes(path)||(customer?['/product.js','/portal.js','/subscription.js','/goods-ui.js','/gateway.js','/swap-ui.js','/swap.css']:['/verification.js','/verification-spec.js','/verification.css','/admin.js','/admin.css','/dashboard.css','/dashboard.js','/login.js','/wallet.js']).includes(path))return asset(path.slice(1))
+      if(shared.includes(path)||(customer?['/product.js','/portal.js','/subscription.js','/goods-ui.js','/gateway.js','/swap-ui.js','/swap.css']:['/payout-wallet.js','/verification.js','/verification-spec.js','/verification.css','/admin.js','/admin.css','/dashboard.css','/dashboard.js','/login.js','/wallet.js']).includes(path))return asset(path.slice(1))
       if(customer&&(path==='/'||path==='/checkout'||path==='/checkout/v2'))return asset('gateway.html')
       if(customer&&path==='/product')return asset('product.html')
       if(customer&&path==='/portal')return asset('portal.html')
@@ -118,9 +135,9 @@ export class Gateway extends DurableObject{
       const r=this.kas.view(this.kas.get(id))||this.bsc.get(id)
       return r&&this.accounts.owner(r.recipient)===m?r:null
     }
-    this.biz=commerce(db,check,this.admin,lookup,{
-      kas:this.kas,owner:this.accounts.owner,frozen:this.admin.frozen,limit:this.limit.bind(this)
-    })
+    const payoutContext={kas:this.kas,owner:this.accounts.owner,frozen:this.admin.frozen,limit:this.limit.bind(this)}
+    this.payouts=payoutContext.sends=payoutSends(db,check,payoutContext)
+    this.biz=commerce(db,check,this.admin,lookup,payoutContext)
     this.goods=digital(db,check,{business:this.biz.route,lookup,limit:this.limit.bind(this)})
     // Every place that learns of a payment tells the webhook, and from here the digital item too.
     const emit=this.biz.emit
@@ -154,7 +171,7 @@ export class Gateway extends DurableObject{
       const name=storeName(hostname,path)
       const html=storefront(db,name,id=>this.admin.frozen(id),check)
       return new Response(req.method==='HEAD'?null:html,{headers:{...headers,'Content-Type':'text/html; charset=utf-8',
-        'Content-Security-Policy':"default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
+        'Content-Security-Policy':"default-src 'none'; style-src https://drackpay.online/store.css; script-src https://drackpay.online/globe.js; img-src https://drackpay.online; font-src https://drackpay.online/Onest-var.woff2; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
         'Access-Control-Allow-Origin':'https://merchant.drackpay.online','Access-Control-Expose-Headers':'X-Drack-Store','X-Drack-Store':name}})
     }
     const active=id=>check(!this.admin.frozen(id),423,'Merchant frozen')
@@ -169,7 +186,7 @@ export class Gateway extends DurableObject{
       let text=''
       for await(const chunk of req.body||[]){
         text+=decoder.decode(chunk,{stream:true})
-        check(text.length<=(!customer&&path==='/api/business/payouts'?4096:2048),413,'Too large')
+        check(text.length<=(!customer&&path==='/api/business/payouts'?10240:2048),413,'Too large')
       }
       try{data=JSON.parse(text+decoder.decode())}catch{}
       check(data&&typeof data==='object'&&!Array.isArray(data),400,'Invalid JSON')
@@ -446,7 +463,10 @@ export class Gateway extends DurableObject{
       await this.biz.flush()
       const notify=r=>this.biz.emit(this.accounts.owner(r.recipient),r)
       await this.kas.sweep(5,notify).catch(()=>{})
-      await this.monitor.sweep(notify)
+      // One round may make 50 outside calls, so payments in and out take turns when both are due.
+      const now=Date.now(),out=this.payouts.next(),due=out!==null&&out<=now
+      if(due&&!((this.monitor.next()??Infinity)<=now&&(this.turn=!this.turn)))await this.payouts.sweep()
+      else await this.monitor.sweep(notify)
     }
     finally{
       // Bills go out even while the Kaspa indexer is down.
@@ -457,7 +477,7 @@ export class Gateway extends DurableObject{
   // Sets the next round, or none while there is nothing to check or deliver. A round every
   // 20 seconds around the clock would spend the free plan's daily allowance on idle checks.
   async plan(){
-    const soon=Date.now()+20000,due=[this.biz.next(),this.billing.next(),this.monitor?.next(),this.qris?.next()].filter(v=>v!=null)
+    const soon=Date.now()+20000,due=[this.biz.next(),this.billing.next(),this.monitor?.next(),this.payouts?.next(),this.qris?.next()].filter(v=>v!=null)
     const delivery=due.length?Math.min(...due):null
     const at=this.kas.waiting()?soon:delivery===null?null:Math.max(delivery,soon)
     if(at===null)return
