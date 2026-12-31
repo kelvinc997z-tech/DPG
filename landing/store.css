@@ -1,0 +1,53 @@
+@font-face{font-family:Onest;src:url(/Onest-var.woff2) format("woff2");font-weight:100 900;font-display:swap}
+*{box-sizing:border-box}
+body{margin:0;min-height:100svh;display:flex;flex-direction:column;font:16px/1.45 Onest,system-ui,sans-serif;background:#f7f9f8;color:#151817;overflow-wrap:anywhere}
+a,button{color:inherit;text-decoration:none;font:inherit}
+button,label{cursor:pointer}
+header{color:white;background:radial-gradient(ellipse 34% 86% at 103% 18%,#22544d,transparent 85%),radial-gradient(ellipse 48% 72% at -6% 98%,#275f55,transparent 87%),#151617}
+nav,.heading,footer,.brand,button,.buy{display:flex;align-items:center;justify-content:space-between}
+nav{width:min(92%,1296px);margin:auto;height:88px}
+.brand{font-size:21px;font-weight:700;letter-spacing:-.045em;gap:11px}
+.brand:before,.coin{content:"";width:40px;height:40px;background:url(/mark.svg) center/contain no-repeat}
+button,fieldset{border:1px solid #ffffff24;border-radius:99px;background:#b9fce810;font-size:14px;font-weight:550}
+button{gap:12px;padding:11px 18px}
+button span{border:1.5px solid;border-radius:50%;width:18px;line-height:15px;font-size:12px}
+button:hover,.buy{background:#98e5d0;color:#102d27}
+h1{font-size:clamp(40px,5.2vw,80px);line-height:1.07;font-weight:500;letter-spacing:-.055em;text-align:center;margin:clamp(18px,3vw,48px) auto 26px;width:min(94%,1080px);text-wrap:balance}
+#world{display:block;margin:auto;width:min(94%,880px);height:clamp(96px,12vw,162px);mask-image:linear-gradient(#0009,#0002);touch-action:pan-y;cursor:grab}
+#world.held{cursor:grabbing}
+main,footer{width:min(92%,980px);margin-inline:auto}
+main{flex:1;margin-top:-42px;position:relative}
+section,aside{background:white;border-radius:28px;border:1px solid #172d2412;padding:8px clamp(18px,3vw,38px);box-shadow:0 16px 46px #1d41340a}
+.heading{min-height:82px;flex-wrap:wrap;gap:10px}
+h2{font-size:24px;letter-spacing:-.04em;margin:0;font-weight:600}
+fieldset{padding:4px;display:flex;background:#f1f5f3;margin:0;border:none}
+label{position:relative;padding:8px 18px;border-radius:30px;color:#53645f}
+input{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;cursor:pointer}
+label:has(:checked){color:white;background:#192522}
+label:focus-within,:focus-visible{outline:3px solid #238971;outline-offset:3px}
+section:has([value=kas]:checked) .usdt,section:has([value=usdt]:checked) .kas{display:none}
+ul{padding:0;margin:0;list-style:none}
+li,.empty{border-top:1px solid #e4ebe8}
+li a{display:grid;grid-template-columns:46px minmax(0,1fr) auto auto;gap:18px;align-items:center;padding:24px 0}
+.coin{border-radius:50%;width:46px;height:46px;background-image:url(/crypto/kas.png)}
+.usdt .coin{background-image:url(/crypto/usdt.png)}
+b,strong{font-size:18px;font-weight:600;letter-spacing:-.025em}
+small{display:block;font-size:14px;color:#61706b;margin-top:3px}
+strong{font-variant-numeric:tabular-nums;margin-right:14px}
+.buy{padding:13px 24px;gap:16px;border-radius:40px;font-weight:600;font-size:15px}
+li a:hover .buy,li a:focus-visible .buy{color:white;background:#163f36}
+.empty{text-align:center;padding:46px 0;color:#61706b;margin:0}
+footer{padding:42px 0 28px;gap:20px;color:#586661;font-size:14px;flex-wrap:wrap}
+footer span{margin-right:auto}
+footer a:hover{text-decoration:underline}
+aside{padding:28px;width:min(92%,440px);color:#162923;line-height:1.6}
+aside button{float:right;font-size:26px;padding:0 12px;background:#eef6f3}
+aside::backdrop{background:#071a17a8}
+@media(max-width:680px){
+ nav{height:70px}.brand{font-size:18px;gap:7px}.brand:before{width:34px;height:34px}button{font-size:13px;padding:10px 13px;gap:7px}
+ h1{margin:30px auto 20px}main{margin-top:-24px}section{border-radius:22px;padding:4px 16px}
+ .heading{min-height:70px}h2{font-size:20px}fieldset{font-size:12px}label{padding:8px 11px}
+ li a{grid-template-columns:36px minmax(0,1fr) auto;gap:13px 10px;padding:20px 0}
+ .coin{width:36px;height:36px}.item{grid-column:2/-1}strong{grid-column:1/3;margin:0}b,strong{font-size:16px}small{font-size:13px}
+ .buy{gap:10px;padding:11px 17px;font-size:14px}footer{gap:12px;font-size:12px;padding-top:30px}footer span{width:100%}
+}

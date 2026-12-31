@@ -155,7 +155,7 @@ export class Gateway extends DurableObject{
       const name=storeName(hostname,path)
       const html=storefront(db,name,id=>this.admin.frozen(id),check)
       return new Response(req.method==='HEAD'?null:html,{headers:{...headers,'Content-Type':'text/html; charset=utf-8',
-        'Content-Security-Policy':"default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
+        'Content-Security-Policy':"default-src 'none'; style-src https://drackpay.online/store.css; script-src https://drackpay.online/globe.js; img-src https://drackpay.online; font-src https://drackpay.online/Onest-var.woff2; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
         'Access-Control-Allow-Origin':'https://merchant.drackpay.online','Access-Control-Expose-Headers':'X-Drack-Store','X-Drack-Store':name}})
     }
     const active=id=>check(!this.admin.frozen(id),423,'Merchant frozen')
