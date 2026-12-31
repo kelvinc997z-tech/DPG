@@ -31,7 +31,7 @@ const headers={'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Re
 const json=(body,status=200,extra={})=>Response.json(body,{status,headers:{...headers,...extra}})
 const redirect=location=>new Response(null,{status:303,headers:{...headers,location}})
 function asset(file){
-  const type={js:'text/javascript',css:'text/css',html:'text/html',woff2:'font/woff2',png:'image/png'}[file.split('.').pop()]
+  const type={svg:'image/svg+xml',js:'text/javascript',css:'text/css',html:'text/html',woff2:'font/woff2',png:'image/png'}[file.split('.').pop()]
   const policy=file==='dashboard.html'?{'Content-Security-Policy':headers['Content-Security-Policy']+"; connect-src 'self' https://*.drackpay.online"}:{}
   return new Response(Buffer.from(files[file],'base64'),{headers:{...headers,...policy,'Content-Type':type}})
 }
@@ -45,6 +45,22 @@ export default {
     const {hostname,pathname:path,protocol}=new URL(req.url)
     // A zone route runs before Custom Domains. Pass the original request through
     // to Beatrice's webpayment Worker, preserving its redirects and cookies.
+    if(hostname==='beatrice.drackpay.online'&&['GET','HEAD'].includes(req.method)){
+      if(path==='/drack-ui/onest.woff2')return asset('assets/Onest-var.woff2')
+      if(path==='/drack-ui/mark.svg')return asset('mark.svg')
+      if(path==='/gaya.css'){
+        const upstream=new Request(req)
+        // Validators for the original stylesheet cannot validate the combined theme.
+        for(const key of ['if-none-match','if-modified-since','range','if-range'])upstream.headers.delete(key)
+        const original=await fetch(upstream)
+        if(original.status!==200||!original.headers.get('content-type')?.startsWith('text/css'))return original
+        const h=new Headers(original.headers)
+        for(const key of ['content-length','content-encoding','etag','last-modified','content-md5'])h.delete(key)
+        h.set('Cache-Control','private, max-age=60')
+        if(req.method==='HEAD')return new Response(null,{headers:h})
+        return new Response(await original.text()+'\n'+Buffer.from(files['beatrice.css'],'base64').toString(),{headers:h})
+      }
+    }
     if(hostname==='beatrice.drackpay.online'||hostname==='www.drackpay.online')return fetch(req)
     if((hostname===pay&&path.startsWith('/toko/'))||
       (hostname!==shop&&hostname!==pay&&hostname.endsWith('.drackpay.online'))){

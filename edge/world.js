@@ -6,7 +6,7 @@ import {registerHooks} from 'node:module'
 
 const hook=registerHooks({resolve(specifier,context,next){
   const code=specifier==='cloudflare:workers'?'export class DurableObject {constructor(ctx){this.ctx=ctx}}':
-    specifier==='./files.js'?'export default {}':null
+    specifier==='./files.js'?'export default {"beatrice.css":btoa(".store{}")}':null
   return code?{shortCircuit:true,url:'data:text/javascript,'+encodeURIComponent(code)}:next(specifier,context)
 }})
 const {default:worker,Gateway}=await import('./worker.js')
