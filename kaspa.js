@@ -225,19 +225,23 @@ export function kaspaStore(db,addresses,owner=()=>null,missed=()=>{}){
       const blueScore=tip??await score()
       const result=row.shared?{txs:[await mainnet('/transactions/'+row.tx+'?resolve_previous_outpoints=light')],complete:false}:await history(row.recipient,row.created)
       record(row,result,blueScore)
+      return result.complete
     })().finally(()=>scanning.delete(row.id)))
     return scanning.get(row.id)
   }
   // A legacy invoice counts every transfer to its address, so an unpaid one keeps that address from
   // new orders. Revoking makes it an order like the others: a late transfer of the exact amount is
   // claimed by its TX ID, once, and the address is free. What was already received stays recorded.
-  async function revoke(id){
+  async function revoke(id,guard=()=>{}){
     const row=get(id)
     if(!row||row.shared||row.paidAt)return revokeOrder(id)
     // It may be a day since the last check, and the payment may have arrived since.
-    await scan(row)
+    const complete=await scan(row)
     return atomic(db,()=>{
+      guard()
+      requireValue(complete,503,'Kaspa indexer unavailable')
       const live=get(id)
+      requireValue(live,404,'Invoice not found')
       if(!live.shared){
         const paid=counted(id)
         requireValue(sum(paid)<BigInt(live.units),409,'Payment link cannot be revoked')

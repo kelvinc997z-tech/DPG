@@ -54,3 +54,11 @@ test('a revoked number is not handed out again, and a taken one is refused',asyn
   assert.equal((await late.json()).error,'Order reference already used')
   assert.equal((await body(await w.make(await w.next()))).orderRef,'INV-000003')
 })
+
+test('numbering rolls over seven digits without repeating or jumping to a date',async t=>{
+  const w=await setup(t)
+  for(const ref of ['INV-9999999','INV-20261230','INV-10000001'])await body(await w.make(ref))
+  assert.equal(await w.next(),'INV-10000000')
+  await body(await w.make(await w.next()))
+  assert.equal(await w.next(),'INV-10000002')
+})

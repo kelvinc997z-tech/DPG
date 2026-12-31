@@ -367,7 +367,11 @@ export class Gateway extends DurableObject{
         // Accounts with single-use addresses give each address to one invoice only.
         check(emailAccount||saved.shared||saved.chain==='0x38',409,'Payment link cannot be revoked')
         let result
-        try{result=publicBsc(await (saved.chain==='0x38'?bsc:kas)[step](target))}
+        try{
+          const store=saved.chain==='0x38'?bsc:kas
+          const row=store===kas&&step==='revoke'?await kas.revoke(target,()=>active(id)):await store[step](target)
+          result=publicBsc(row)
+        }
         catch(error){
           // The check before revoking an older KAS invoice can be the one that finds its payment.
           const now=kas.view(kas.get(target))
