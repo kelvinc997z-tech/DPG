@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Uji QRIS · DRACK Pay</title>
+<link rel="stylesheet" href="/style.css">
+<link rel="stylesheet" href="/qris.css">
+<script defer src="/qr-lib.js"></script>
+<script defer src="/invoice-qr.js"></script>
+<script defer src="/qris-test.js"></script>
+</head>
+<body>
+<main class="qris lab">
+  <div class="flex top">
+    <strong><img src="/assets/logo.png" width="32" height="32" alt="">DRACK Pay</strong>
+    <a hidden id="home" href="/dashboard">Ke dasbor</a>
+  </div>
+  <section class="card">
+    <b class="test-label">SIMULASI · TANPA DANA</b>
+    <h1>Uji QRIS</h1>
+    <p>QR ini hanya membuka halaman uji. Tidak bisa dibayar dari bank atau dompet digital. Hasil uji bukan bukti pembayaran.</p>
+    <form hidden id="start">
+      <label>Nominal uji (Rp)
+        <input name="amount" type="number" inputmode="numeric" min="1500" max="10000000" step="1" value="27500" required>
+      </label>
+      <button class="primary">Buat tagihan uji</button>
+    </form>
+    <div id="detail" hidden>
+      <p id="amount"></p>
+      <div id="state" role="status"></div>
+      <p><code id="reference"></code></p>
+      <small id="time"></small>
+      <div id="qr"></div>
+      <div class="lab-row" id="links" hidden>
+        <a target="_blank" rel="noopener noreferrer" id="open-test">Buka halaman uji ↗</a>
+        <button id="copy-test" type="button">Salin tautan</button>
+      </div>
+      <fieldset hidden id="actions">
+        <legend>Simulasikan hasil</legend>
+        <div class="outcomes">
+          <button data-outcome="success" class="primary">Berhasil</button>
+          <button data-outcome="failed">Gagal</button>
+          <button data-outcome="cancelled">Batal</button>
+          <button data-outcome="expired">Kedaluwarsa</button>
+        </div>
+      </fieldset>
+      <div class="lab-row">
+        <button id="refresh">Perbarui status</button>
+        <button hidden id="another">Uji lagi</button>
+      </div>
+    </div>
+    <p id="message" role="status" aria-live="polite">Memuat…</p>
+    <a hidden id="signin" href="/login">Masuk lagi</a>
+  </section>
+  <section class="card" id="history" hidden>
+    <div class="history-heading"><h2>Riwayat uji</h2><button id="reload-orders">Muat ulang</button></div>
+    <p id="history-state" role="status"></p>
+    <ol id="orders"></ol>
+  </section>
+  <section class="card" hidden id="provider">
+    <h2>Midtrans Sandbox</h2>
+    <p id="availability">Memeriksa akses…</p>
+    <a hidden id="midtrans" href="/qris">Buka Midtrans Sandbox ↗</a>
+  </section>
+</main>
+</body>
+</html>

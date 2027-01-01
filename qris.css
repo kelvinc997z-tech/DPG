@@ -24,3 +24,26 @@
 #quote{padding:16px;border-radius:16px;background:var(--mint);color:var(--green);overflow-wrap:anywhere}
 #quote p{margin:10px 0 2px;color:inherit;font-size:13px}
 #address{font-size:13px}
+
+.lab{margin-block:clamp(20px,5vh,56px)}
+.lab .top{margin:0 4px 20px}
+.lab strong{display:flex;align-items:center;gap:9px}
+.lab strong img{width:32px;height:32px;border-radius:10px}
+.lab .test-label,.lab #state{display:inline-block;padding:7px 12px;border-radius:24px;background:var(--yellow);color:var(--amber);font-size:13px;font-weight:700}
+.lab .test-label{letter-spacing:.06em;font-size:12px}
+.lab #reference{overflow-wrap:anywhere}
+.lab #amount{font-size:clamp(24px,6vw,34px);margin-bottom:4px}
+.lab fieldset{border:0;padding:0;min-width:0;margin:22px 0 12px}
+.lab legend{font-weight:700;margin-bottom:10px}
+.lab .outcomes{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.lab .lab-row{display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap;margin-block:18px 0}
+.lab button{min-height:44px;padding:10px 12px;font-size:14px}
+.lab .primary{background:#14342f;color:#fff}
+.lab #message:empty{margin:0}
+.lab #orders button{border:0;padding:0;color:var(--green);justify-content:start;text-decoration:underline;text-underline-offset:4px}
+.lab #orders span{font-size:12px;max-width:180px}
+.lab figcaption{color:var(--muted)}
+.qris #orders .simulator-tools{grid-column:1 / -1;display:flex;align-items:center;gap:12px;flex-wrap:wrap;font-size:13px}
+.qris .simulator-tools button{padding:9px 12px}
+.qris .simulator-tools input{font-size:13px}
+@media(max-width:350px){.lab .outcomes{grid-template-columns:1fr}.lab .top{flex-wrap:wrap}}

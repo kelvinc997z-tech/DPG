@@ -176,6 +176,14 @@ export function qrisSandbox(db, env, check, json, limit, providerFactory = midtr
         }
       }))
     },
+    simulator(merchant,email,id) {
+      check(allowed(email) && uuid.test(id),404,'Sandbox invoice not found')
+      const row = read(id)
+      check(row && row.merchant === merchant && !purchase(id) && uuid.test(row.providerId),404,'Sandbox invoice not found')
+      check(row.status === 'pending',409,'QRIS checkout is closed')
+      // Only the signed-in pilot merchant needs the provider URL for the official simulator.
+      return json({sandbox:true, imageUrl:origin + '/v2/qris/' + row.providerId + '/qr-code'})
+    },
     history(merchant, email) {
       check(allowed(email), 404, 'QRIS Sandbox has not been enabled for this account')
       const orders = db.prepare(`SELECT q.id,q.amount,q.status,q.updated,w.created
