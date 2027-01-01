@@ -244,6 +244,8 @@ curl -fsS "$base/$id" -H "Authorization: Bearer $DRACK_TEST_KEY"
 
 Nominal Rp1.500 sampai Rp10.000.000 dalam rupiah bulat. Gunakan kembali kunci permintaan yang sama jika respons pembuatan terputus. Satu hasil akhir per tagihan. Nilai `outcome` yang tersedia adalah `success`, `failed`, `cancelled` dan `expired`. Respons selalu bertanda `sandbox: true`, `mode: internal` dan status berawalan `test_`. Jangan gunakan hasil uji sebagai bukti pembayaran. Masa berlaku 15 menit. Riwayat menampilkan 50 uji terbaru dalam 24 jam, maksimal 100 per toko per 24 jam. Baris lebih lama dibersihkan saat ada pembuatan berikutnya.
 
+Jalankan `npm test` untuk memeriksa Worker lokal beserta halaman uji. Setelah deploy, jalankan `node tools/qris-check.js` dari jaringan yang dapat mengakses DrackPay. Perintah ini hanya membaca halaman publik, mencocokkan lima berkas JS dan CSS, lalu memeriksa pembatasan sesi. Respons 403 atau tantangan Cloudflare menggagalkan pemeriksaan.
+
 ### QRIS Sandbox Midtrans
 
 Pilot Android **DeFi → Beli → Kaspa → QRIS uji** memerlukan kurs uji yang disimpan pemilik di panel **Beli KAS · Uji**. Pemilik juga membuat kode akses di panel itu dan membagikannya kepada penguji terpilih. Kode berdurasi tujuh hari dan pembuatan kode baru mengganti kode sebelumnya. Aplikasi tidak menyimpan kode di APK. Rute publik `GET /api/qris/kas` melaporkan status sandbox dan kurs uji. `POST /api/qris/kas` memerlukan kode sebagai bearer dan menghitung KAS dari kurs server. Panel pemilik menampilkan kesiapan tiap binding, kurs, dan kode akses tanpa menampilkan nilai secret. Pengaturan Midtrans Sandbox di bawah tetap diperlukan.
