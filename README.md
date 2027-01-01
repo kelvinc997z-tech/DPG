@@ -228,6 +228,10 @@ Deployment DRACK Pay menetapkan satu pemilik melalui `ADMIN_OWNER_SHA256` di wra
 
 Jika semua alamat toko untuk harga dan aset yang sama sedang dipakai, QR memakai `/checkout/v2#<invoice>`. DRACK Wallet menyertakan penanda publik 20 byte (awalan `44504701` dan 16 byte acak) dalam payload KAS atau setelah argumen transfer USDT BEP-20. Nominal tetap. Verifikasi mencocokkan transaksi dengan penanda, alamat, aset, nominal, dan batas awal tagihan. TX ID saja tidak membuktikan kepemilikan. Jangan memindahkan pembayaran bertanda ke dompet yang hanya mendukung alamat.
 
+### Pengujian API QRIS untuk pengembang
+
+[Jalankan uji Bank INA dan Nobu melalui Duitku](tools/qris-uat/README.md) dengan Node.js 24 atau lebih baru. Perintah `npm run test:ina` dan `npm run test:nobu` bekerja tanpa akses bank. Hasilnya tidak mengubah status pembayaran DrackPay.
+
 ### Uji QRIS di DRACK Pay
 
 Masuk ke [Uji QRIS](https://merchant.drackpay.online/qris/test) dari dasbor merchant. Buat tagihan, buka tautannya di tab lain, lalu pilih hasil di tab merchant. QR hanya memuat URL halaman uji. Pindai dengan kamera biasa. Halaman pembeli hanya membaca status dan memeriksanya setiap 10 detik selama masih menunggu. Ini simulasi internal tanpa jaringan perbankan, saldo, webhook pembayaran, pengiriman barang atau pengiriman KAS.
