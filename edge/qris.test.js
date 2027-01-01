@@ -192,12 +192,21 @@ test('automatic Wallet simulation requires matching settlement, survives retries
   assert.equal(invoice.status,201)
   const merchantOrder=await invoice.json()
   assert.notEqual(merchantOrder.id,id)
+  const simulator = '/api/qris/'+merchantOrder.id+'/simulator'
+  assert.deepEqual(await body(await shop(simulator)),{
+    sandbox:true,imageUrl:'https://api.sandbox.midtrans.com/v2/qris/'+providerId+'/qr-code'
+  })
+  assert.equal((await other(simulator)).status,404)
+  assert.equal((await shop('/api/qris/'+id+'/simulator')).status,404)
+  assert.equal((await w.call('pay',{},simulator)).status,404)
+  assert.equal((await w.call('merchant',{},simulator)).status,401)
   status='settlement'
   await w.until(Date.now()+30000)
   const history=await body(await shop('/api/qris'))
   assert.equal(history.orders.length,1)
   assert.equal(history.orders[0].id,merchantOrder.id)
   assert.equal(history.orders[0].status,'paid')
+  assert.equal((await shop(simulator)).status,409)
   assert.equal(history.orders[0].providerId,undefined)
   assert.equal(w.alarm(),null)
 })

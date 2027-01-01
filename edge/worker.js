@@ -7,6 +7,7 @@ import {commerce} from './commerce.js'
 import {billing,billingRoute} from './recurring.js'
 import {digital,goodsRoute} from './goods.js'
 import {swapPilot,swapRoute} from './swap.js'
+import {qrisTest,testPath} from './qris-test.js'
 import {qrisRoute,qrisSandbox} from './qris.js'
 import {administration} from './admin.js'
 import {visitor} from './visitor.js'
@@ -23,7 +24,7 @@ import {nearStore} from '../match.js'
 import files from './files.js'
 
 const shop='merchant.drackpay.online',pay='pay.drackpay.online'
-const shared=['/qr-lib.js','/invoice-qr.js','/qris-ui.js','/qris.css','/style.css','/assets/logo.png','/assets/Onest-var.woff2']
+const shared=['/qris-test.js','/qr-lib.js','/invoice-qr.js','/qris-ui.js','/qris.css','/style.css','/assets/logo.png','/assets/Onest-var.woff2']
 const headers={'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer',
   'X-Frame-Options':'DENY','Permissions-Policy':'camera=(), microphone=(), geolocation=()',
   'Strict-Transport-Security':'max-age=31536000','X-Robots-Tag':'noindex, nofollow',
@@ -78,6 +79,7 @@ export default {
       if(customer&&path==='/portal')return asset('portal.html')
       if(customer&&path==='/langganan')return asset('subscription.html')
       if(customer&&path==='/swap')return asset('swap-checkout.html')
+      if(customer&&path==='/qris/test')return asset('qris-test.html')
       if(customer&&path==='/qris')return asset('qris-checkout.html')
       if(!customer&&path==='/admin')return asset('admin.html')
       if(!customer&&path==='/login'){
@@ -86,8 +88,8 @@ export default {
       }
       if(!customer&&path==='/api/registration')return json({enabled:!!env.RESEND_API_KEY,method:'email'})
     }
-    if(customer&&path!=='/api/product'&&path!=='/api/portal'&&path!=='/api/qris/kas'&&path!==billingRoute&&path!==goodsRoute&&!invoice.test(path)&&!qrisRoute.test(path)&&!swapRoute.test(path))return json({error:'Not found'},404)
-    if(!customer&&!['/','/dashboard','/qris'].includes(path)&&!path.startsWith('/api/'))return json({error:'Not found'},404)
+    if(customer&&path!=='/api/product'&&path!=='/api/portal'&&path!=='/api/qris/kas'&&path!==billingRoute&&path!==goodsRoute&&!invoice.test(path)&&!testPath.test(path)&&!qrisRoute.test(path)&&!swapRoute.test(path))return json({error:'Not found'},404)
+    if(!customer&&!['/','/dashboard','/qris','/qris/test'].includes(path)&&!path.startsWith('/api/'))return json({error:'Not found'},404)
     if(swapRoute.test(path)){
       const forwarded = new Request(req)
       forwarded.headers.set('CF-IPCountry',req.cf?.country || 'XX')
@@ -125,6 +127,7 @@ export class Gateway extends DurableObject{
     this.near=nearStore(db)
     this.bsc=bscStore(db,this.near.add)
     this.swap=swapPilot(db,env,check,json,this.limit.bind(this))
+    this.qrisTest=qrisTest(db,check,json,this.limit.bind(this))
     this.qris=qrisSandbox(db,env,check,json,this.limit.bind(this))
     this.kas=kaspaStore(db,[],this.accounts.owner,this.near.add)
     this.admin=administration(db,env,this.mail,check,json,this.qris,this.kas.ledger)
@@ -228,6 +231,11 @@ export class Gateway extends DurableObject{
     const swapMatch=customer&&path.match(swapRoute)
     if(swapMatch)return this.swap(req,path,swapMatch,data,address)
     if(customer&&path==='/api/qris/kas')return this.qris.walletPurchase(req,data,peer)
+    const testOrder=path.match(testPath)
+    if(customer&&testOrder){
+      check(!post&&testOrder[1],404,'Not found')
+      return this.qrisTest.preview(testOrder[1],peer,active)
+    }
     const sandboxCheckout=customer&&path.match(qrisRoute)
     if(sandboxCheckout){
       check(!post,405,'Method not allowed')
@@ -287,6 +295,7 @@ export class Gateway extends DurableObject{
         const key=this.biz.key(bearer)
         check(key,401,'Unauthorized')
         active(key.merchant)
+        if(key.scope==='test'&&testOrder)return this.qrisTest.merchant(key.merchant,req,testOrder[1],data)
         if(key.scope==='test')return json(this.biz.sandbox(key.merchant,req,path,data))
         check(post?key.scope==='write'&&(path==='/api/invoices'||path.match(decision)?.[2]==='revoke'):
           path==='/api/methods'||path==='/api/invoices'||invoice.test(path)||path.startsWith('/api/report'),403,'Access denied')
@@ -297,6 +306,7 @@ export class Gateway extends DurableObject{
       if(path==='/login')return id?redirect('/dashboard'):asset('login.html')
       if(path==='/')return redirect(id?'/dashboard':'/login')
       if(path==='/dashboard')return id?asset('dashboard.html'):redirect('/login')
+      if(path==='/qris/test'&&!post)return id?asset('qris-test.html'):redirect('/login')
       if(path==='/qris'&&!id)return redirect('/login')
       check(id,401,'Unauthorized')
       const merchantEmail=this.mail.emailFor(id),emailAccount=!!merchantEmail
@@ -318,9 +328,18 @@ export class Gateway extends DurableObject{
         check(!this.goods.isDigital(id,data.id),409,'Use a direct invoice for digital delivery')
       return json(await this.biz.route(id,kind,data,merchantEmail))
       }
+      if(testOrder){
+        check(!req.headers.has('Authorization'),403,'Use a test key')
+        return this.qrisTest.merchant(id,req,testOrder[1],data)
+      }
       if(path==='/qris'&&!post){
         check(this.qris.allowed(merchantEmail),404,'QRIS Sandbox is not enabled for this account')
         return asset('qris-merchant.html')
+      }
+      const simulator=path.match(/^\/api\/qris\/([a-f0-9-]{36})\/simulator$/)
+      if(simulator){
+        check(!post&&!req.headers.has('Authorization'),403,'Access denied')
+        return this.qris.simulator(id,merchantEmail,simulator[1])
       }
       if(!post&&path==='/api/qris')return this.qris.history(id,merchantEmail)
       if(post&&path==='/api/qris')return this.qris.create(id,merchantEmail,req.headers.get('Idempotency-Key'),data)

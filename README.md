@@ -228,6 +228,22 @@ Deployment DRACK Pay menetapkan satu pemilik melalui `ADMIN_OWNER_SHA256` di wra
 
 Jika semua alamat toko untuk harga dan aset yang sama sedang dipakai, QR memakai `/checkout/v2#<invoice>`. DRACK Wallet menyertakan penanda publik 20 byte (awalan `44504701` dan 16 byte acak) dalam payload KAS atau setelah argumen transfer USDT BEP-20. Nominal tetap. Verifikasi mencocokkan transaksi dengan penanda, alamat, aset, nominal, dan batas awal tagihan. TX ID saja tidak membuktikan kepemilikan. Jangan memindahkan pembayaran bertanda ke dompet yang hanya mendukung alamat.
 
+### Uji QRIS di DRACK Pay
+
+Masuk ke [Uji QRIS](https://merchant.drackpay.online/qris/test) dari dasbor merchant. Buat tagihan, buka tautannya di tab lain, lalu pilih hasil di tab merchant. QR hanya memuat URL halaman uji. Pindai dengan kamera biasa. Halaman pembeli hanya membaca status dan memeriksanya setiap 10 detik selama masih menunggu. Ini simulasi internal tanpa jaringan perbankan, saldo, webhook pembayaran, pengiriman barang atau pengiriman KAS.
+
+Untuk menguji integrasi server, buat kunci uji di menu Pengembang. Gunakan kunci `dp_test_` di server penguji saja. Contoh dengan variabel lingkungan `DRACK_TEST_KEY` dan referensi unik per percobaan.
+
+```sh
+base=https://merchant.drackpay.online/api/qris/test
+curl -fsS "$base" -H "Authorization: Bearer $DRACK_TEST_KEY" -H 'Content-Type: application/json' -H 'Idempotency-Key: percobaan-0001' -d '{"amount":27500}'
+# Gunakan id dari respons, termasuk awalan qt_
+curl -fsS "$base/$id" -H "Authorization: Bearer $DRACK_TEST_KEY" -H 'Content-Type: application/json' -d '{"outcome":"success"}'
+curl -fsS "$base/$id" -H "Authorization: Bearer $DRACK_TEST_KEY"
+```
+
+Nominal Rp1.500 sampai Rp10.000.000 dalam rupiah bulat. Gunakan kembali kunci permintaan yang sama jika respons pembuatan terputus. Satu hasil akhir per tagihan. Nilai `outcome` yang tersedia adalah `success`, `failed`, `cancelled` dan `expired`. Respons selalu bertanda `sandbox: true`, `mode: internal` dan status berawalan `test_`. Jangan gunakan hasil uji sebagai bukti pembayaran. Masa berlaku 15 menit. Riwayat menampilkan 50 uji terbaru dalam 24 jam, maksimal 100 per toko per 24 jam. Baris lebih lama dibersihkan saat ada pembuatan berikutnya.
+
 ### QRIS Sandbox Midtrans
 
 Pilot Android **DeFi → Beli → Kaspa → QRIS uji** memerlukan kurs uji yang disimpan pemilik di panel **Beli KAS · Uji**. Pemilik juga membuat kode akses di panel itu dan membagikannya kepada penguji terpilih. Kode berdurasi tujuh hari dan pembuatan kode baru mengganti kode sebelumnya. Aplikasi tidak menyimpan kode di APK. Rute publik `GET /api/qris/kas` melaporkan status sandbox dan kurs uji. `POST /api/qris/kas` memerlukan kode sebagai bearer dan menghitung KAS dari kurs server. Panel pemilik menampilkan kesiapan tiap binding, kurs, dan kode akses tanpa menampilkan nilai secret. Pengaturan Midtrans Sandbox di bawah tetap diperlukan.
@@ -239,7 +255,7 @@ Pemilik admin dapat membuat tautan pembelian KAS uji di **Beli KAS · Uji**. Isi
 
 Uji QRIS pada Cloudflare Worker memakai akun Midtrans Sandbox dengan Core API QRIS aktif. Pasang `MIDTRANS_SANDBOX_SERVER_KEY` dan `QRIS_SANDBOX_MERCHANT_EMAIL` sebagai secrets Worker. Email harus sama dengan merchant DrackPay yang diizinkan menguji. Tanpa kedua binding, pembuatan tagihan dan API checkout uji tidak tersedia.
 
-Masuk ke dasbor merchant yang diizinkan dan buka **QRIS Sandbox**. Masukkan nominal rupiah, buka tautan uji, gunakan simulator Midtrans, lalu lihat status. Riwayat menampilkan hingga 50 tagihan merchant melalui `GET /api/qris`. Riwayat ini tidak memuat pesanan Wallet. API merchant `POST /api/qris` memerlukan autentikasi dan header `Idempotency-Key` berisi UUID. Body `{"amount":27500}` menggunakan rupiah bulat. Gunakan kunci yang sama saat mencoba ulang permintaan yang sama.
+Masuk ke dasbor merchant yang diizinkan dan buka **Midtrans Sandbox**. Masukkan nominal rupiah, buka tautan uji, salin URL gambar QR dari riwayat, tempel di [simulator Midtrans](https://simulator.sandbox.midtrans.com/v2/qris/index), lalu periksa status checkout. Hanya merchant pilot yang masuk dapat mengambil URL gambar penyedia saat tagihan menunggu. Jalur ini tetap memerlukan akses Midtrans Sandbox dan tidak pernah beralih ke simulasi internal secara otomatis. Riwayat menampilkan hingga 50 tagihan merchant melalui `GET /api/qris`. Riwayat ini tidak memuat pesanan Wallet. API merchant `POST /api/qris` memerlukan autentikasi dan header `Idempotency-Key` berisi UUID. Body `{"amount":27500}` menggunakan rupiah bulat. Gunakan kunci yang sama saat mencoba ulang permintaan yang sama.
 
 Checkout `https://pay.drackpay.online/qris#<id>` menampilkan QR dan membaca status melalui server. Server membaca status dari Midtrans melalui Core API Sandbox dan mencocokkan nomor pesanan, nominal, mata uang, metode serta ID transaksi. Tagihan uji terpisah dari laporan pembayaran KAS dan USDT. Endpoint penyedia dikunci ke sandbox dan tidak menerima dana nyata. Akun produksi, persetujuan merchant, dan alur rekonsiliasi produksi diperlukan sebelum menyediakan pembayaran QRIS sungguhan.
 

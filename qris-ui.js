@@ -43,6 +43,41 @@ if (form) {
         badge.className = item.status
         badge.textContent = labels[item.status]
         li.append(anchor, info, badge)
+        if (item.status === 'pending') {
+          const tools = document.createElement('div')
+          tools.className = 'simulator-tools'
+          const copy = document.createElement('button')
+          copy.type = 'button'
+          copy.textContent = 'Salin URL gambar QR'
+          copy.onclick = async () => {
+            copy.disabled = true
+            try {
+              const result = await api('/api/qris/' + item.id + '/simulator')
+              if (result.sandbox !== true || !/^https:\/\/api\.sandbox\.midtrans\.com\/v2\/qris\/[a-f0-9-]{36}\/qr-code$/i.test(result.imageUrl))
+                throw Error('Invalid sandbox URL')
+              try {
+                await navigator.clipboard.writeText(result.imageUrl)
+                copy.textContent = 'URL tersalin'
+              } catch {
+                const field = document.createElement('input')
+                field.readOnly = true
+                field.setAttribute('aria-label','URL gambar untuk simulator')
+                field.value = result.imageUrl
+                copy.replaceWith(field)
+                field.select()
+              }
+            } catch {
+              copy.textContent = 'Muat ulang riwayat'
+            } finally { copy.disabled = false }
+          }
+          const simulator = document.createElement('a')
+          simulator.href = 'https://simulator.sandbox.midtrans.com/v2/qris/index'
+          simulator.target = '_blank'
+          simulator.rel = 'noopener noreferrer'
+          simulator.textContent = 'Simulator Midtrans ↗'
+          tools.append(copy,simulator)
+          li.append(tools)
+        }
         return li
       }))
       summary.textContent = result.orders.length ? 'Hingga 50 tagihan terakhir. Pilih nominal untuk membuka checkout.' : 'Belum ada tagihan.'
