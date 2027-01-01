@@ -10,6 +10,8 @@ const hook=registerHooks({resolve(specifier,context,next){
   return code?{shortCircuit:true,url:'data:text/javascript,'+encodeURIComponent(code)}:next(specifier,context)
 }})
 const {default:worker,Gateway}=await import('./worker.js')
+// Tests that exercise the actual built pages can populate the shared, in-process asset map.
+export const testFiles=(await import('./files.js')).default
 hook.deregister()
 
 export const start=Date.parse('2027-01-01T00:00:00Z')

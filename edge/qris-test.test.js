@@ -2,7 +2,8 @@ import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
 import {Script} from 'node:vm'
-import {world,body} from './world.js'
+import {world,body,testFiles} from './world.js'
+import {checkQrisTest} from '../tools/qris-check.js'
 
 const base = '/api/qris/test'
 const start = {'Idempotency-Key':'test-order-0001'}
@@ -96,4 +97,20 @@ test('test screens load local scripts and render without a live payment URL',()=
     assert.ok(html.includes('id="'+id+'"'),id)
   assert.match(html,/SIMULASI · TANPA DANA/)
   assert.doesNotMatch(html,/https?:\/\//)
+})
+
+test('packaged QRIS test pages, scripts, login redirect and anonymous boundaries',async t=>{
+  // The build emits edge/files.js just as it does during deployment.
+  await import('./build.js')
+  const files=(await import('./files.js?packaged')).default
+  Object.assign(testFiles,files)
+  const w=await setup(t)
+  await checkQrisTest(url=>{
+    const {hostname,pathname,search}=new URL(url)
+    return w.call(hostname.split('.')[0],{},pathname+search)
+  })
+  const page=await w.shop('/qris/test')
+  assert.equal(page.status,200)
+  assert.match(await page.text(),/SIMULASI · TANPA DANA/)
+  assert.match(await (await w.shop('/dashboard')).text(),/href="\/qris\/test"/)
 })
