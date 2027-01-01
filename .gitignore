@@ -3,3 +3,7 @@ node_modules/
 .env*
 .wrangler/
 edge/files.js
+
+# Private Bank INA UAT profiles, captures and local Postman scripts
+.ina-uat/
+.nobu-uat/
