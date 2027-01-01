@@ -24,11 +24,16 @@
       <label>Nominal uji (Rp)
         <input name="amount" type="number" inputmode="numeric" min="1500" max="10000000" step="1" value="27500" required>
       </label>
+      <label>Nomor pesanan <small>(opsional)</small>
+        <input name="orderRef" maxlength="48" pattern="[A-Za-z0-9][A-Za-z0-9._\-]{0,47}" placeholder="Contoh INV-001" autocomplete="off" aria-describedby="ref-hint">
+        <small id="ref-hint">Hanya terlihat oleh toko. Gunakan nomor unik untuk setiap uji dalam 24 jam.</small>
+      </label>
       <button class="primary">Buat tagihan uji</button>
     </form>
     <div id="detail" hidden>
       <p id="amount"></p>
       <div id="state" role="status"></div>
+      <p id="order-ref" hidden></p>
       <p><code id="reference"></code></p>
       <small id="time"></small>
       <div id="qr"></div>
@@ -55,6 +60,25 @@
   </section>
   <section class="card" id="history" hidden>
     <div class="history-heading"><h2>Riwayat uji</h2><button id="reload-orders">Muat ulang</button></div>
+    <div class="history-filters">
+      <label>Cari pesanan
+        <input type="search" id="order-search" placeholder="Nomor atau ID uji" autocomplete="off">
+      </label>
+      <label>Status
+        <select id="order-filter">
+          <option value="">Semua status</option>
+          <option value="test_pending">Menunggu</option>
+          <option value="test_success">Berhasil</option>
+          <option value="test_failed">Gagal</option>
+          <option value="test_cancelled">Batal</option>
+          <option value="test_expired">Kedaluwarsa</option>
+        </select>
+      </label>
+    </div>
+    <div class="history-heading">
+      <small>24 jam terakhir · Maks. 100 uji</small>
+      <button id="export-orders" disabled>Unduh CSV</button>
+    </div>
     <p id="history-state" role="status"></p>
     <ol id="orders"></ol>
   </section>

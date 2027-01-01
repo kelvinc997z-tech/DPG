@@ -114,3 +114,42 @@ test('packaged QRIS test pages, scripts, login redirect and anonymous boundaries
   assert.match(await page.text(),/SIMULASI · TANPA DANA/)
   assert.match(await (await w.shop('/dashboard')).text(),/href="\/qris\/test"/)
 })
+
+test('test references stay private and unique per merchant, including across retries and expiry', async t=>{
+  const w=await setup(t)
+  const invoice={...price,orderRef:'INV-01_abc.1'}
+  const row=await (await w.shop(base,invoice,start)).json()
+  assert.equal(row.orderRef,invoice.orderRef)
+  assert.deepEqual(await body(await w.shop(base,invoice,start)),row)
+  const path=base+'/'+row.id
+  assert.equal((await body(await w.shop(path))).orderRef,invoice.orderRef)
+  assert.equal((await body(await w.call('pay',{},path))).orderRef,undefined)
+  assert.equal((await w.shop(base,price,start)).status,409)
+  assert.equal((await w.shop(base,{...invoice,orderRef:'other'},start)).status,409)
+  assert.equal((await w.shop(base,invoice,{'Idempotency-Key':'another-order'})).status,409)
+  assert.equal((await w.other(base,invoice,start)).status,201)
+  assert.equal((await w.other(path)).status,404)
+  assert.equal((await body(await w.shop(path,{outcome:'success'}))).orderRef,invoice.orderRef)
+  assert.equal((await body(await w.call('pay',{},path))).orderRef,undefined)
+  for (const orderRef of [null,'',0,{},'=2+3','-1','@test','+1','a,b','a\nb','z'.repeat(49)])
+    assert.equal((await w.shop(base,{...price,orderRef},start)).status,400)
+  await w.until(row.created+86400000)
+  assert.equal((await w.shop(base,invoice,start)).status,201)
+})
+
+test('migrating existing test orders keeps data and supports all 100 rows for the merchant view',async t=>{
+  const {qrisTest}=await import('./qris-test.js')
+  const w=await setup(t)
+  w.sql.exec('DROP TABLE qris_test_orders')
+  w.sql.exec('CREATE TABLE qris_test_orders(id TEXT PRIMARY KEY,merchant TEXT,request TEXT,amount INTEGER,created INTEGER,outcome TEXT,changed INTEGER, UNIQUE(merchant,request))')
+  const insert=w.sql.prepare('INSERT INTO qris_test_orders VALUES(?,?,?,?,?,NULL,NULL)')
+  for (let i=0;i<100;i++) insert.run('qt_'+String(i).padStart(32,'0'),'first','legacy-'+i,1500,Date.now()-i)
+  for (let i=0;i<2;i++) qrisTest(w.sql)
+  const list=async suffix=>(await body(await w.shop(base+suffix))).orders
+  assert.equal((await list('')).length,50)
+  const all=await list('?limit=100')
+  assert.equal(all.length,100)
+  assert.equal(all[99].orderRef,undefined)
+  assert.deepEqual((await body(await w.other(base+'?limit=100'))).orders,[])
+  assert.equal((await w.shop(base,price,start)).status,429)
+})

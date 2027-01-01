@@ -104,6 +104,10 @@ nav a{padding:8px 12px;font-size:14px;text-decoration:none}nav a:hover{text-deco
 #kas-checks li{border-radius:16px;border:1px solid var(--line);padding:16px;min-width:0}
 #kas-checks span{display:block;margin-top:6px;font-size:13px;color:#ffcd86;overflow-wrap:anywhere}
 #kas-checks .ready span{color:var(--mint)}
+#kas-notifications{margin-block:16px;overflow-wrap:anywhere;font-size:14px;line-height:1.55}
+#kas-notifications summary{cursor:pointer;font-weight:600}
+#kas-notifications p{margin-top:8px}
+#kas-notifications code{color:var(--mint);user-select:all}
 #kas-orders article p{overflow-wrap:anywhere}
 #kas-buy form:not([hidden]),#kas-orders article{border:1px solid var(--line);background:#1c2221;padding:clamp(16px,3vw,24px);border-radius:20px;margin:16px 0;display:grid;gap:12px}
 #kas-buy form button,#kas-orders .link{justify-self:start}

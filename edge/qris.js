@@ -4,6 +4,7 @@ import {atomic} from '../atomic.js'
 
 // Midtrans Core API Sandbox. The origin is fixed so this integration cannot charge real funds.
 const origin = 'https://api.sandbox.midtrans.com'
+export const qrisNotificationPath = '/api/qris/midtrans/notify'
 const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i
 export const qrisRoute = /^\/api\/qris\/([a-f0-9-]{36})(\/image)?$/
 const states = {
@@ -83,6 +84,8 @@ export function qrisSandbox(db, env, check, json, limit, providerFactory = midtr
     id TEXT PRIMARY KEY REFERENCES qris_sandbox(id), source TEXT NOT NULL, created INTEGER NOT NULL,
     rate INTEGER, due INTEGER)`)
   db.exec('CREATE INDEX IF NOT EXISTS qris_due ON qris_watch(due)')
+  db.exec('CREATE TABLE IF NOT EXISTS qris_notifications(id TEXT PRIMARY KEY REFERENCES qris_sandbox(id), status TEXT NOT NULL, verified INTEGER NOT NULL)')
+  const signatureKey = env.MIDTRANS_SANDBOX_SIGNATURE_KEY?.trim()
   const watch = id => db.prepare('SELECT * FROM qris_watch WHERE id=?').get(id)
   const purchase = id => db.prepare('SELECT * FROM kas_purchase_tests WHERE id=?').get(id)
   const configured = {midtrans: !!env.MIDTRANS_SANDBOX_SERVER_KEY?.trim(), merchant: !!env.QRIS_SANDBOX_MERCHANT_EMAIL?.trim()}
@@ -98,6 +101,10 @@ export function qrisSandbox(db, env, check, json, limit, providerFactory = midtr
     atomic(db, () => {
       const now = Date.now(), job = watch(id), row = read(id)
       check(result && (!row.providerId || row.providerId === result.providerId), 503, 'Payment not found')
+      // A delayed pending response must not reopen a closed checkout or roll back a refund.
+      check(result.status !== 'pending' || ['creating','pending'].includes(row.status),503,'Inconsistent pending status')
+      if (row.status === 'refunded' || row.status === 'partially_refunded')
+        check(result.status === row.status || result.status === 'refunded',409,'Payment already refunded')
       db.prepare('UPDATE qris_sandbox SET providerId=?,status=?,updated=? WHERE id=?')
         .run(result.providerId, result.status, now, id)
       if (!job) return
@@ -158,6 +165,34 @@ export function qrisSandbox(db, env, check, json, limit, providerFactory = midtr
 
   return {
     allowed,
+    async notify(data) {
+      check(enabled && signatureKey,503,'Sandbox notifications disabled')
+      const {order_id, transaction_id, gross_amount, status_code, signature_key} = data
+      check(typeof order_id === 'string' && order_id.startsWith('drack-qris-') &&
+        typeof transaction_id === 'string' && uuid.test(transaction_id) &&
+        typeof gross_amount === 'string' && /^\d{1,8}(?:\.00)?$/.test(gross_amount) &&
+        typeof status_code === 'string' && /^\d{3}$/.test(status_code) &&
+        data.payment_type === 'qris' && data.currency === 'IDR',400,'Invalid QRIS notification')
+      const id = order_id.slice('drack-qris-'.length)
+      check(uuid.test(id),400,'Invalid order ID')
+      // Sign the original strings, including the decimal places in gross_amount.
+      const expected = createHash('sha512').update(order_id + status_code + gross_amount + signatureKey).digest()
+      check(typeof signature_key === 'string' && /^[a-f0-9]{128}$/i.test(signature_key) &&
+        timingSafeEqual(expected, Buffer.from(signature_key,'hex')),403,'Invalid signature')
+      // A status request that began before the notification may still see the previous state.
+      if (inFlight.has(id)) await inFlight.get(id)
+      const row = read(id)
+      check(row && row.amount === Number(gross_amount),404,'Sandbox invoice not found')
+      check(row.providerId,503,'Charge not ready')
+      check(row.providerId === transaction_id,409,'Transaction mismatch')
+      // Only a fresh, verified GET Status can change the order. Never trust transaction_status here.
+      await refresh(row)
+      const current = read(id)
+      db.prepare('INSERT INTO qris_notifications(id,status,verified) VALUES(?,?,?) ' +
+        'ON CONFLICT(id) DO UPDATE SET status=excluded.status,verified=excluded.verified ' +
+        'WHERE status<>excluded.status').run(id,current.status,Date.now())
+      return json({sandbox:true,received:true})
+    },
     next() {
       if (!enabled) return null
       return db.prepare('SELECT due FROM qris_watch WHERE due IS NOT NULL ORDER BY due LIMIT 1').get()?.due ?? null
@@ -195,7 +230,9 @@ export function qrisSandbox(db, env, check, json, limit, providerFactory = midtr
     },
     // Owner-only manual quotes. Sandbox receipts never authorize a blockchain transfer.
     async purchases(actor, data) {
-      if (!data) return json({enabled, configured, walletReady:!!walletEnabled(settings()), walletRate:settings().rate ?? null, codeExpires:settings().codeExpires ?? null, orders:db.prepare(`SELECT q.id,q.status,q.amount,q.providerId,k.*,w.source,w.rate
+      if (!data) return json({enabled, configured,
+        notifications:{configured:!!signatureKey,lastVerified:db.prepare('SELECT MAX(verified) AS time FROM qris_notifications').get().time},
+        walletReady:!!walletEnabled(settings()), walletRate:settings().rate ?? null, codeExpires:settings().codeExpires ?? null, orders:db.prepare(`SELECT q.id,q.status,q.amount,q.providerId,k.*,w.source,w.rate
         FROM kas_purchase_tests k JOIN qris_sandbox q ON q.id=k.id LEFT JOIN qris_watch w ON w.id=q.id ORDER BY k.created DESC LIMIT 100`).all()})
       const {action, id, amount, address, units, rate} = data
       if (action==='set-rate') {
