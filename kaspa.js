@@ -1,3 +1,4 @@
+import {settlements} from './edge/settlement.js'
 import {atomic} from './atomic.js'
 import {revocation} from './revoke.js'
 import {payable,near} from './match.js'
@@ -107,6 +108,9 @@ export function kaspaStore(db,addresses,owner=()=>null,missed=()=>{}){
   // A round of checks reads the orders that are open, not every order ever made.
   db.exec('CREATE INDEX IF NOT EXISTS kas_claimed ON kas_orders(checkedAt) WHERE paidAt IS NULL AND tx IS NOT NULL')
   db.exec('CREATE INDEX IF NOT EXISTS kas_recipient ON kas_orders(recipient)')
+  const ledger=settlements(db,requireValue,validKaspa,payoutProof)
+  const target=row=>ledger.snapshot(row.id)?.treasury||row.recipient
+  const treasuryInput=tx=>tx.inputs.some(i=>i.previous_outpoint_address&&db.prepare('SELECT 1 FROM kas_policy WHERE address=?').get(i.previous_outpoint_address))
   const {revoke:revokeOrder,accept,outranked,contested,shadowed}=revocation(db,'kas_orders',row=>view(row&&{...row,shared:1}))
   const fields='id,requestId,recipient,units,created,startScore,tx,blockHash,paidAt,checkedAt,orderRef'
   const invoices=`(SELECT ${fields},NULL AS senderKey,NULL AS revokedAt,NULL AS price,0 AS shared FROM kas_invoices UNION ALL SELECT ${fields},senderKey,revokedAt,price,1 AS shared FROM kas_orders)`
@@ -117,7 +121,8 @@ export function kaspaStore(db,addresses,owner=()=>null,missed=()=>{}){
     if(!row)return
     const {requestId,startScore,senderKey,...invoice}=row
     const payments=counted(row.id), units=BigInt(row.units), received=sum(payments)
-    return {...invoice,price:row.price??row.units,...(senderKey?.startsWith("tag:")?{paymentTag:senderKey.slice(4)}:senderKey?{senderBound:true}:{}),token:'KAS',chain:'kaspa-mainnet',
+    const plan=ledger.snapshot(row.id)
+    return {...invoice,...(plan?{recipient:plan.treasury,settlement:{fee:String(plan.fee),net:String(plan.net)}}:{}),price:row.price??row.units,...(senderKey?.startsWith("tag:")?{paymentTag:senderKey.slice(4)}:senderKey?{senderBound:true}:{}),token:'KAS',chain:'kaspa-mainnet',
       tx:payments[0]?.tx??null,blockHash:payments[0]?.blockHash??null,
       status:row.revokedAt?'revoked':row.paidAt?'paid':!received?'pending':received<units?'underpaid':'confirming',
       received:String(received),
@@ -139,6 +144,7 @@ export function kaspaStore(db,addresses,owner=()=>null,missed=()=>{}){
     return atomic(db,()=>{
       guard()
       if(!byRequest(requestId)){
+        requireValue(!ledger.policy().enabled,409,"Retry invoice creation")
         const recipient=pool.find(a=>!db.prepare('SELECT 1 FROM kas_invoices WHERE recipient=?').get(a))
         requireValue(recipient,409,'No unused Kaspa addresses')
         requireValue(!expected||expected===recipient,409,'Receiving address changed')
@@ -163,11 +169,14 @@ export function kaspaStore(db,addresses,owner=()=>null,missed=()=>{}){
       }
       guard()
       requireValue(!db.prepare('SELECT 1 FROM kas_invoices WHERE recipient=? AND paidAt IS NULL').get(recipient),409,'Legacy invoice still open')
-      const units=unique?payable(price,8,n=>db.prepare('SELECT 1 FROM kas_orders WHERE recipient=? AND units=?').get(recipient,n)):price
+      const policy=ledger.policy()
+      const units=unique?payable(price,8,n=>(policy.enabled&&ledger.taken(policy.address,n))||db.prepare('SELECT 1 FROM kas_orders WHERE recipient=? AND units=?').get(recipient,n)):price
       requireValue(paymentTag||!db.prepare('SELECT 1 FROM kas_orders WHERE recipient=? AND units=? AND paidAt IS NULL AND revokedAt IS NULL AND (senderKey IS NULL OR ? IS NULL OR senderKey=?)').get(recipient,units,senderKey,senderKey),409,'An invoice for this amount is still open')
       db.prepare('INSERT INTO kas_orders(id,requestId,recipient,units,created,startScore,orderRef,senderKey,price) VALUES(?,?,?,?,?,?,?,?,?)')
         .run('0x'+randomBytes(32).toString('hex'),requestId,recipient,units,Date.now(),start,orderRef,senderKey,unique?price:null)
-      const created=view(byRequest(requestId))
+      const fresh=byRequest(requestId)
+      ledger.lock(fresh,owner(recipient),policy)
+      const created=view(fresh)
       issued?.(created)
       return created
     })
@@ -188,7 +197,9 @@ export function kaspaStore(db,addresses,owner=()=>null,missed=()=>{}){
         requireValue(!live.tx||live.tx===(claim||row.tx),409,'Order already has a transaction')
         if(live.paidAt)return
       }
-      for(const {tx,amount} of incoming(txs,row.recipient)){
+      for(const {tx,amount} of incoming(txs,target(live))){
+        if(treasuryInput(tx)||db.prepare('SELECT 1 FROM kas_settlements WHERE tx=?').get(tx.transaction_id))continue
+        if(ledger.snapshot(live.id)&&(!tx.inputs.every(i=>i.previous_outpoint_address)||amount!==BigInt(live.units)))continue
         if(row.shared&&(tx.transaction_id!==(claim||live.tx)||amount!==BigInt(row.units)))continue
         if(!matchesPayload(live,tx))continue
         if(live.senderKey&&!live.senderKey.startsWith('tag:')&&(!tx.inputs[0]?.previous_outpoint_address||
@@ -265,11 +276,11 @@ export function kaspaStore(db,addresses,owner=()=>null,missed=()=>{}){
       if(!row.paidAt){
         const tip=await score()
         const tx=await mainnet('/transactions/'+hash+'?resolve_previous_outpoints=light')
-        const amount=incoming([tx],row.recipient)[0]?.amount
-        if(merchant&&!row.tx&&row.price&&amount&&near(row.units,amount,8)){
+        const amount=incoming([tx],target(row))[0]?.amount
+        if(merchant&&!ledger.snapshot(row.id)&&!row.tx&&row.price&&amount&&near(row.units,amount,8)){
           requireValue(!db.prepare('SELECT 1 FROM kas_orders WHERE recipient=? AND units=? AND id<>? AND price<>units').get(row.recipient,String(amount),row.id),409,'Transfer matches another order')
           row={...row,units:String(amount)}
-        }else if(row.price&&amount&&near(row.units,amount,8)&&tx.transaction_id===hash&&tx.is_accepted===true&&tx.accepting_block_blue_score>row.startScore)missed('KAS',row.recipient,hash,amount)
+        }else if(!ledger.snapshot(row.id)&&row.price&&amount&&near(row.units,amount,8)&&tx.transaction_id===hash&&tx.is_accepted===true&&tx.accepting_block_blue_score>row.startScore)missed('KAS',row.recipient,hash,amount)
         record(row,{txs:[tx],complete:false},tip,hash)
         requireValue(counted(row.id).some(p=>p.tx===hash),422,'Transfer does not match order or is not yet accepted')
       }
@@ -324,8 +335,8 @@ export function kaspaStore(db,addresses,owner=()=>null,missed=()=>{}){
       const row=get(job.id)
       if(row&&!row.tx&&shadowed(row))found.set(job.id,{})
       else if(!row?.shared||(row.senderKey&&!row.senderKey.startsWith('tag:'))||row.paidAt||row.tx||outranked(row))found.set(job.id,{row:view(row)})
-      else if(shops.has(row.recipient))shops.get(row.recipient).push({row,since:Math.max(row.created,job.cursor||0)})
-      else if(shops.size<2)shops.set(row.recipient,[{row,since:Math.max(row.created,job.cursor||0)}])
+      else if(shops.has(target(row)))shops.get(target(row)).push({row,since:Math.max(row.created,job.cursor||0)})
+      else if(shops.size<2)shops.set(target(row),[{row,since:Math.max(row.created,job.cursor||0)}])
     }
     if(!shops.size)return {found}
     let checks=4
@@ -341,7 +352,7 @@ export function kaspaStore(db,addresses,owner=()=>null,missed=()=>{}){
             !db.prepare('SELECT 1 FROM kas_payments WHERE tx=?').get(tx.transaction_id))
           // Two equal transfers are not told apart here, so the TX ID decides which one was meant.
           // An amount of its own can only mean this order, so then the first transfer pays it.
-          if(row.price)for(const {tx,amount} of paid)
+          if(row.price&&!ledger.snapshot(row.id))for(const {tx,amount} of paid)
             if(near(row.units,amount,8)&&tx.is_accepted===true&&tx.accepting_block_blue_score>row.startScore)missed('KAS',recipient,tx.transaction_id,amount)
           if(row.price&&matches.length)matches.splice(0,matches.length-1)
           if(matches.length===1&&tip>=matches[0].tx.accepting_block_blue_score){
@@ -354,23 +365,27 @@ export function kaspaStore(db,addresses,owner=()=>null,missed=()=>{}){
       return {found}
     }catch{return {found,failed:true}}
   }
-  async function payoutProof({recipient,units,created},hash){
+  async function payoutProof({recipient,units,created,treasury},hash){
     requireValue(typeof hash==='string'&&hex.test(hash)&&validKaspa(recipient),400,'Invalid TX ID')
     const tx=await mainnet('/transactions/'+hash+'?resolve_previous_outpoints=light')
     requireValue(tx?.transaction_id===hash&&tx.subnetwork_id===native&&tx.inputs?.length>0&&
       tx.inputs.every(i=>!!i.previous_outpoint_address)&&Array.isArray(tx.outputs)&&
       tx.outputs.every(o=>Number.isSafeInteger(o.amount)&&o.amount>0),409,'Payout mismatch')
     const from=tx.inputs[0].previous_outpoint_address
+    if(treasury)requireValue(from===treasury&&tx.outputs.every(o=>o.script_public_key_address===recipient||o.script_public_key_address===treasury),409,'Settlement source or destination mismatch')
+    else requireValue(!treasuryInput(tx),409,'Reserved treasury')
     requireValue(validKaspa(from)&&tx.inputs.every(i=>i.previous_outpoint_address===from)&&
       incoming([tx],recipient)[0]?.amount===BigInt(units),409,'Payout mismatch')
     const accepted=tx.accepting_block_blue_score
     requireValue(tx.is_accepted===true&&typeof tx.accepting_block_hash==='string'&&hex.test(tx.accepting_block_hash)&&
       Number.isSafeInteger(accepted)&&accepted>0,425,'Waiting for Kaspa confirmations')
     requireValue(Number.isSafeInteger(tx.block_time)&&tx.block_time>=created,409,'Transfer predates schedule')
-    requireValue(await score()-accepted>=CONFIRMATIONS,425,'Waiting for Kaspa confirmations')
+    const confirmed=await score()-accepted>=CONFIRMATIONS
+    if(treasury&&!confirmed)return {from,pending:true,blockHash:tx.accepting_block_hash}
+    requireValue(confirmed,425,'Waiting for Kaspa confirmations')
     return {from,blockHash:tx.accepting_block_hash}
   }
-  return {payoutProof,revoke,accept,contested,find,create,createOrder,verify,view,get,byRequest,watch,sweep,waiting,
+  return {ledger,payoutProof,revoke,accept,contested,find,create,createOrder,verify,view,get,byRequest,watch,sweep,waiting,
     list:(limit=100,pool=addresses)=>db.prepare(`SELECT * FROM ${invoices}
       WHERE recipient IN (SELECT value FROM json_each(?)) ORDER BY created DESC LIMIT ?`)
       .all(JSON.stringify(pool),limit).map(view)}

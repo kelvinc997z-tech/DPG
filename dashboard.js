@@ -117,6 +117,7 @@ const translations={
   'Remove subscription first':'Hapus jadwal langganan pelanggan ini terlebih dahulu.',
   'Invoice already linked':'Tagihan sudah terhubung ke pelanggan lain.',
   'Payout mismatch':'Tujuan, nominal, atau data transaksi tidak sesuai dengan jadwal.',
+  'Price must exceed KAS fee':'Harga harus lebih besar dari biaya pencairan KAS.',
   'Transfer predates schedule':'Transfer terjadi sebelum jadwal berlaku.',
   'Waiting for Kaspa confirmations':'Menunggu konfirmasi Kaspa. Cek lagi nanti tanpa mengirim ulang.',
   'Unregistered sending wallet':'Dompet pengirim belum terdaftar di toko ini.',
@@ -669,6 +670,7 @@ function describe(){
     $('previewRef').textContent=form.elements.orderRef.value.trim()
     $('previewNetwork').textContent=network(assetOf(token).chain)
     $('previewRecipient').textContent=recipient(token)||'—'
+    if(token==='KAS'&&methods.kasPolicy?.enabled)$('previewRecipient').textContent+=t(' · Pencairan manual setelah dipotong ',' · Manual settlement less ')+amount(methods.kasPolicy.fee,'KAS')
     let shown='— '+token
     try{shown=amount(units(form.elements.amount.value,token),token)}catch{}
     $('previewAmount').textContent=shown
@@ -939,7 +941,9 @@ function invoiceParts(row){
     fact(late(row)?t('Dana diterima','Received'):t('Lunas','Paid'),moment(row.paidAt)),
     kas&&fact(t('Terakhir diperiksa','Last checked'),moment(row.checkedAt)||t('Belum pernah','Not yet')),
     fact(t('ID tagihan','Invoice ID'),row.id,{mono:true}),
-    fact(kas||bsc?t('Alamat dompet toko','Store wallet address'):t('Alamat penerima','Receiving address'),row.recipient,{mono:true}),
+    row.settlement&&fact(t('Biaya DRACK Pay','DRACK Pay fee'),amount(row.settlement.fee,'KAS')),
+    row.settlement&&fact(t('Nilai bersih · cek pencairan di Pengaturan','Net · track payout in Settings'),amount(row.settlement.net,'KAS')),
+    fact(row.settlement?t('Dompet DRACK Pay','DRACK Pay wallet'):kas||bsc?t('Alamat dompet toko','Store wallet address'):t('Alamat penerima','Receiving address'),row.recipient,{mono:true}),
     !kas&&!bsc&&fact(t('Kontrak pembayaran','Payment contract'),row.contract,{mono:true}),
     !kas&&fact(t('Kontrak token','Token contract'),bsc?row.contract:row.tokenAddress,{mono:true}),
     fact(t('Hash blok','Block hash'),row.blockHash,{mono:true}))))
@@ -1264,7 +1268,7 @@ async function workspace(kind,report){
   if(kind==='analytics')return analytics(report)
   if(kind==='settings')return [box(methods.shop||'DRACK Pay',...report.assets.map(a=>entry(a.token,network(a.chain),
     el('span',{class:'address'},recipient(a.token)||t('Belum ada alamat','No address yet')),
-    methods.emailAccount&&action(recipient(a.token)?t('Ganti alamat','Change address'):t('Tambah alamat','Add address'),()=>editAddress(a)))),el('a',{href:'#team'},t('Kelola tim','Manage team'))),methods.emailAccount&&await storePanel()]
+    methods.emailAccount&&action(recipient(a.token)?t('Ganti alamat','Change address'):t('Tambah alamat','Add address'),()=>editAddress(a)))),el('a',{href:'#team'},t('Kelola tim','Manage team'))),methods.emailAccount&&await merchantSettlement(),methods.emailAccount&&await storePanel()]
   if(!methods.emailAccount)return [box(t('Akun email diperlukan','Email account required'),note(t('Masuk dengan email merchant untuk mengakses menu ini.','Sign in with a merchant email to access this page.')))]
   if(kind==='verification'){
     const [ui,items]=await Promise.all([import('./verification.js'),business(kind)])
@@ -1680,5 +1684,28 @@ function merchantSwap(){
       entry(o.amount+' USDT → '+o.receive+' KAS',labels[o.status]+' · '+o.id,el('button',{onclick:perform(async()=>showOrder(await api('orders/'+o.id)))},t('Lihat','View')))))
   })
   queueMicrotask(loadConfig)
+  return panel
+}
+
+async function merchantSettlement(){
+  const panel=box(t('Pencairan KAS','KAS settlement'))
+  async function page(before){
+    const {rows,policy,totals,next}=await business('settlements'+(before?'?before='+before:''))
+    panel.querySelector('.more')?.remove()
+    const kas=n=>amount(n,'KAS')
+    if(!before){
+      panel.append(note(policy.enabled?t('DRACK Pay menerima dana lalu mengirim hasil bersih ke dompet toko. Biaya per pembayaran baru ','DRACK Pay receives funds and sends the net amount to your wallet. Fee per new payment ')+kas(policy.fee):t('Tagihan baru dibayar langsung ke toko.','New invoices pay the store directly.')),
+        entry(t('Belum dicairkan','Awaiting payout'),kas(totals.due)),entry(t('Sudah dikirim','Sent'),kas(totals.sent)))
+    }
+    for(const r of rows)panel.append(entry((r.orderRef||r.invoice)+' · '+kas(r.net),
+      kas(r.gross)+' − '+kas(r.fee)+' · '+(r.completed?t('Terkirim','Sent'):r.tx?t('Menunggu konfirmasi','Confirming'):r.started?t('Diproses','Processing'):t('Menunggu','Pending')),
+      r.tx&&el('code',{class:'address'},r.tx)))
+    if(next){
+      const more=action(t('Tampilkan lagi','Show more'),()=>page(next))
+      more.classList.add('more')
+      panel.append(more)
+    }
+  }
+  await page()
   return panel
 }

@@ -28,7 +28,7 @@ function row(table,...cells){
   }))
 }
 let user,stores=[],challenge,tab,offset=0,sequence=0
-const errors={'Review reason required':'Pilih alasan untuk merchant.','Review required':'Konfirmasikan pemeriksaan data terlebih dahulu.','Application changed':'Status berubah. Muat ulang pengajuan.','Partner unavailable':'Mitra belum tersedia untuk layanan dan negara ini.','Invalid application details':'Isi catatan 3–240 karakter.','Merchant frozen':'Akun merchant dibekukan.','Invalid or expired code':'Kode salah atau kedaluwarsa.','Invalid email':'Periksa alamat email.','Account conflict':'Daftar akun berubah atau email sudah terdaftar. Muat ulang daftar.','Access denied':'Akses ditolak.','Invalid scope':'Pilih toko untuk akun staf.','Email unavailable':'OTP belum dapat dikirim.'}
+const errors={'Stale fee policy':'Pengaturan sudah berubah. Muat ulang halaman.','Invalid fee':'Masukkan biaya 0 sampai 1.000 KAS.','Invalid treasury':'Gunakan alamat Kaspa mainnet khusus perusahaan yang belum terdaftar sebagai dompet toko.','Waiting for Kaspa confirmations':'Menunggu konfirmasi Kaspa. Periksa TX ID yang sama nanti. Jangan kirim ulang.','Settlement source or destination mismatch':'Periksa alamat sumber, penerima, dan kembalian. Jangan kirim ulang.','Transfer already claimed':'TX ID sudah tercatat.','Payout mismatch':'Periksa TX ID, alamat, dan nominal bersih. Jangan kirim ulang.','Already settled':'Sudah dicairkan. Muat ulang daftar.','Settlement already started':'Pencairan sudah dimulai. Muat ulang daftar.','Review reason required':'Pilih alasan untuk merchant.','Review required':'Konfirmasikan pemeriksaan data terlebih dahulu.','Application changed':'Status berubah. Muat ulang pengajuan.','Partner unavailable':'Mitra belum tersedia untuk layanan dan negara ini.','Invalid application details':'Isi catatan 3–240 karakter.','Merchant frozen':'Akun merchant dibekukan.','Invalid or expired code':'Kode salah atau kedaluwarsa.','Invalid email':'Periksa alamat email.','Account conflict':'Daftar akun berubah atau email sudah terdaftar. Muat ulang daftar.','Access denied':'Akses ditolak.','Invalid scope':'Pilih toko untuk akun staf.','Email unavailable':'OTP belum dapat dikirim.'}
 async function api(path,body){
   const response=await fetch('/api/admin/'+path,body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{})
   if(response.status===401){
@@ -334,7 +334,8 @@ async function openTab(name){
     if(!list.length)$('applications').textContent='Belum ada pengajuan.'
   }
   if(tab==='transactions')await transactions()
-  if(tab==='settings'){scope();await accounts();await audit();await invitations()}
+  if(tab==='settlements')await settlements()
+  if(tab==='settings'){await readPolicy();scope();await accounts();await audit();await invitations()}
 }
 for(const item of tabs)item.onclick=run(()=>openTab(item.dataset.tab))
 $('refresh').onclick=run(async()=>{await loadStores();await openTab(tab||'merchants')})
@@ -405,3 +406,59 @@ $('kas-quote').onsubmit=run(async()=>{
   $('kas-quote').reset()
   await openTab('kas-buy')
 })
+
+const kasText=n=>amount({token:'KAS',units:String(n)})
+async function readPolicy(){
+  const {policy:p}=await api('settlements')
+  const form=$('kasPolicy')
+  form.dataset.version=p.version
+  form.elements.address.value=p.address
+  form.elements.fee.value=(p.fee/1e8).toFixed(8).replace(/\.?0+$/,'')
+  form.elements.enabled.checked=!!p.enabled
+  $('policyState').textContent=p.enabled?'Aktif · '+kasText(p.fee)+' per pembayaran':'Nonaktif · Pembeli membayar langsung ke toko.'
+}
+$('kasPolicy').onsubmit=run(async()=>{
+  const form=$('kasPolicy'),fields=form.elements
+  const raw=fields.fee.value.trim().replace(',','.')
+  if(!/^\d{1,4}(\.\d{1,8})?$/.test(raw))throw Error('Masukkan nominal dengan maksimal 8 desimal.')
+  const fee=Math.round(Number(raw)*1e8),address=fields.address.value.trim(),enabled=fields.enabled.checked
+  if(!confirm(enabled?'Terima seluruh pembayaran KAS baru di '+address+' dengan biaya '+kasText(fee)+'?':'Kembalikan tagihan KAS baru ke pembayaran langsung?'))return
+  await api('settlements',{action:'configure',version:Number(form.dataset.version),fee,address,enabled})
+  await readPolicy()
+})
+async function settlements(before){
+  const {rows,totals,next}=await api('settlements'+(before?'?before='+before:''))
+  $('kasTotals').textContent='Belum dicairkan '+kasText(totals.due)+' · Sudah dikirim '+kasText(totals.sent)+' · Biaya bruto '+kasText(totals.fees)
+  const queue=$('kasQueue')
+  if(!before)queue.replaceChildren()
+  queue.querySelector('.more')?.remove()
+  if(!rows.length)queue.append(el('p','Belum ada pembayaran terkonfirmasi.'))
+  for(const r of rows){
+    const box=el('article',el('strong',r.shop+' · '+(r.orderRef||r.invoice)),el('small',date(r.paidAt)+' · TX masuk '+r.incoming),
+      el('p','Pembayaran '+kasText(r.gross)+' · Biaya '+kasText(r.fee)),el('strong','Bersih '+kasText(r.net)))
+    if(r.completed)box.append(el('small','Terkirim '+date(r.completed)+' · '+r.tx))
+    else if(r.frozen)box.append(el('p','Merchant dibekukan'))
+    else if(!r.started)box.append(button('Mulai pencairan',run(async()=>{
+      if(!confirm('Siapkan pencairan '+kasText(r.net)+' untuk '+r.shop+'? Dana dikirim manual.'))return
+      await api('settlements',{action:'start',invoice:r.invoice})
+      await settlements()
+    })))
+    else{
+      const input=el('input')
+      input.placeholder='TX ID pencairan'
+      if(r.tx){input.value=r.tx;input.readOnly=true}
+      input.setAttribute('aria-label',input.placeholder)
+      box.append(el('small',r.tx?'Menunggu konfirmasi jaringan. Jangan kirim ulang.':'Dimulai '+date(r.started)+' · Pastikan belum dikirim sebelum transfer.'),
+        el('p','Dari '+r.treasury),el('p','Ke '+r.destination),input,button('Verifikasi TX ID',run(async()=>{
+          await api('settlements',{action:'verify',invoice:r.invoice,tx:input.value.trim().toLowerCase()})
+          await settlements()
+        })))
+    }
+    queue.append(box)
+  }
+  if(next){
+    const more=button('Tampilkan lagi',run(()=>settlements(next)))
+    more.classList.add('more')
+    queue.append(more)
+  }
+}

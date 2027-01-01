@@ -1,5 +1,17 @@
 # DRACK Pay — PT Drack Things Indonesia
 
+## Model bisnis dan pencairan KAS di Cloudflare
+
+DRACK Pay menyediakan verifikasi pembayaran langsung serta opsi penitipan dan pencairan manual KAS. USDT tetap masuk langsung ke merchant. Penitipan KAS nonaktif secara bawaan. Penerimaan dana untuk pihak lain mengubah kewajiban operasional dan hukum. Tinjau perizinan, wilayah layanan, persetujuan merchant, perlindungan aset, verifikasi usaha, pemantauan transaksi, rekonsiliasi dan penanganan sengketa sebelum mengaktifkan. Larangan pembayaran kripto domestik Indonesia dalam ketentuan tetap berlaku.
+
+1. Pemilik membuka Admin → Pengaturan → Settlement KAS. Isi alamat publik mainnet milik perusahaan yang terpisah dari alamat toko, verifikasi kepemilikannya di luar aplikasi, lalu periksa tarif (awal 2 KAS). Jangan masukkan kunci privat ke server. Perubahan berlaku untuk semua tagihan KAS baru. Pertahankan akses ke alamat lama selama ada tagihan yang bisa dibayar atau kewajiban tersisa.
+2. Saat aktif, alamat penerima checkout adalah DRACK Pay. Alamat tujuan pencairan tetap alamat toko saat penerbitan. Harga harus melebihi tarif. Nominal pembayaran mencakup angka unik di bawah 0,01 KAS. Gunakan nominal aktual untuk rekonsiliasi. Tagihan 100,003 KAS dengan biaya 2 KAS menghasilkan kewajiban 98,003 KAS. Hanya biaya yang merupakan pendapatan bruto. Biaya jaringan pencairan merupakan beban perusahaan.
+3. Setelah verifikasi 1.200 konfirmasi, buka Admin → Settlement KAS. Cocokkan TX masuk, nama toko dan referensi. Tinjau pembayaran terlambat, salah nominal atau ganda secara terpisah. Untuk tagihan yang dicabut, penerimaan harus disetujui sebelum masuk antrean. Pembekuan memblokir proses pencairan di sistem.
+4. Pilih Mulai pencairan. Periksa riwayat wallet sebelum mengirim. Kirim tepat nilai bersih dalam satu transaksi dari alamat yang ditampilkan, dengan semua input dan kembalian dari dan ke alamat tersebut. Pastikan biaya jaringan terpisah. Sistem tidak menandatangani transaksi. Masukkan TX ID. Jika belum cukup konfirmasi, periksa lagi TX ID yang sama setelah 1.200 konfirmasi. Jangan mengirim ulang saat status masih diproses. Jika terjadi reorganisasi jaringan atau ketidaksesuaian, hentikan proses dan rekonsiliasi manual.
+5. Merchant melihat rincian di Pengaturan → Pencairan KAS. Cocokkan kewajiban tertunda dengan saldo wallet, transfer keluar yang menunggu konfirmasi, pembayaran tak teridentifikasi dan biaya jaringan. Total dasbor menunjukkan transaksi tercatat, bukan bukti cadangan. Menonaktifkan penampungan hanya mengubah tagihan baru.
+
+## Pengembangan lokal
+
 Gateway Ethereum testnet, dasbor simulasi, dan landing page bilingual. Lihat bagian **Gateway USDT dan USDC untuk pengembangan** untuk menjalankan backend.
 
 ## Dasbor simulasi

@@ -126,14 +126,14 @@ export class Gateway extends DurableObject{
     this.bsc=bscStore(db,this.near.add)
     this.swap=swapPilot(db,env,check,json,this.limit.bind(this))
     this.qris=qrisSandbox(db,env,check,json,this.limit.bind(this))
-    this.admin=administration(db,env,this.mail,check,json,this.qris)
     this.kas=kaspaStore(db,[],this.accounts.owner,this.near.add)
+    this.admin=administration(db,env,this.mail,check,json,this.qris,this.kas.ledger)
     preparePayouts(db)
     this.monitor=paymentMonitor(db,this.kas,this.bsc)
     const lookup=(m,id)=>{
       check(typeof id==='string',400,'Invalid invoice')
       const r=this.kas.view(this.kas.get(id))||this.bsc.get(id)
-      return r&&this.accounts.owner(r.recipient)===m?r:null
+      return r&&this.invoiceOwner(r)===m?r:null
     }
     const payoutContext={kas:this.kas,owner:this.accounts.owner,frozen:this.admin.frozen,limit:this.limit.bind(this)}
     this.payouts=payoutContext.sends=payoutSends(db,check,payoutContext)
@@ -148,6 +148,9 @@ export class Gateway extends DurableObject{
     this.billing=billing(db,env,check,{secret,business:this.biz.route,lookup,shop:this.accounts.name,frozen:this.admin.frozen,
       issue:(m,order,beforeInsert)=>this.issue(m,true,order.orderRef,order,
         this.accounts.addresses(m).findLast(a=>a.startsWith(order.token==='KAS'?'kaspa:':'0x')),{beforeInsert})})
+  }
+  invoiceOwner(r){
+    return this.kas.ledger.snapshot(r.id)?.merchant||this.accounts.owner(r.recipient)
   }
   limit(id,max,ttl=60000){
     const now=Date.now()
@@ -300,6 +303,10 @@ export class Gateway extends DurableObject{
       if(path.startsWith('/api/business/')){
         check(!req.headers.has('Authorization')&&emailAccount&&(!post||req.headers.get('Origin')===origin),403,'Access denied')
         const kind=path.slice('/api/business/'.length)
+      if(kind==='settlements'){
+        check(!post,405,'Method not allowed')
+        return json(kas.ledger.list(id,new URL(req.url).searchParams.get('before')))
+      }
       if(kind==='storefront')return json(storeSettings(db,id,data,check))
       if(kind==='attention'){
         check(req.method==='GET',405,'Method not allowed')
@@ -326,7 +333,7 @@ export class Gateway extends DurableObject{
       if(post&&path==='/api/wallets')return json(accounts.add(id,data))
       const wallets=accounts.addresses(id),pool=wallets.filter(a=>a.startsWith('kaspa:'))
       const bscRows=emailAccount?()=>bsc.list(id).map(publicBsc):null
-      if(!post&&path==='/api/methods')return json({emailAccount,qrisSandbox:this.qris?.allowed(merchantEmail)??false,shop:accounts.name(id),kaspa:true,stable:false,checkout:'https://'+pay,
+      if(!post&&path==='/api/methods')return json({emailAccount,kasPolicy:kas.ledger.policy(),qrisSandbox:this.qris?.allowed(merchantEmail)??false,shop:accounts.name(id),kaspa:true,stable:false,checkout:'https://'+pay,
         nextNumber:emailAccount?nextNumber(db,id):null,
         bsc:emailAccount,bscAddress:emailAccount?wallets.findLast(a=>a.startsWith('0x'))||null:null,
         nextAddress:emailAccount?(pool.at(-1)||null):pool.find(a=>!db.prepare('SELECT 1 FROM kas_invoices WHERE recipient=?').get(a))||null})
@@ -457,7 +464,10 @@ export class Gateway extends DurableObject{
     check(pool.length,409,'No unused Kaspa addresses')
     check(!db.prepare('SELECT 1 FROM bsc_invoices WHERE merchant=? AND requestId=?').get(id,rid),409,'Idempotency conflict')
     if(emailAccount)check(expected===pool.at(-1),409,'Receiving address changed')
-    const row=emailAccount?await kas.createOrder(id+':'+rid,units,orderRef,expected,guard,issued,null,null,true):await kas.create(id+':'+rid,units,orderRef,pool,expected,()=>check(!this.admin.frozen(id),423,'Merchant frozen'))
+    const previous=kas.byRequest(id+':'+rid)
+    if(!emailAccount&&expected)check(pool.includes(expected),409,'Receiving address changed')
+    const shared=emailAccount||(previous?previous.shared:kas.ledger.policy().enabled)
+    const row=shared?await kas.createOrder(id+':'+rid,units,orderRef,expected??pool.at(-1),guard,issued,null,null,true):await kas.create(id+':'+rid,units,orderRef,pool,expected,()=>check(!this.admin.frozen(id),423,'Merchant frozen'))
     this.goods.verifyProduct(row.id,product)
     this.biz.emit(id,row)
     return {...row,...this.goods.about(row.id)}
@@ -465,7 +475,7 @@ export class Gateway extends DurableObject{
   async alarm(){
     try{
       await this.biz.flush()
-      const notify=r=>this.biz.emit(this.accounts.owner(r.recipient),r)
+      const notify=r=>this.biz.emit(this.invoiceOwner(r),r)
       await this.kas.sweep(5,notify).catch(()=>{})
       // One round may make 50 outside calls, so payments in and out take turns when both are due.
       const now=Date.now(),out=this.payouts.next(),due=out!==null&&out<=now

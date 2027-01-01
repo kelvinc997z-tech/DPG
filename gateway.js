@@ -303,6 +303,7 @@ function showRevoked(r){
  $('amount').textContent=t('Tautan pembayaran dicabut','Payment link revoked')
  $('status').hidden=true
  proof(t('Nama toko','Store name'),r.shop)
+ if(r.settlement)proof(t('Alur dana','Settlement'),t('DRACK Pay menerima KAS dan meneruskan dana ke toko setelah dipotong biaya.','DRACK Pay receives KAS and pays the store after fees.'))
  proof(t('Nomor pesanan','Order reference'),r.orderRef)
  proof(t('Dana yang diterima toko','Received by the store'),late&&amount(r,r.received)+'\n'+r.tx)
  $('notice').hidden=false
@@ -387,7 +388,8 @@ function show(r){
  $('network').textContent=bsc?'BNB Smart Chain · Mainnet · BEP-20':kas?'Kaspa · Mainnet':local?t('Anvil · Token simulasi lokal','Anvil · Local mock tokens'):sepolia?'Ethereum Sepolia':t('Jaringan tidak didukung','Unsupported network')
  $('proof').replaceChildren()
  proof(t('Nama toko','Store name'),r.shop)
- if(!r.paymentTag||paid)proof(kas||bsc?t('Alamat dompet toko','Store wallet address'):t('Penerima','Recipient'),r.recipient)
+ if(!r.paymentTag||paid)proof(r.settlement?t('Dompet DRACK Pay','DRACK Pay wallet'):kas||bsc?t('Alamat dompet toko','Store wallet address'):t('Penerima','Recipient'),r.recipient)
+ if(r.settlement)proof(t('Alur dana','Settlement'),t('DRACK Pay menerima KAS dan meneruskan dana ke toko setelah dipotong biaya.','DRACK Pay receives KAS and pays the store after fees.'))
  proof(t('Nomor pesanan','Order reference'),r.orderRef)
  if(r.senderBound&&!paid)proof(t('Dompet pengirim','Sending wallet'),t('Gunakan alamat yang Anda masukkan saat checkout.','Use the address you entered at checkout.'))
  if(!bsc&&!r.orderRef)proof(t('Referensi tagihan','Invoice reference'),r.id)

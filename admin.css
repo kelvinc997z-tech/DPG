@@ -111,3 +111,8 @@ nav a{padding:8px 12px;font-size:14px;text-decoration:none}nav a:hover{text-deco
 #kas-buy h3,#kas-orders h2{margin:0}
 #kas-code-status{margin:14px 0}
 #kas-code{margin-top:10px;color:var(--mint)}
+#kasQueue article{background:#1b2422;border:1px solid var(--line);border-radius:18px;padding:20px;margin-block:12px;overflow-wrap:anywhere}
+#kasQueue strong{display:block;margin-bottom:8px}
+#kasQueue button{margin:8px 0}
+#kasPolicy input{max-width:100%}
+#kasPolicy label{min-width:0}

@@ -16,6 +16,7 @@
     <a href="/login#merchant">Masuk ke toko</a>
     <button data-tab="merchants">Merchant</button>
     <button data-tab="transactions">Transaksi</button>
+    <button data-tab="settlements" hidden>Settlement KAS</button>
     <button data-tab="settings" hidden>Pengaturan</button>
     <button data-tab="verification" hidden>KYC / KYB</button>
     <button data-tab="applications" hidden>Pengajuan</button>
@@ -85,7 +86,21 @@
       <div class="panel"><table><thead><tr><th>Waktu</th><th>Merchant</th><th>Pesanan</th><th>Nominal</th><th>Status</th><th>TX ID</th></tr></thead><tbody id="history"></tbody></table><p hidden class="empty" id="noHistory">Tidak ada transaksi.</p></div>
       <div class="toolbar"><button id="prev">Sebelumnya</button><span id="page"></span><button id="next">Berikutnya</button></div>
     </section>
+    <section id="settlements" hidden>
+      <p id="kasTotals"></p>
+      <p>Mulai pencairan sebelum mengirim. Gunakan hanya input dari alamat DRACK Pay yang tercantum. Kirim nominal bersih dalam satu transaksi, dengan kembalian ke alamat yang sama.</p>
+      <div id="kasQueue"></div>
+    </section>
     <section id="settings" hidden>
+      <h2>Settlement KAS</h2>
+      <form id="kasPolicy" class="toolbar">
+        <label>Alamat DRACK Pay<input name="address" placeholder="kaspa:…" autocomplete="off" size="34"></label>
+        <label>Biaya per pembayaran (KAS)<input name="fee" required inputmode="decimal" size="10"></label>
+        <label><input type="checkbox" name="enabled"> Terima dana untuk merchant</label>
+        <button>Simpan</button>
+      </form>
+      <p id="policyState" role="status"></p>
+      <p>Berlaku untuk tagihan KAS baru di semua toko. Pastikan dompet dikuasai perusahaan serta persyaratan izin dan pengamanan dana sudah dipenuhi. Biaya jaringan pencairan ditanggung DRACK Pay.</p>
       <h2>Pilot swap · USDT → KAS</h2>
       <form id="invite" class="toolbar">
         <label>Negara penguji (ISO)<input name="country" required pattern="[a-zA-Z]{2}" maxlength="2" placeholder="ID"></label>

@@ -50,6 +50,8 @@ export function merchants(db,legacy,check,secret=randomBytes(32)){
   function add(id,address){
     if(validBscAddress(address))address=address.toLowerCase()
     else check(typeof address==='string'&&validKaspa(address),400,'Invalid Kaspa mainnet address')
+    check(!db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='kas_policy'").get()||
+      !db.prepare('SELECT 1 FROM kas_policy WHERE address=?').get(address),409,'Address unavailable')
     check(!legacy.includes(address)&&!owner(address)&&!db.prepare('SELECT 1 FROM kas_invoices WHERE recipient=?').get(address),409,'Address unavailable')
     db.prepare('INSERT INTO wallets VALUES(?,?)').run(address,id)
     return {ok:true}

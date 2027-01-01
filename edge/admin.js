@@ -14,14 +14,14 @@ const history=`WITH invoices AS (
   SELECT id,recipient,orderRef FROM kas_invoices
   UNION ALL SELECT id,recipient,orderRef FROM kas_orders
 ), transfers AS (
-  SELECT w.owner merchant,i.id,i.orderRef,i.recipient,'KAS' token,p.tx,p.amount units,p.seen at,
+  SELECT w.owner merchant,i.id,i.orderRef,coalesce((SELECT treasury FROM kas_settlements WHERE invoice=i.id),i.recipient) recipient,'KAS' token,p.tx,p.amount units,p.seen at,
     CASE WHEN p.confirmedAt IS NOT NULL THEN 'confirmed' ELSE 'confirming' END status
   FROM kas_payments p JOIN invoices i ON i.id=p.invoice JOIN wallets w ON w.recipient=i.recipient
   WHERE p.confirmedAt IS NOT NULL OR p.score IS NOT NULL
   UNION ALL
   SELECT merchant,id,orderRef,recipient,'USDT',tx,units,paidAt,'confirmed' FROM bsc_invoices WHERE paidAt IS NOT NULL
 )`
-export function administration(db,env,mail,check,json,qris){
+export function administration(db,env,mail,check,json,qris,ledger){
   const get=(sql,...args)=>db.prepare(sql).get(...args)
   const all=(sql,...args)=>db.prepare(sql).all(...args)
   const run=(sql,...args)=>db.prepare(sql).run(...args)
@@ -72,6 +72,10 @@ export function administration(db,env,mail,check,json,qris){
     const session=get('SELECT email FROM admin_sessions WHERE id=? AND expires>?',sid,Date.now())
     const user=session&&access(session.email)
     check(user,401,'Unauthorized')
+    if(path==='settlements'){
+      check(user.role==='owner',403,'Access denied')
+      return json(await ledger.admin(user.email,data,params.get('before')))
+    }
     if(path==='merchant-status'){
       check(user.role==='owner',403,'Access denied')
       if(!post)return json(all(`SELECT actor,merchant,at,target reason,action FROM admin_events
