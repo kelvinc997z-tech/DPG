@@ -96,9 +96,16 @@ test('owner quotes QRIS to buyer KAS, rechecks settlement and simulates only onc
   status='paid'
   await assert.rejects(act('simulate'),{status:409})
   assert.equal((await act('review')).purchase.step,'reviewed')
-  status='refunded'
-  await assert.rejects(act('simulate'),{status:409})
+  status='pending'
+  await assert.rejects(act('simulate'),{status:503})
   status='paid'
+  const second=await call({...quote,id:crypto.randomUUID()})
+  await call({action:'review',id:second.id})
+  status='refunded'
+  const retryRefunded=()=>call({action:'simulate',id:second.id})
+  await assert.rejects(retryRefunded(),{status:409})
+  status='paid'
+  await assert.rejects(retryRefunded(),{status:409})
   assert.equal((await act('simulate')).purchase.step,'simulated')
   await assert.rejects(act('simulate'),{status:409})
   const result=await service.checkout(('/api/qris/'+id).match(qrisRoute),'peer',req)
@@ -220,4 +227,92 @@ test('missing sandbox configuration is visible only to the owner and never revea
   assert.equal(detail.enabled,false)
   assert.equal(JSON.stringify(detail).includes('secret'),false)
   assert.deepEqual(await service.walletPurchase(new Request('https://pay.drackpay.online/api/qris/kas')), {sandbox:true,enabled:false})
+})
+
+const notifyPath='/api/qris/midtrans/notify'
+test('notification endpoint is sandbox-only and requires a dedicated signature key',async t=>{
+  const {world,body}=await import('./world.js')
+  const w=await world(t,{MIDTRANS_SANDBOX_SERVER_KEY:'server',QRIS_SANDBOX_MERCHANT_EMAIL:email})
+  const detail=await body(await w.gateway.qris.purchases(email))
+  assert.equal(detail.enabled,true)
+  assert.deepEqual(detail.notifications,{configured:false,lastVerified:null})
+  assert.equal((await w.call('pay',{},notifyPath)).status,405)
+  assert.equal((await w.call('merchant',{},notifyPath,{})).status,404)
+  assert.equal((await w.call('pay',{},notifyPath,{})).status,503)
+  assert.equal((await w.call('pay',{},notifyPath,{padding:'a'.repeat(16384)})).status,413)
+})
+
+test('signed QRIS callbacks use a fresh provider status and protect order and refund state',async t=>{
+  const {world,body}=await import('./world.js')
+  const {createHash}=await import('node:crypto')
+  const secret='sandbox-notification-secret'
+  const w=await world(t,{MIDTRANS_SANDBOX_SERVER_KEY:'server',QRIS_SANDBOX_MERCHANT_EMAIL:'pilot@example.com',
+    MIDTRANS_SANDBOX_SIGNATURE_KEY:secret})
+  const shop=w.shop('pilot','Pilot','0x'+'1'.repeat(40))
+  const owner=async()=>body(await w.gateway.qris.purchases(email))
+  const details=await owner()
+  assert.deepEqual(details.notifications,{configured:true,lastVerified:null})
+  assert.ok(!JSON.stringify(details).includes(secret))
+  let checks=0,status='pending',changes={}
+  t.mock.method(globalThis,'fetch',async(url,options)=>{
+    assert.equal(new URL(url).origin,'https://api.sandbox.midtrans.com')
+    if (url.endsWith('/charge')) {
+      const ref=JSON.parse(options.body).transaction_details.order_id
+      return Response.json(providerResult(ref.slice('drack-qris-'.length),'pending'))
+    }
+    assert.equal(url,'https://api.sandbox.midtrans.com/v2/drack-qris-'+id+'/status')
+    assert.equal(options.method,'GET')
+    checks++
+    return Response.json(providerResult(id,status,changes))
+  })
+  const {id}=await (await shop('/api/qris',{amount:27500},{'Idempotency-Key':requestId})).json()
+  const current=()=>w.sql.prepare('SELECT status FROM qris_sandbox WHERE id=?').get(id).status
+  const send=payload=>w.call('pay',{},notifyPath,payload)
+  function signed(overrides={},key=secret){
+    const data=providerResult(id,'settlement',overrides)
+    const source=data.order_id+data.status_code+data.gross_amount+key
+    return {...data,signature_key:createHash('sha512').update(source).digest('hex')}
+  }
+  assert.equal((await send(signed({},'server'))).status,403)
+  assert.equal((await send({...signed(),signature_key:'a'})).status,403)
+  assert.equal((await send({...signed(),gross_amount:'27500'})).status,403)
+  assert.equal((await send(signed({gross_amount:'27501.00'}))).status,404)
+  assert.equal((await send(signed({transaction_id:crypto.randomUUID()}))).status,409)
+  assert.equal((await send(signed({order_id:'qt_'+'0'.repeat(32)}))).status,400)
+  assert.equal((await send(signed({currency:'USD'}))).status,400)
+  assert.equal(checks,0)
+  changes={gross_amount:'1.00'}
+  assert.equal((await send(signed())).status,503)
+  assert.equal((await owner()).notifications.lastVerified,null)
+  changes={}
+  assert.deepEqual(await body(await send(signed({extra:'x'.repeat(3000)}))),{sandbox:true,received:true})
+  assert.equal(current(),'pending')
+  status='settlement'
+  await w.until(Date.now()+1000)
+  // A provider callback need not have an Origin header.
+  const callback=new Request('https://pay.drackpay.online'+notifyPath,{
+    method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(signed())})
+  assert.equal((await w.gateway.fetch(callback)).status,200)
+  assert.equal(current(),'paid')
+  assert.equal(w.gateway.qris.next(),null)
+  const stamp=Date.now()
+  await w.until(stamp+1000)
+  await body(await send(signed()))
+  assert.equal((await owner()).notifications.lastVerified,stamp)
+  assert.equal(checks,4)
+  status='pending'
+  assert.equal((await send(signed())).status,503)
+  assert.equal(current(),'paid')
+  status='partial_refund'
+  await body(await send(signed()))
+  assert.equal(current(),'partially_refunded')
+  status='refund'
+  await body(await send(signed()))
+  assert.equal(current(),'refunded')
+  status='settlement'
+  assert.equal((await send(signed())).status,409)
+  assert.equal(current(),'refunded')
+  assert.equal(w.sql.prepare('SELECT COUNT(*) n FROM qris_notifications').get().n,1)
+  for (const table of ['kas_purchase_tests','deliveries','kas_orders','bsc_invoices'])
+    assert.equal(w.sql.prepare('SELECT count(*) n FROM '+table).get().n,0,table)
 })

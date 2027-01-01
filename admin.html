@@ -44,6 +44,13 @@
       <h2>Pembelian KAS lewat QRIS · Sandbox</h2>
       <p id="kas-info" role="status"></p>
       <ul id="kas-checks" aria-label="Kesiapan QRIS"></ul>
+      <details id="kas-notifications">
+        <summary>Notifikasi Midtrans Sandbox (opsional)</summary>
+        <p id="kas-notification-status"></p>
+        <p>Di dasbor Midtrans Sandbox, isi Payment Notification URL dengan alamat berikut.</p>
+        <code>https://pay.drackpay.online/api/qris/midtrans/notify</code>
+        <p>Setiap notifikasi diperiksa ulang lewat API Midtrans. Pemeriksaan berkala tetap berjalan untuk tagihan yang menunggu.</p>
+      </details>
       <form id="kas-rate">
         <label>Kurs rupiah per KAS<input name="rate" type="number" min="1" max="100000000" step="1" required></label>
         <button>Simpan kurs</button>

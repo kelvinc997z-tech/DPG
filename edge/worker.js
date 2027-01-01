@@ -8,7 +8,7 @@ import {billing,billingRoute} from './recurring.js'
 import {digital,goodsRoute} from './goods.js'
 import {swapPilot,swapRoute} from './swap.js'
 import {qrisTest,testPath} from './qris-test.js'
-import {qrisRoute,qrisSandbox} from './qris.js'
+import {qrisNotificationPath,qrisRoute,qrisSandbox} from './qris.js'
 import {administration} from './admin.js'
 import {visitor} from './visitor.js'
 import {nextNumber} from './numbers.js'
@@ -88,7 +88,7 @@ export default {
       }
       if(!customer&&path==='/api/registration')return json({enabled:!!env.RESEND_API_KEY,method:'email'})
     }
-    if(customer&&path!=='/api/product'&&path!=='/api/portal'&&path!=='/api/qris/kas'&&path!==billingRoute&&path!==goodsRoute&&!invoice.test(path)&&!testPath.test(path)&&!qrisRoute.test(path)&&!swapRoute.test(path))return json({error:'Not found'},404)
+    if(customer&&path!==qrisNotificationPath&&path!=='/api/product'&&path!=='/api/portal'&&path!=='/api/qris/kas'&&path!==billingRoute&&path!==goodsRoute&&!invoice.test(path)&&!testPath.test(path)&&!qrisRoute.test(path)&&!swapRoute.test(path))return json({error:'Not found'},404)
     if(!customer&&!['/','/dashboard','/qris','/qris/test'].includes(path)&&!path.startsWith('/api/'))return json({error:'Not found'},404)
     if(swapRoute.test(path)){
       const forwarded = new Request(req)
@@ -183,16 +183,21 @@ export class Gateway extends DurableObject{
     const active=id=>check(!this.admin.frozen(id),423,'Merchant frozen')
     const address=req.headers.get('CF-Connecting-IP')||'unknown',peer=visitor(address)
     check(post||req.method==='GET'||req.method==='HEAD',405,'Method not allowed')
+    const notification=path===qrisNotificationPath
+    if(notification){
+      check(customer,404,'Not found')
+      check(post,405,'Method not allowed')
+    }
     let data
     if(post){
       check(req.headers.get('Origin')===origin||(!req.headers.has('Origin')&&(customer||req.headers.has('Authorization'))),403,'Invalid origin')
       check(/^application\/json(?:;\s*charset=utf-8)?$/i.test(req.headers.get('Content-Type')),415,'Expected application/json')
-      this.limit(peer+path.split('/')[2],30)
+      this.limit(peer+(notification?'qris-notify':path.split('/')[2]),30)
       const decoder=new TextDecoder()
       let text=''
       for await(const chunk of req.body||[]){
         text+=decoder.decode(chunk,{stream:true})
-        check(text.length<=(!customer&&path==='/api/business/payouts'?10240:2048),413,'Too large')
+        check(text.length<=(notification?16384:!customer&&path==='/api/business/payouts'?10240:2048),413,'Too large')
       }
       try{data=JSON.parse(text+decoder.decode())}catch{}
       check(data&&typeof data==='object'&&!Array.isArray(data),400,'Invalid JSON')
@@ -230,6 +235,7 @@ export class Gateway extends DurableObject{
     }
     const swapMatch=customer&&path.match(swapRoute)
     if(swapMatch)return this.swap(req,path,swapMatch,data,address)
+    if(notification)return this.qris.notify(data)
     if(customer&&path==='/api/qris/kas')return this.qris.walletPurchase(req,data,peer)
     const testOrder=path.match(testPath)
     if(customer&&testOrder){

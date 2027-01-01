@@ -224,7 +224,12 @@ async function openTab(name){
   }
   if(tab!=='kas-buy')$('kas-code').textContent=''
   if(tab==='kas-buy'){
-    const {enabled,configured,walletReady,walletRate,codeExpires,orders}=await api('kas-buy')
+    const {enabled,configured,notifications,walletReady,walletRate,codeExpires,orders}=await api('kas-buy')
+    $('kas-notification-status').textContent=!notifications?.configured
+      ?'Pasang Signature Secret Key dari Midtrans Sandbox sebagai MIDTRANS_SANDBOX_SIGNATURE_KEY di Cloudflare.'
+      :!enabled?'Kunci notifikasi tersedia. Lengkapi kunci server dan email merchant.'
+      :notifications.lastVerified?'Perubahan status terakhir yang terverifikasi lewat notifikasi pada '+date(notifications.lastVerified)+'.'
+      :'Kunci notifikasi tersedia. Belum ada notifikasi terverifikasi.'
     $('kas-info').textContent=walletReady
       ?'Simulasi selesai setelah Midtrans mengonfirmasi pembayaran. Tidak ada KAS yang dikirim.'
       :'Lengkapi pengaturan untuk mengaktifkan simulasi.'

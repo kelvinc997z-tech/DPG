@@ -42,8 +42,22 @@
 .lab #message:empty{margin:0}
 .lab #orders button{border:0;padding:0;color:var(--green);justify-content:start;text-decoration:underline;text-underline-offset:4px}
 .lab #orders span{font-size:12px;max-width:180px}
+.lab #order-ref,.lab #orders small{overflow-wrap:anywhere}
+.lab #orders li{grid-template-columns:minmax(0,1fr) auto}
+.lab #orders .test_success{color:var(--green);background:var(--mint)}
+.lab #orders .test_pending{color:var(--amber);background:var(--yellow)}
+.lab #history h2{margin:0;font-size:21px}
+.lab .history-filters{display:grid;gap:10px;grid-template-columns:minmax(0,1fr) 40%;margin-top:18px}
+.lab .history-filters input,.lab .history-filters select{width:100%;margin-top:6px;padding:10px 12px;font:inherit;border-radius:14px;height:46px}
+.lab #export-orders{color:var(--green);font-weight:600}
+.lab #export-orders:disabled{cursor:default}
+.lab #ref-hint{display:block;margin-top:5px}
+@media(max-width:460px){.lab .history-filters{grid-template-columns:1fr;gap:0}.lab .history-filters input,.lab .history-filters select,.lab form input{font-size:16px}}
 .lab figcaption{color:var(--muted)}
 .qris #orders .simulator-tools{grid-column:1 / -1;display:flex;align-items:center;gap:12px;flex-wrap:wrap;font-size:13px}
 .qris .simulator-tools button{padding:9px 12px}
 .qris .simulator-tools input{font-size:13px}
 @media(max-width:350px){.lab .outcomes{grid-template-columns:1fr}.lab .top{flex-wrap:wrap}}
+.lab label small:not(#ref-hint){display:inline}
+.lab #orders li{row-gap:4px;padding-block:12px}
+.lab #orders button{font-size:16px;font-weight:650}
